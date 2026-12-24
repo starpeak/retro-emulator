@@ -3,7 +3,9 @@
 'use strict';
 const assert = require('assert/strict');
 const path = require('path');
-const { LibretroCore } = require('../out/core/libretro/LibretroCore');
+const { LibretroCore, JOY, LED } = require('../out/core/libretro/LibretroCore');
+const { viceOptions } = require('../out/core/libretro/viceOptions');
+const { C64Keyboard } = require('../out/input/C64Keyboard');
 const { retroKey } = require('../out/core/libretro/keymap');
 
 const createCore = require(path.join(__dirname, '../media/cores/vice_x64sc.js'));
@@ -125,5 +127,63 @@ async function test(name, fn) {
     console.log(`    ${perFrame.toFixed(1)} samples/frame, ${hz.toFixed(1)} Hz, peak ${peak}`);
     assert.ok(Math.abs(hz - 440) < 440 * 0.02, `${hz.toFixed(1)} Hz instead of 440`);
     assert.ok(peak > 2000, `too quiet: peak ${peak}`);
+  });
+
+  await test('Special characters: every character arrives on the C64, with the right shift', async () => {
+    const core = await LibretroCore.create(createCore, viceOptions());
+    const kb = new C64Keyboard((k, d) => core.key(k, d));
+    const step = (n) => { for (let i = 0; i < n; i++) { core.runFrame(); kb.frame(); } };
+    step(150);
+    // Host Shift pressed for the characters that need Shift on a German keyboard.
+    const germanShift = '!"$%&/()=?*:;>_';
+    const chars = '!#$%&\'()+-@*:;=,./<>?[]£^_0123456789AZY"';
+    for (const c of chars) {
+      const shift = germanShift.includes(c);
+      if (shift) { kb.press({ code: 'ShiftLeft', key: 'Shift' }); step(2); }
+      kb.press({ code: 'X' + c, key: /[A-Z]/.test(c) ? c.toLowerCase() : c });
+      kb.release('X' + c); // released at once: the minimum duration has to apply
+      step(5);
+      if (shift) kb.release('ShiftLeft');
+      step(3);
+    }
+    // screen codes: £ = $1C, up arrow = $1E, left arrow = $1F
+    const code = (c) => ({ '£': 0x1c, '^': 0x1e, _: 0x1f, '@': 0, '[': 0x1b, ']': 0x1d })[c]
+      ?? (/[A-Z]/.test(c) ? c.charCodeAt(0) - 64 : c.charCodeAt(0));
+    const got = [...core.readMemory(0x400 + 6 * 40, chars.length)];
+    [...chars].forEach((c, i) => assert.equal(got[i], code(c), `character ${c}: screen code ${got[i]}`));
+  });
+
+  await test('Joystick: ports 1 and 2 separate, directions and fire', async () => {
+    for (const name of ['joy.prg', 'joy_j1.prg']) {
+      const prg = basic([[10, 'GOTO10']]);
+      const core = await LibretroCore.create(createCore, { ...viceOptions(name), content: { name, data: prg } });
+      run(core, 300);
+      // Machine code at $C000: DDRs to input, copy the ports to $C100/$C101; through the IRQ vector.
+      const code = [0xa9, 0xff, 0x8d, 0x00, 0xdc, 0xad, 0x01, 0xdc, 0x8d, 0x00, 0xc1, 0xad, 0x00, 0xdc, 0x8d, 0x01, 0xc1, 0x4c, 0x31, 0xea];
+      core.writeMemory(0xc000, Uint8Array.from(code));
+      core.writeMemory(0x0314, Uint8Array.of(0x00, 0xc0));
+      const bits = [[JOY.UP, 1], [JOY.DOWN, 2], [JOY.LEFT, 4], [JOY.RIGHT, 8], [JOY.B, 16]];
+      for (const port of [1, 2]) {
+        for (const [state, bit] of bits) {
+          core.joystick(port, state);
+          run(core, 4);
+          const read = [...core.readMemory(0xc100, 2)].map((v) => ~v & 31);
+          assert.deepEqual(read, port === 1 ? [bit, 0] : [0, bit], `${name}, Port ${port}, Bit ${bit}`);
+          core.joystick(port, 0);
+          run(core, 2);
+        }
+      }
+    }
+  });
+
+  await test('Drive LED lights up while loading', async () => {
+    const leds = [];
+    // Empty, unformatted D64: LOAD fails, but the drive still spins up.
+    const core = await LibretroCore.create(createCore, {
+      ...viceOptions(), content: { name: 'leer.d64', data: new Uint8Array(174848) },
+      onLed: (n, state) => leds.push([n, state]),
+    });
+    run(core, 600);
+    assert.ok(leds.some(([n, s]) => n === LED.DRIVE && s), JSON.stringify(leds));
   });
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -22,9 +22,26 @@ This project may include retro-tools, not the other way round.
   keyboard.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00.
+- Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED.
 - PUAE (Amiga, AGA) is built and runs headless, but not in the tab yet.
 - Debugger, test run and MCP server are still missing.
 - Decisions: [docs/adr](docs/adr/README.md).
+
+## Keys in the C64
+
+The typed character counts, independent of the layout of the host keyboard. In addition:
+
+| Host | C64 |
+|---|---|
+| Esc | RUN/STOP |
+| Page Up | RESTORE |
+| Tab | CTRL |
+| Left Ctrl | Commodore key |
+| Home | CLR/HOME |
+| `^` / `_` | up arrow / left arrow |
+| Cursor keys, Alt/Option | cursor, or joystick and fire (selectable in the toolbar) |
+
+Gamepads: the first one on the selected port (otherwise port 2), the second one on the other.
 
 ## Open before a release
 

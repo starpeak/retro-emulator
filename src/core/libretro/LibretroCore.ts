@@ -37,6 +37,10 @@ export interface LibretroOptions {
   content?: { name: string; data: Uint8Array };
   /** Files in the system directory of the core, such as Kickstart ROMs under their expected name. */
   system?: Record<string, Uint8Array>;
+  /** Which device port is connected to the first and second libretro port. VICE: [2, 1]. */
+  joystickPorts?: [1 | 2, 1 | 2];
+  /** LEDs of the core, see {@link LED}. */
+  onLed?: (led: number, state: number) => void;
   log?: (line: string) => void;
   locateFile?: (path: string, prefix: string) => string;
 }
@@ -63,6 +67,7 @@ const ENV = {
   GET_LOG_INTERFACE: 27,
   GET_SAVE_DIRECTORY: 31,
   GET_CORE_OPTIONS_VERSION: 52,
+  GET_LED_INTERFACE: 46 | 0x10000,
 } as const;
 const PIXEL_0RGB1555 = 0;
 const PIXEL_XRGB8888 = 1;
@@ -73,6 +78,9 @@ const MEMORY_SYSTEM_RAM = 2;
 /** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
 export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
 
+/** LED numbers of VICE. PUAE also uses 1 for the drives. */
+export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
+
 export class LibretroCore implements EmulatorCore {
   private pixelFormat = PIXEL_0RGB1555;
   private readonly optionValues = new Map<string, number>();
@@ -81,7 +89,8 @@ export class LibretroCore implements EmulatorCore {
   private audio: Int16Array[] = [];
   private readonly keys = new Set<number>();
   private keyboardCallback = 0;
-  private readonly joy = [0, 0];
+  private readonly joy = [0, 0]; // by libretro port
+  private readonly joystickPorts: [1 | 2, 1 | 2];
   private stopped = false;
   readonly av: AvInfo;
 
@@ -93,6 +102,8 @@ export class LibretroCore implements EmulatorCore {
 
   private constructor(private readonly M: CoreModule, opts: LibretroOptions) {
     const { FS } = M;
+    this.joystickPorts = opts.joystickPorts ?? [1, 2];
+    const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
     for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
     for (const [name, data] of Object.entries(opts.system ?? {})) FS.writeFile(`/system/${name}`, data);
 
@@ -119,6 +130,10 @@ export class LibretroCore implements EmulatorCore {
           M.setValue(data, 1, 'i8');
           return 1;
         case ENV.SET_SUPPORT_NO_GAME:
+          return 1;
+        case ENV.GET_LED_INTERFACE:
+          // struct retro_led_interface { retro_set_led_state_t set_led_state; }
+          M.setValue(data, led, 'i32');
           return 1;
         case ENV.SET_KEYBOARD_CALLBACK:
           // struct retro_keyboard_callback { retro_keyboard_event_t callback; }
@@ -186,6 +201,7 @@ export class LibretroCore implements EmulatorCore {
     }
     if (!M._retro_load_game(info)) throw new Error('The core did not load the content (retro_load_game).');
     if (info) M._free(info);
+    for (const port of [0, 1]) M._retro_set_controller_port_device(port, DEVICE_JOYPAD);
 
     // struct retro_system_av_info: geometry (5 × 4 bytes), padding, double fps, double sample_rate
     const av = M._malloc(40);
@@ -305,7 +321,7 @@ export class LibretroCore implements EmulatorCore {
 
   /** state: bits from {@link JOY}. Ports 1 and 2 as labelled on the machine. */
   joystick(port: 1 | 2, state: number): void {
-    this.joy[port - 1] = state;
+    this.joy[this.joystickPorts.indexOf(port)] = state;
   }
 
   saveSnapshot(): Uint8Array {

@@ -75,16 +75,46 @@ export class EmulatorPanel {
 <title>Retro Emulator</title>
 <style>
   html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; background: var(--vscode-editor-background); }
-  #app { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
-  #screen { max-width: 100%; max-height: 100%; aspect-ratio: 384 / 272; image-rendering: pixelated; outline: none; }
-  #screen:focus { box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
-  #status { font: 12px var(--vscode-font-family); color: var(--vscode-descriptionForeground); padding: 4px 8px; }
+  /* Otherwise VS Code gives the body a margin of 20px on both sides. */
+  body { padding: 0; display: flex; flex-direction: column; background: var(--vscode-editor-background); overflow: hidden; }
+  #app { flex: 1; min-height: 0; position: relative; }
+  #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; outline: none; }
+  #bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px;
+    font: 12px var(--vscode-font-family); color: var(--vscode-foreground);
+    border-top: 1px solid var(--vscode-panel-border, transparent);
+  }
+  #app:focus-within + #bar { border-top-color: var(--vscode-focusBorder); }
+  #bar button, #bar select {
+    font: inherit; height: 22px; padding: 0 8px; border-radius: 2px; cursor: pointer;
+    color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
+    border: 1px solid var(--vscode-button-border, transparent);
+  }
+  #bar select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border-color: var(--vscode-dropdown-border); padding: 0 4px; }
+  #bar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  #bar button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  .led { display: inline-flex; align-items: center; gap: 4px; }
+  .led i { width: 14px; height: 6px; border-radius: 1px; background: #500; }
+  .led.on i { background: #f33; box-shadow: 0 0 5px #f33; }
+  #status { flex: 1; min-width: 0; text-align: right; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
 <div id="app" data-cores="${uri('media', 'cores')}/" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><canvas id="screen" tabindex="0"></canvas></div>
-<div id="status">Loading core …</div>
+<div id="bar" role="toolbar" aria-label="Emulator">
+  <button id="pause" aria-pressed="false" title="Pause and continue">Pause</button>
+  <button id="reset" title="Reset C64">Reset</button>
+  <button id="sound" aria-pressed="false" title="Turn sound on and off">Sound</button>
+  <select id="speed" aria-label="Speed" title="Speed">
+    <option value="0.5">50 %</option><option value="1" selected>100 %</option><option value="2">200 %</option><option value="0">Maximum</option>
+  </select>
+  <select id="joystick" aria-label="Joystick" title="Cursor keys control the joystick, Alt/Option is fire. Gamepads always work.">
+    <option value="0">Cursor keys: Cursor</option><option value="2">Cursor keys: Joystick 2</option><option value="1">Cursor keys: Joystick 1</option>
+  </select>
+  <span id="drive" class="led" role="img" aria-label="Drive idle"><i></i>Drive</span>
+  <span id="status">Loading core …</span>
+</div>
 <script nonce="${nonce}" src="${uri('media', 'cores', 'vice_x64sc.js')}"></script>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>
 </body>

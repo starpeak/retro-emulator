@@ -38,6 +38,12 @@ export class AudioOutput {
     })();
   }
 
+  /** Pauses the sound; start() resumes it. */
+  stop(): void {
+    this.reset();
+    void this.ctx?.suspend();
+  }
+
   /** New core or new sample rate: clear the buffer, let the controller settle again. */
   configure(inRate: number): void {
     this.inRate = inRate;
