@@ -35,7 +35,7 @@ http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html; charset=u
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm' };
 http.createServer((q, r) => {
   const rel = path.normalize(decodeURIComponent(new URL(q.url, RES).pathname)).slice(1);
-  const ok = rel.startsWith('media/cores/') || rel.startsWith('out/webview/');
+  const ok = rel.startsWith('media/cores/') || rel.startsWith('out/webview/') || rel.startsWith('examples/');
   if (!ok || !fs.existsSync(path.join(ROOT, rel))) { r.statusCode = 404; r.end(); return; }
   r.setHeader('Access-Control-Allow-Origin', '*');
   r.setHeader('Content-Type', TYPES[path.extname(rel)] ?? 'application/octet-stream');

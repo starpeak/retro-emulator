@@ -2,6 +2,7 @@
 import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
+import { registerEditorSupport } from './editor';
 import { DebugSession } from './DebugSession';
 import { PanelTarget } from './PanelTarget';
 
@@ -54,15 +55,28 @@ async function pickProgram(): Promise<string | undefined> {
   return picked?.[0].fsPath;
 }
 
+/** Without a configuration of our own: stop at the start if there is no other breakpoint. */
+const noBreakpoints = () => !vscode.debug.breakpoints.some((b) => b.enabled);
+
+/** Source changed without a new build: lines and program no longer match. */
+function warnIfStale(program: string): void {
+  const source = vscode.window.activeTextEditor?.document;
+  if (!source || source.uri.scheme !== 'file' || programFor(source.uri) !== program || source.uri.fsPath === program) return;
+  if (source.isDirty || fs.statSync(source.uri.fsPath).mtimeMs > fs.statSync(program).mtimeMs) {
+    void vscode.window.showWarningMessage(`Retro Emulator: ${vscode.workspace.asRelativePath(source.uri)} is newer than the built program. Please assemble again, otherwise the lines will not match.`);
+  }
+}
+
 export function registerDebugger(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
+    ...registerEditorSupport(TYPE),
     vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, {
       createDebugAdapterDescriptor: () => new vscode.DebugAdapterInlineImplementation(new InlineAdapter(context.extensionUri)),
     }),
     vscode.debug.registerDebugConfigurationProvider(TYPE, {
       resolveDebugConfiguration(_folder, config) {
         // F5 without launch.json passes an empty configuration.
-        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'C64' });
+        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'C64', stopOnEntry: noBreakpoints() });
         return config;
       },
       async resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
@@ -74,12 +88,13 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
           config.program = programFor(vscode.window.activeTextEditor?.document.uri) ?? await pickProgram();
           if (!config.program) return undefined;
         }
+        if (config.request === 'launch') warnIfStale(config.program);
         return config;
       },
     }),
     vscode.commands.registerCommand('retroEmulator.debug', async (file?: vscode.Uri) => {
       const program = programFor(file instanceof vscode.Uri ? file : vscode.window.activeTextEditor?.document.uri) ?? await pickProgram();
-      if (program) await vscode.debug.startDebugging(undefined, { type: TYPE, request: 'launch', name: 'C64', program, stopOnEntry: true });
+      if (program) await vscode.debug.startDebugging(undefined, { type: TYPE, request: 'launch', name: 'C64', program, stopOnEntry: noBreakpoints() });
     })
   );
 }

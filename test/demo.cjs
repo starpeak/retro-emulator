@@ -42,7 +42,17 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
         }
       }
     }
-    assert.ok(Math.abs(((word('frames') - first) & 0xffff) - 600) <= 1);
+    for (let i = 0; i < 300; i++) {
+      c.runFrame();
+      const px = core.framebuffer();
+      for (let raster = 138; raster < 194; raster++) {
+        const at = (x) => ((raster - 16) * width + x) * 4;
+        // The text area is columns 32 to 351; up to two characters on the left until the colour is written.
+        const want = at(200);
+        for (let x = 48; x < 352; x++) for (let k = 0; k < 3; k++) assert.equal(px[at(x) + k], px[want + k], `frame ${i}, bar line ${raster}, column ${x}`);
+      }
+    }
+    assert.ok(Math.abs(((word('frames') - first) & 0xffff) - 900) <= 1);
     let peak = 0;
     for (const v of core.takeAudio()) peak = Math.max(peak, Math.abs(v));
     assert.ok(peak > 8000 && peak < 32700, `peak ${peak}`);
@@ -58,7 +68,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
       assert.deepEqual(stops, ['step']);
       return core.readRegisters().pc;
     };
-    c.handle({ op: 'breakpoints', addrs: [sym.labels.get('nextRow')] });
+    c.handle({ op: 'breakpoints', list: [{ addr: sym.labels.get('nextRow') }] });
     run('breakpoint');
     assert.deepEqual(c.handle({ op: 'state' }).calls.slice(0, 2).map((f) => sym.labelAt(f.target)), ['nextRow', 'playMusic']);
     assert.match(source(step('out')), /jsr playBass/);
@@ -66,10 +76,10 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal(sym.nearest(step('in')), 'playChord');
     // In the main program: every step stays there although three interrupts arrive per frame.
     const idle = sym.labels.get('idle');
-    c.handle({ op: 'breakpoints', addrs: [idle] });
+    c.handle({ op: 'breakpoints', list: [{ addr: idle }] });
     c.resume();
     run('breakpoint');
-    c.handle({ op: 'breakpoints', addrs: [] });
+    c.handle({ op: 'breakpoints', list: [] });
     const from = core.cycles();
     while (core.cycles() - from < 3 * 19656) {
       const l = sym.lineAt(step('in'));

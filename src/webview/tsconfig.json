@@ -8,5 +8,5 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["./**/*.ts", "../core/**/*.ts", "../panel/messages.ts", "../debug/protocol.ts", "../debug/DebugController.ts"]
+  "include": ["./**/*.ts", "../core/**/*.ts", "../panel/messages.ts", "../debug/protocol.ts", "../debug/DebugController.ts", "../debug/expression.ts"]
 }

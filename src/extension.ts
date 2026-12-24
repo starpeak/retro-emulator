@@ -23,6 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       await EmulatorPanel.show(uri).load(file);
     }),
+    vscode.commands.registerCommand('retroEmulator.fullscreen', () => EmulatorPanel.show(uri).toggleFullscreen()),
     vscode.commands.registerCommand('retroEmulator.reset', () => {
       EmulatorPanel.active?.post({ type: 'reset' });
     })

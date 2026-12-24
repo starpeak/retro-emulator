@@ -1,0 +1,127 @@
+{
+  "name": "6502 Assembler",
+  "scopeName": "source.asm6502",
+  "patterns": [
+    {
+      "comment": ".for (a; b; c) contains semicolons that are not comments",
+      "begin": "(?=\\.for\\b)",
+      "end": "$",
+      "patterns": [
+        {
+          "include": "#block"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    {
+      "include": "#block"
+    },
+    {
+      "name": "comment.line.semicolon.asm6502",
+      "match": ";.*$"
+    },
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "block": {
+      "patterns": [
+        {
+          "name": "comment.block.asm6502",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.asm6502",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "code": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.asm6502",
+          "begin": "\"",
+          "end": "\"|$"
+        },
+        {
+          "name": "constant.character.asm6502",
+          "match": "'.'"
+        },
+        {
+          "match": "^\\s*(!?[A-Za-z_][\\w]*|!)(:)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.label.asm6502"
+            },
+            "2": {
+              "name": "punctuation.separator.asm6502"
+            }
+          }
+        },
+        {
+          "name": "variable.other.label.asm6502",
+          "match": "![A-Za-z_]*[-+]+"
+        },
+        {
+          "match": "(\\.macro|\\.function|\\.pseudocommand)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.asm6502"
+            },
+            "2": {
+              "name": "entity.name.function.asm6502"
+            }
+          }
+        },
+        {
+          "name": "keyword.control.directive.asm6502",
+          "match": "(?<![\\w)])[.!#][A-Za-z_]\\w*"
+        },
+        {
+          "name": "constant.numeric.hex.asm6502",
+          "match": "\\$[0-9A-Fa-f]+"
+        },
+        {
+          "name": "constant.numeric.binary.asm6502",
+          "match": "%[01]+\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.asm6502",
+          "match": "\\b\\d+(\\.\\d+)?\\b"
+        },
+        {
+          "name": "support.function.mnemonic.asm6502",
+          "match": "(?i)(?<![\\w.])(adc|and|asl|bcc|bcs|beq|bit|bmi|bne|bpl|brk|bvc|bvs|clc|cld|cli|clv|cmp|cpx|cpy|dec|dex|dey|eor|inc|inx|iny|jmp|jsr|lda|ldx|ldy|lsr|nop|ora|pha|php|pla|plp|rol|ror|rti|rts|sbc|sec|sed|sei|sta|stx|sty|tax|tay|tsx|txa|txs|tya)\\b(?!\\s*[:=(])"
+        },
+        {
+          "name": "invalid.deprecated.mnemonic.asm6502",
+          "match": "(?i)(?<=\\s)(slo|rla|sre|rra|sax|lax|dcp|isc|isb|anc|alr|asr|arr|sbx|axs|ane|xaa|lxa|las|sha|shx|shy|tas|jam|kil)\\b(?=\\s+[#$(\\w])(?!\\s*[:=])"
+        },
+        {
+          "match": "(?i),\\s*([xy])\\b",
+          "captures": {
+            "1": {
+              "name": "variable.language.register.asm6502"
+            }
+          }
+        },
+        {
+          "name": "entity.name.function.call.asm6502",
+          "match": "\\b[A-Za-z_]\\w*(?=\\()"
+        },
+        {
+          "name": "keyword.control.asm6502",
+          "match": "\\b(var|const|return|if|else)\\b"
+        },
+        {
+          "name": "keyword.operator.asm6502",
+          "match": "[-+*/<>=&|^#]"
+        }
+      ]
+    }
+  }
+}

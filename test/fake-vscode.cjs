@@ -7,3 +7,4 @@ exports.EventEmitter = class {
 };
 const nothing = () => ({ dispose() {} });
 exports.debug = { registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
+exports.languages = { registerInlineValuesProvider: nothing, registerEvaluatableExpressionProvider: nothing };

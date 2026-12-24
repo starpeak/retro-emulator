@@ -1,14 +1,24 @@
 // Between debug adapter (extension host) and DebugController (next to the core).
 import type { MemoryBank, Registers } from '../core/EmulatorCore';
+import type { Expr } from './expression';
 
 export type StepMode = 'in' | 'over' | 'out';
+
+export interface BreakpointSpec {
+  addr: number;
+  condition?: Expr;
+  /** From which hit on (from) or every how many hits (every). */
+  hit?: { from?: number; every?: number };
+  /** Logpoint: text and expressions, does not stop. */
+  log?: (string | Expr)[];
+}
 
 export type DebugRequest =
   | { op: 'attach' }
   /** Removes breakpoints, the C64 keeps running. */
   | { op: 'detach' }
   /** entry: one-time stop at the program start; null clears it, omitted keeps it. */
-  | { op: 'breakpoints'; addrs: number[]; entry?: number | null }
+  | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null }
   | { op: 'continue' }
   | { op: 'pause' }
   /**
@@ -23,7 +33,7 @@ export type DebugRequest =
 
 export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause';
 
-export type DebugEvent = { event: 'stopped'; reason: StopCause } | { event: 'continued' };
+export type DebugEvent = { event: 'stopped'; reason: StopCause } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
 
 /** Call site of a subroutine, found on the stack. */
 export interface CallFrame {

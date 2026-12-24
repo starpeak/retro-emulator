@@ -8,6 +8,7 @@ const { DebugSession, entryPoint } = require('../out/debug/DebugSession');
 const { HeadlessTarget } = require('../out/debug/HeadlessTarget');
 const { disassemble, disassembleRange } = require('../out/debug/disasm6502');
 const { loadSymbols } = require('../out/debug/symbols');
+const { parseExpression, evaluateExpression } = require('../out/debug/expression');
 const createCore = require('../media/cores/vice_x64sc.js');
 
 const dir = path.join(__dirname, 'fixtures');
@@ -169,6 +170,66 @@ class Client {
     await c.req('continue', { threadId: 1 });
     await c.event('stopped');
     assert.equal((await c.regs()).PC, '$081B');
+    await c.close();
+  });
+
+  await test('Expressions: precedence, memory, labels, error messages', async () => {
+    const labels = new Map([['counter', 0x82c], ['zp', 0xfb]]);
+    const run = (t) => evaluateExpression(parseExpression(t, labels), { reg: (n) => ({ a: 5, x: 0x10, pc: 0x810 })[n], byte: (a) => a & 0xff });
+    const cases = [['1 + 2 * 3', 7], ['(1 + 2) * 3', 9], ['A == $05 && x > %11', 1], ['a==5||[1/0', null], ['[counter]', 0x2c], ['w[$1234]', 0x3534], ['counter + 1', 0x82d],
+      ['pc == counter', 0], ['!a', 0], ['-1', -1], ['a & 4 == 4', 1], ['a & 4 == 5', 0], ['(a & 4) == 4', 1], ['1 << 4', 16], ['[counter + x] == $3c', 1], ['0xff', 255], ['zp == 3', 0]];
+    for (const [t, want] of cases) if (want === null) assert.throws(() => run(t)); else assert.equal(run(t), want, t);
+    assert.throws(() => run('counter == 3'), /\[counter\]/);
+    assert.throws(() => run('foo'), /Unknown: foo/);
+    assert.throws(() => run('a =='), /Incomplete/);
+    assert.throws(() => run('(a'), /\) is missing/);
+  });
+
+  await test('Conditional breakpoints, hit count, logpoints, VIC view, inline values', async () => {
+    const c = new Client();
+    await c.launch({ program: file('demo.prg') }, [], file('demo.asm'));
+    const set = async (bp) => (await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: [{ line: 19, ...bp }] })).breakpoints[0];
+    const value = async (expression) => (await c.req('evaluate', { expression })).result;
+    assert.equal((await set({ condition: '[counter] == $20' })).verified, true);
+    await c.event('stopped');
+    assert.equal(await value('[counter]'), '$20 (32)');
+    assert.equal(await value('[counter] + 1'), '$21 (33)');
+    await set({ hitCondition: '% 10' });
+    await c.req('continue', { threadId: 1 });
+    await c.event('stopped');
+    await c.req('continue', { threadId: 1 });
+    await c.event('stopped');
+    const count = async () => Number.parseInt((await value('[counter]')).slice(1), 16);
+    const from = await count();
+    await c.req('continue', { threadId: 1 });
+    await c.event('stopped');
+    assert.equal(((await count()) - from) & 0xff, 10, 'every tenth time');
+    for (const [bp, text] of [[{ condition: 'counter == 3' }, /\[counter\]/], [{ hitCondition: 'often' }, /Hit count/], [{ logMessage: 'x {foo}' }, /foo/]]) {
+      const r = await set(bp);
+      assert.equal(r.verified, false);
+      assert.match(r.message, text);
+    }
+    c.events.length = 0;
+    await set({ logMessage: 'Counter {[counter]}, X {x}' });
+    await c.req('continue', { threadId: 1 });
+    let out;
+    do out = await c.event('output'); while (out.category !== 'stdout');
+    assert.match(out.output, /^Counter \$[0-9A-F]{2}, X \$[0-9A-F]{2}\n$/);
+    assert.equal(out.line, 19);
+    assert.ok(!c.events.some((e) => e.event === 'stopped'));
+    await set({});
+    await c.event('stopped');
+    const vars = async (ref) => Object.fromEntries((await c.req('variables', { variablesReference: ref })).variables.map((v) => [v.name, v.value]));
+    const vic = await vars(3);
+    assert.equal(vic.Border, '5 Green');
+    assert.equal(vic.Background, '6 Blue');
+    assert.equal(vic.Screen, '$0400');
+    assert.equal(vic['Character set'], '$1000 (ROM)');
+    assert.match(vic.Size, /^40 columns, 25/);
+    assert.match((await vars(4))['Sprite 7'], /^off, x 0/);
+    const inline = await c.req('inlineValues', { labels: ['counter', 'nosuchlabel'] });
+    assert.deepEqual(Object.keys(inline.labels), ['counter']);
+    assert.match(inline.registers, /^A \$05  X \$/);
     await c.close();
   });
 

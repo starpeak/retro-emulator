@@ -37,9 +37,13 @@ const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMes
 // When the debugger stops, the C64 stands still as with pause; the two states are separate.
 const debug = new DebugController((event) => {
   vscode.postMessage({ type: 'debugEvent', event });
+  if (event.event === 'log') return;
   audio.reset();
   updatePauseButton();
-  if (event.event === 'stopped') void saveState();
+  if (event.event !== 'stopped' || !core) return;
+  releaseInputs(); // otherwise the release would only arrive after continuing
+  draw(core);
+  void saveState();
 });
 const keyboard = new C64Keyboard((k, down) => core?.key(k, down));
 
@@ -163,8 +167,10 @@ function advance(now: number, catchUp = 0): void {
   if (!core || !running || paused || debug.stopped) { lastTime = now; acc = 0; return; }
   pollGamepads();
   const before = framesRun;
-  if (speed === 0) {
-    const end = performance.now() + 11; // the rest of the 16 ms frame is left for display and input
+  // Load without waiting: the typed LOAD and RUN run as fast as possible, without sound.
+  const loading = core.autostartBusy;
+  if (speed === 0 || loading) {
+    const end = performance.now() + (catchUp ? 250 : 11); // the rest of the 16 ms frame is left for display and input
     while (runFrame() && performance.now() < end);
   } else {
     const frameTime = 1 / core.av.fps / speed;
@@ -180,7 +186,7 @@ function advance(now: number, catchUp = 0): void {
   if (framesRun !== before) {
     draw(core);
     const pcm = core.takeAudio();
-    if (speed !== 0) audio.push(pcm); // silent at maximum speed
+    if (speed !== 0 && !loading) audio.push(pcm); // silent at maximum speed
   }
 }
 requestAnimationFrame(tick);
@@ -196,6 +202,22 @@ function draw(c: LibretroCore): void {
   if (!image || image.width !== width || image.height !== height) image = ctx.createImageData(width, height);
   image.data.set(c.framebuffer());
   ctx.putImageData(image, 0, 0);
+  if (debug.stopped) drawRaster(c);
+}
+
+/** While stopped in the debugger: where the raster beam is. The picture starts at raster line 16. */
+function drawRaster(c: LibretroCore): void {
+  const { rasterLine, rasterCycle } = c.readRegisters();
+  const y = rasterLine - 16 + 0.5;
+  const x = (rasterCycle - 11) * 8;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255, 80, 80, 0.8)';
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  ctx.lineTo(canvas.width, y);
+  ctx.stroke();
+  ctx.fillStyle = '#ff5050';
+  ctx.fillRect(x - 2, y - 2.5, 5, 5);
 }
 
 // --- Sound. The browser allows it only after a user action.
@@ -275,7 +297,7 @@ setInterval(() => {
   measuredAt = now;
   measuredFrames = framesRun;
   if (!running || !core) return;
-  const parts = [title, debug.stopped ? 'stopped in the debugger' : paused ? 'paused' : `${Math.round((fps / core.av.fps) * 100)} %`];
+  const parts = [title, debug.stopped ? `stopped in the debugger, raster line ${core.readRegisters().rasterLine}` : core.autostartBusy ? 'loading …' : paused ? 'paused' : `${Math.round((fps / core.av.fps) * 100)} %`];
   const s = audio.stats;
   if (audio.running && s && !paused && speed !== 0) {
     parts.push(`Sound buffer ${Math.round(s.fill * 1000)} ms`);
@@ -304,8 +326,17 @@ function releaseInputs(): void {
 
 // --- Keyboard, only with focus on the picture. stopPropagation: VS Code would otherwise also pass
 // webview keys to its shortcuts (F1, F5 …). Cmd and Ctrl+Shift shortcuts go to VS Code.
+const DEBUG_KEYS = new Set(['F5', 'F6', 'F10', 'F11']);
 canvas.addEventListener('keydown', (e) => {
   userAction();
+  if (e.code === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) vscode.postMessage({ type: 'toggleFullscreen' });
+    return;
+  }
+  // While debugging, continue, pause and step belong to VS Code even if the C64 has the focus.
+  if (debug.attached && DEBUG_KEYS.has(e.code)) return;
   if (e.metaKey || (e.ctrlKey && e.shiftKey)) { releaseInputs(); return; }
   const joy = joystickPort() ? joystickKey(e.code) : undefined;
   if (joy !== undefined) joyKeys |= joy;
@@ -320,6 +351,39 @@ canvas.addEventListener('keyup', (e) => {
   e.preventDefault();
 });
 canvas.addEventListener('blur', releaseInputs);
+
+// --- Fullscreen. Only the extension host can toggle it (EmulatorPanel.toggleFullscreen).
+const fullscreenButton = byId<HTMLButtonElement>('fullscreen');
+let fullscreen = false;
+let idleTimer = 0;
+let sizeTimer = 0;
+
+function showBar(): void {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (fullscreen) idleTimer = window.setTimeout(() => document.body.classList.add('idle'), 2000);
+}
+
+/** Report only once VS Code's animation is over. */
+function reportSize(): void {
+  clearTimeout(sizeTimer);
+  if (fullscreen) sizeTimer = window.setTimeout(() => vscode.postMessage({ type: 'fullscreenSize', fills: innerWidth > outerWidth * 0.9 }), 1000);
+}
+
+function setFullscreen(on: boolean): void {
+  fullscreen = on;
+  document.body.classList.toggle('fullscreen', on);
+  fullscreenButton.setAttribute('aria-pressed', String(on));
+  fullscreenButton.textContent = on ? 'Exit fullscreen' : 'Fullscreen';
+  showBar();
+  reportSize();
+  canvas.focus();
+}
+
+fullscreenButton.addEventListener('click', () => vscode.postMessage({ type: 'toggleFullscreen' }));
+canvas.addEventListener('dblclick', () => vscode.postMessage({ type: 'toggleFullscreen' }));
+window.addEventListener('mousemove', showBar);
+window.addEventListener('resize', reportSize);
 canvas.addEventListener('mousedown', () => { userAction(); canvas.focus(); });
 
 // --- Messages from the extension host.
@@ -334,6 +398,9 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
       break;
     case 'reset':
       reset();
+      break;
+    case 'fullscreen':
+      setFullscreen(msg.on);
       break;
     case 'debug':
       handleDebug(msg.id, msg.request);

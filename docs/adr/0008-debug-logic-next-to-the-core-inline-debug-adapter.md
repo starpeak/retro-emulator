@@ -34,4 +34,5 @@ runtime dependency.
 - Returns and call list come from a search on the stack; programs that use the stack in unusual ways
   show wrong frames.
 - While debugging, the C64 also runs in a hidden tab, in larger steps.
-- Follow-up: conditions and watchpoints, the same for the Amiga.
+- The controller evaluates conditions and logpoints; the adapter sends them already parsed.
+- Follow-up: watchpoints, the same for the Amiga.

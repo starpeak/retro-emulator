@@ -22,7 +22,9 @@ This project may include retro-tools, not the other way round.
   keyboard.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00.
-- Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED.
+- Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED, fullscreen.
+- Fullscreen: button, double click on the picture or Cmd+Enter (Ctrl+Enter). It uses the zen mode of
+  VS Code; whether the tab bar stays depends on the setting `zenMode.showTabs`.
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
 - Debugger for the C64, see below.
@@ -48,8 +50,9 @@ Gamepads: the first one on the selected port (otherwise port 2), the second one 
 
 ## Debugging in the C64
 
-F5 in an assembler file starts the `.prg` of the same name next to it, otherwise VS Code asks for the
-program. "Retro Emulator: Debug Program" stops at the first instruction. As a launch configuration:
+The bug button at the top right of an assembler file (or F5 without a `launch.json`) starts the `.prg`
+of the same name next to it. Without breakpoints it stops at the first instruction. As a launch
+configuration:
 
     { "type": "c64", "request": "launch", "name": "C64", "program": "${workspaceFolder}/main.prg",
       "stopOnEntry": true, "preLaunchTask": "build" }
@@ -66,10 +69,15 @@ given with `symbols`:
 - Steps skip interrupts and subroutines without source (KERNAL). A breakpoint in an interrupt routine
   does stop.
 - Where there is no source, the disassembly opens, with breakpoints and steps per instruction.
-- Watch and debug console understand registers, labels and addresses (`$d020`). Registers and bytes at
-  labels can be changed.
+- When stopped, registers and memory values are shown at the end of the source lines, and a red line in
+  the picture marks the raster beam. The variables contain registers, symbols and the VIC-II with its
+  sprites; registers and bytes at labels can be changed.
+- While debugging, F5, F6, F10 and F11 control the debugger even when the C64 has the focus.
+- Expressions work in watch, debug console, conditions and logpoints (`X is {x}`):
+  `a == $05 && [counter] > 3`. A label is its address, `[counter]` the byte there, `w[$0314]` the word.
+  Hit count: `5` from the fifth time on, `% 50` every fiftieth time.
 - The call list is estimated: the 6502 has no stack frames, so return addresses are searched.
-- Not yet: conditions, watchpoints, expressions.
+- Not yet: watchpoints.
 
 To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
 configuration "C64: Debug demo".

@@ -2,7 +2,9 @@
 import * as path from 'path';
 import type { DebugProtocol as DAP } from '@vscode/debugprotocol';
 import { disassembleRange, hex, type Instruction } from './disasm6502';
-import type { DebugEvent, DebugState, DebugTarget, StepMode } from './protocol';
+import { evaluateExpression, parseExpression, type Expr } from './expression';
+import type { BreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode } from './protocol';
+import { describeVic, type HardwareValue } from './vic';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
 export interface LaunchArguments {
@@ -12,7 +14,7 @@ export interface LaunchArguments {
 }
 
 const THREAD = 1;
-const SCOPE = { registers: 1, symbols: 2 };
+const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
 const FLAGS = 'NV-BDIZC';
 const REASONS: Record<string, string> = { entry: 'Program start', breakpoint: 'Breakpoint', step: 'Step', pause: 'Paused' };
@@ -48,9 +50,9 @@ export class DebugSession {
   private configured = false;
   private ended = false;
   private entry: number | undefined;
-  private readonly sourceLines = new Map<string, number[]>();
-  private readonly sourceBreakpoints = new Map<string, number[]>();
-  private instructionBreakpoints: number[] = [];
+  private readonly requested = new Map<string, DAP.SourceBreakpoint[]>();
+  private readonly sourceBreakpoints = new Map<string, BreakpointSpec[]>();
+  private instructionBreakpoints: BreakpointSpec[] = [];
   private state: Promise<DebugState> | null = null;
 
   constructor(
@@ -101,6 +103,14 @@ export class DebugSession {
   }
 
   private onEvent(e: DebugEvent): void {
+    if (e.event === 'log') {
+      for (const { addr, text } of e.lines) {
+        const line = this.symbols.lineAt(addr);
+        this.event('output', { category: 'stdout', output: text + '\n', ...(line && { line: line.line, source: { name: path.basename(line.file), path: line.file } }) });
+      }
+      if (e.dropped) this.log(`… ${e.dropped} more log lines skipped in this frame`);
+      return;
+    }
     this.state = null;
     if (e.event === 'continued') this.event('continued', { threadId: THREAD, allThreadsContinued: true });
     else this.event('stopped', { reason: e.reason, description: REASONS[e.reason], threadId: THREAD, allThreadsStopped: true });
@@ -114,6 +124,9 @@ export class DebugSession {
             supportsConfigurationDoneRequest: true,
             supportsDisassembleRequest: true,
             supportsInstructionBreakpoints: true,
+            supportsConditionalBreakpoints: true,
+            supportsHitConditionalBreakpoints: true,
+            supportsLogPoints: true,
             supportsSteppingGranularity: true,
             supportsReadMemoryRequest: true,
             supportsWriteMemoryRequest: true,
@@ -133,7 +146,7 @@ export class DebugSession {
       case 'restart':
         if (this.launched) {
           this.readSymbols(); // maybe rebuilt
-          for (const [file, lines] of this.sourceLines) this.resolveBreakpoints(file, lines);
+          for (const [file, list] of this.requested) this.resolveBreakpoints(file, list);
           await this.run();
         }
         return;
@@ -154,12 +167,14 @@ export class DebugSession {
             scopes: [
               { name: 'Registers', presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
               ...(this.symbols.labels.size ? [{ name: 'Symbols', variablesReference: SCOPE.symbols, expensive: false }] : []),
+              { name: 'VIC-II', variablesReference: SCOPE.vic, expensive: false },
             ],
           },
         };
       case 'variables':
-        return { body: { variables: a.variablesReference === SCOPE.registers ? await this.registers() : await this.symbolValues() } };
+        return { body: { variables: await this.variables(a.variablesReference) } };
       case 'setVariable': return { body: await this.setVariable(a) };
+      case 'inlineValues': return { body: await this.inlineValues(a.labels) }; // our own request, see editor.ts
       case 'evaluate': return { body: await this.evaluate(a.expression) };
       case 'continue':
         this.resumed();
@@ -215,30 +230,66 @@ export class DebugSession {
 
   private async applyBreakpoints(entry?: number | null): Promise<void> {
     if (!this.configured) return;
-    const addrs = [...new Set([...this.sourceBreakpoints.values(), this.instructionBreakpoints].flat())];
-    await this.target.request({ op: 'breakpoints', addrs, entry });
+    // Same address twice: the source breakpoint wins, it may have a condition.
+    const list = [...new Map([this.instructionBreakpoints, ...this.sourceBreakpoints.values()].flat().map((b) => [b.addr, b])).values()];
+    await this.target.request({ op: 'breakpoints', list, entry });
   }
 
   private async setBreakpoints(a: DAP.SetBreakpointsArguments): Promise<DAP.Breakpoint[]> {
-    const file = a.source.path ?? '';
-    const found = this.resolveBreakpoints(file, (a.breakpoints ?? []).map((b) => b.line));
+    const result = this.resolveBreakpoints(a.source.path ?? '', a.breakpoints ?? []);
     await this.applyBreakpoints();
-    return found.map((f) => (f
-      ? { verified: true, line: f.line, instructionReference: ref(f.addrs[0]) }
-      : { verified: false, message: 'The symbol file has no code for this line.' }));
+    return result;
   }
 
-  private resolveBreakpoints(file: string, lines: number[]): ({ line: number; addrs: number[] } | undefined)[] {
-    const found = lines.map((l) => this.symbols.addressesFor(file, l));
-    this.sourceLines.set(file, lines);
-    this.sourceBreakpoints.set(file, found.flatMap((f) => f?.addrs ?? []));
-    return found;
+  private resolveBreakpoints(file: string, list: DAP.SourceBreakpoint[]): DAP.Breakpoint[] {
+    this.requested.set(file, list);
+    const specs: BreakpointSpec[] = [];
+    this.sourceBreakpoints.set(file, specs);
+    return list.map((b): DAP.Breakpoint => {
+      const found = this.symbols.addressesFor(file, b.line);
+      if (!found) return { verified: false, message: 'The symbol file has no code for this line.' };
+      try {
+        const extra = this.conditions(b);
+        specs.push(...found.addrs.map((addr) => ({ addr, ...extra })));
+      } catch (e) {
+        return { verified: false, line: found.line, message: (e as Error).message };
+      }
+      return { verified: true, line: found.line, instructionReference: ref(found.addrs[0]) };
+    });
   }
 
   private async setInstructionBreakpoints(a: DAP.SetInstructionBreakpointsArguments): Promise<DAP.Breakpoint[]> {
-    this.instructionBreakpoints = a.breakpoints.map((b) => (Number(b.instructionReference) + (b.offset ?? 0)) & 0xffff);
+    const specs: BreakpointSpec[] = [];
+    const result = a.breakpoints.map((b): DAP.Breakpoint => {
+      const addr = (Number(b.instructionReference) + (b.offset ?? 0)) & 0xffff;
+      try {
+        specs.push({ addr, ...this.conditions(b) });
+        return { verified: true, instructionReference: ref(addr) };
+      } catch (e) {
+        return { verified: false, message: (e as Error).message };
+      }
+    });
+    this.instructionBreakpoints = specs;
     await this.applyBreakpoints();
-    return this.instructionBreakpoints.map((addr) => ({ verified: true, instructionReference: ref(addr) }));
+    return result;
+  }
+
+  private conditions(b: { condition?: string; hitCondition?: string; logMessage?: string }): Omit<BreakpointSpec, 'addr'> {
+    const out: Omit<BreakpointSpec, 'addr'> = {};
+    if (b.condition?.trim()) out.condition = this.parse(b.condition);
+    if (b.hitCondition?.trim()) {
+      const m = /^\s*(>=|%)?\s*(\d+)\s*$/.exec(b.hitCondition);
+      if (!m || !Number(m[2])) throw new Error('Hit count: 5 (from the fifth time on) or % 50 (every fiftieth time).');
+      out.hit = m[1] === '%' ? { every: Number(m[2]) } : { from: Number(m[2]) };
+    }
+    if (b.logMessage) {
+      out.log = b.logMessage.split(/(\{[^}]*\})/).filter(Boolean).map((p) => (/^\{.*\}$/.test(p) ? this.parse(p.slice(1, -1)) : p));
+    }
+    return out;
+  }
+
+  private parse(text: string): Expr {
+    return parseExpression(text, this.symbols.labels);
   }
 
   // --- Running
@@ -320,6 +371,31 @@ export class DebugSession {
     ];
   }
 
+  private async variables(scope: number): Promise<DAP.Variable[]> {
+    if (scope === SCOPE.registers) return this.registers();
+    if (scope === SCOPE.symbols) return this.symbolValues();
+    const io = (await this.target.request({ op: 'read', addr: 0xd000, len: 0x1000, bank: 'io' })) as Uint8Array;
+    const ram = (await this.target.request({ op: 'read', addr: 0, len: 0x10000, bank: 'ram' })) as Uint8Array;
+    const vic = describeVic(io, ram);
+    const show = (v: HardwareValue): DAP.Variable => ({
+      name: v.name, value: v.value, type: '$' + hex(v.addr, 4), variablesReference: 0, memoryReference: ref(v.addr), presentationHint: { attributes: ['readOnly'] },
+    });
+    if (scope === SCOPE.sprites) return vic.sprites.map(show);
+    const on = vic.sprites.filter((v) => v.value.startsWith('on')).length;
+    return [...vic.general.map(show), { name: 'Sprites', value: `${on} on`, variablesReference: SCOPE.sprites }];
+  }
+
+  /** For the values at the end of the line: registers and the byte at each label. */
+  private async inlineValues(labels: string[]): Promise<{ registers: string; labels: Record<string, string> }> {
+    const { registers: r } = await this.current();
+    const mem = await this.memory();
+    const known = labels.flatMap((l): [string, string][] => {
+      const addr = this.symbols.labels.get(l);
+      return addr === undefined || addr > 0xffff ? [] : [[l, '$' + hex(mem[addr], 2)]];
+    });
+    return { registers: `A $${hex(r.a, 2)}  X $${hex(r.x, 2)}  Y $${hex(r.y, 2)}  ${flags(r.p)}`, labels: Object.fromEntries(known) };
+  }
+
   private async symbolValues(): Promise<DAP.Variable[]> {
     const mem = await this.memory();
     return [...this.symbols.labels]
@@ -360,12 +436,23 @@ export class DebugSession {
       const v = (await this.registers()).find((r) => r.name === text.toUpperCase())!;
       return { result: v.value, variablesReference: 0, memoryReference: v.memoryReference };
     }
+    if (addr === undefined && !text.startsWith('#')) return this.compute(text);
     if (addr === undefined) throw new Error(`Unknown: ${text}`);
     if (text.startsWith('#')) return { result: `$${hex(addr, 2)} (${addr})`, variablesReference: 0 };
     if (addr > 0xffff) throw new Error(`Outside of memory: ${text}`);
     const mem = await this.memory();
     const word = mem[addr] | (mem[(addr + 1) & 0xffff] << 8);
     return { result: `$${hex(addr, 4)}: $${hex(mem[addr], 2)} (${mem[addr]}), word $${hex(word, 4)}`, variablesReference: 0, memoryReference: ref(addr) };
+  }
+
+  private async compute(text: string): Promise<DAP.EvaluateResponse['body']> {
+    const e = this.parse(text);
+    const needsRegisters = JSON.stringify(e).includes('"reg"');
+    const regs = needsRegisters ? (await this.current()).registers : undefined;
+    const mem = await this.memory();
+    const v = evaluateExpression(e, { reg: (n) => regs![n], byte: (a) => mem[a] });
+    const at = e.t === 'mem' && e.at.t === 'num' ? ref(e.at.v) : undefined;
+    return { result: v < 0 ? String(v) : `$${hex(v, v > 0xff ? 4 : 2)} (${v})`, variablesReference: 0, memoryReference: at };
   }
 
   private async disassemble(a: DAP.DisassembleArguments): Promise<DAP.DisassembledInstruction[]> {

@@ -7,11 +7,15 @@ export type HostMessage =
   | { type: 'restoreFailed' }
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }
+  | { type: 'fullscreen'; on: boolean }
   | { type: 'debug'; id: number; request: DebugRequest };
 
 export type WebviewMessage =
   | { type: 'ready' }
   | { type: 'error'; message: string }
+  | { type: 'toggleFullscreen' }
+  /** In fullscreen: does the tab fill the width of the window? */
+  | { type: 'fullscreenSize'; fills: boolean }
   | { type: 'debugResult'; id: number; result?: unknown; error?: string }
   | { type: 'debugEvent'; event: DebugEvent };
 

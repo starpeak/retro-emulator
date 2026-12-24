@@ -423,6 +423,13 @@ drawBars:
             sta barBuffer + i, x
         }
     }
+    // In every eighth line (bad line) the colour comes too late: keep the one of the line above there.
+    .for (var i = 1; i < BAR_LINES; i++) {
+        .if (mod(BAR_LINE + i, 8) == 3) {
+            lda barBuffer + i - 1
+            sta barBuffer + i
+        }
+    }
     rts
 
 colorLogo:

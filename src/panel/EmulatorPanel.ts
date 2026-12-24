@@ -77,6 +77,12 @@ export class EmulatorPanel {
         case 'error':
           void vscode.window.showErrorMessage(`Retro Emulator: ${msg.message}`);
           break;
+        case 'toggleFullscreen':
+          void this.toggleFullscreen();
+          break;
+        case 'fullscreenSize':
+          void this.onFullscreenSize(msg.fills);
+          break;
         case 'debugEvent':
           this.debugEvents.fire(msg.event);
           break;
@@ -89,12 +95,58 @@ export class EmulatorPanel {
       }
     });
     panel.onDidDispose(() => {
+      if (this.fullscreen !== 'off') void vscode.commands.executeCommand('workbench.action.toggleZenMode');
       if (EmulatorPanel.current === this) EmulatorPanel.current = undefined;
       for (const c of this.calls.values()) c.reject(new Error('The emulator tab is closed.'));
       this.calls.clear();
       this.disposed.fire();
       for (const e of [this.debugEvents, this.loaded, this.disposed]) e.dispose();
     });
+  }
+
+  private fullscreen: 'off' | 'starting' | 'on' = 'off';
+  private maximized = false;
+
+  /**
+   * Webviews of extensions may not use the browser's fullscreen mode. Hence zen mode and a maximized
+   * editor group; the webview hides the tab's own toolbar.
+   */
+  async toggleFullscreen(): Promise<void> {
+    const run = (command: string) => vscode.commands.executeCommand(command);
+    if (this.fullscreen !== 'off') {
+      this.fullscreen = 'off';
+      this.post({ type: 'fullscreen', on: false });
+      await run('workbench.action.toggleZenMode');
+      await this.restoreGroups();
+      return;
+    }
+    this.panel.reveal(undefined, false);
+    this.fullscreen = 'starting';
+    await run('workbench.action.toggleZenMode');
+    if (vscode.window.tabGroups.all.length > 1) {
+      await run('workbench.action.toggleMaximizeEditorGroup');
+      this.maximized = true;
+    }
+    this.post({ type: 'fullscreen', on: true });
+  }
+
+  private async onFullscreenSize(fills: boolean): Promise<void> {
+    if (this.fullscreen === 'starting') {
+      this.fullscreen = 'on';
+      // Depending on the settings, zen mode centres the editor with wide margins.
+      if (!fills) await vscode.commands.executeCommand('workbench.action.toggleCenteredLayout');
+    } else if (this.fullscreen === 'on' && !fills) {
+      // Zen mode was left from outside (Esc Esc, menu): just clean up.
+      this.fullscreen = 'off';
+      this.post({ type: 'fullscreen', on: false });
+      await this.restoreGroups();
+    }
+  }
+
+  private async restoreGroups(): Promise<void> {
+    if (!this.maximized) return;
+    this.maximized = false;
+    await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
   }
 
   /** Reads a program from disk and starts it in the C64. */
@@ -157,6 +209,11 @@ export class EmulatorPanel {
   #bar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   #bar button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  /* Fullscreen: picture only; the toolbar appears when the mouse moves. */
+  body.fullscreen { background: #000; }
+  body.fullscreen #bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--vscode-editor-background); transition: opacity .2s; }
+  body.fullscreen.idle { cursor: none; }
+  body.fullscreen.idle #bar:not(:focus-within) { opacity: 0; pointer-events: none; }
   .led { display: inline-flex; align-items: center; gap: 4px; }
   .led i { width: 14px; height: 6px; border-radius: 1px; background: #500; }
   .led.on i { background: #f33; box-shadow: 0 0 5px #f33; }
@@ -176,6 +233,7 @@ export class EmulatorPanel {
     <option value="0">Cursor keys: Cursor</option><option value="2">Cursor keys: Joystick 2</option><option value="1">Cursor keys: Joystick 1</option>
   </select>
   <span id="drive" class="led" role="img" aria-label="Drive idle"><i></i>Drive</span>
+  <button id="fullscreen" aria-pressed="false" title="Fullscreen: double click on the picture, Cmd+Enter or Ctrl+Enter">Fullscreen</button>
   <span id="status">Loading core …</span>
 </div>
 <script nonce="${nonce}" src="${uri('media', 'cores', 'vice_x64sc.js')}"></script>

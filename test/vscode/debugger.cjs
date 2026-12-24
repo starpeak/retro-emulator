@@ -49,6 +49,20 @@ exports.run = async () => {
       await until('selected stack frame', () => vscode.debug.activeStackItem);
     });
 
+    await test('Values in the source and start button', async () => {
+      const values = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', asm, new vscode.Range(0, 0, lines.length - 1, 0),
+        { frameId: 1, stoppedLocation: new vscode.Range(lineAfter('nextRow'), 0, lineAfter('nextRow'), 0) }).then((v) => v, (e) => e.message);
+      if (Array.isArray(values)) {
+        assert.ok(values.some((v) => /^musicRow = \$/.test(v.text)));
+        assert.ok(values.some((v) => /^A \$.. {2}X/.test(v.text)));
+      } else {
+        const v = await session().customRequest('inlineValues', { labels: ['musicRow'] });
+        assert.match(v.labels.musicRow, /^\$/);
+        console.log('  (provider not directly reachable, only the request was checked)');
+      }
+      assert.ok((await vscode.commands.getCommands()).includes('retroEmulator.fullscreen'));
+    });
+
     await test('Steps through the commands of VS Code', async () => {
       const line = async () => (await top())[0].line;
       const before = await line();
@@ -93,6 +107,29 @@ exports.run = async () => {
       await vscode.commands.executeCommand('workbench.action.debug.stop');
       await ended;
       assert.ok(vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((t) => t.label === 'Retro Emulator'), 'tab stays open');
+    });
+
+    await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
+      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
+      const panel = EmulatorPanel.active;
+      const sizes = [];
+      const sub = panel.panel.webview.onDidReceiveMessage((m) => { if (m.type === 'fullscreenSize') sizes.push(m.fills); });
+      const groups = vscode.window.tabGroups.all.length;
+      for (const how of ['with groups', 'single group']) {
+        if (how === 'single group') await vscode.commands.executeCommand('workbench.action.joinAllGroups');
+        sizes.length = 0;
+        await vscode.commands.executeCommand('retroEmulator.fullscreen');
+        await until(`${how}: fills the window (${sizes})`, () => sizes.at(-1) === true);
+        await sleep(1500);
+        assert.equal(panel.fullscreen, 'on', `${how}: ${sizes}`);
+        assert.equal(sizes.at(-1), true);
+        console.log(`  ${how}: messages ${sizes}`);
+        await vscode.commands.executeCommand('retroEmulator.fullscreen');
+        assert.equal(panel.fullscreen, 'off');
+        if (how === 'with groups') assert.equal(vscode.window.tabGroups.all.length, groups);
+        await sleep(1200);
+      }
+      sub.dispose();
     });
   } catch (e) {
     console.log(`FAIL ${e.stack}`);

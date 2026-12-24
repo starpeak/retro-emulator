@@ -2,11 +2,14 @@
 // message per instruction. Does not depend on Node, VS Code or the DOM.
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import type { Registers } from '../core/EmulatorCore';
-import type { CallFrame, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
+import { evaluateExpression, type Expr } from './expression';
+import type { BreakpointSpec, CallFrame, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
 
 const JSR = 0x20;
 /** Single steps per frame before the caller gets control again. */
 const STEP_BUDGET = 20000;
+/** Log lines per frame; a logpoint in a tight loop must not flood the console. */
+const LOG_LIMIT = 100;
 /** What an instruction does to the stack pointer; needed to detect interrupts. */
 const SP_DELTA: Record<number, number> = { 0x20: -2, 0x60: 2, 0x40: 3, 0x48: -1, 0x08: -1, 0x68: 1, 0x28: 1 };
 
@@ -22,7 +25,9 @@ const inside = (pc: number, r: [number, number]) => pc >= r[0] && pc <= r[1];
 
 export class DebugController {
   private core: LibretroCore | null = null;
-  private readonly user = new Set<number>();
+  private readonly user = new Map<number, BreakpointSpec & { hits: number }>();
+  private logged: { addr: number; text: string }[] = [];
+  private dropped = 0;
   private entry: number | undefined;
   private goal: Goal | null = null;
   attached = false;
@@ -34,7 +39,10 @@ export class DebugController {
   setCore(core: LibretroCore): void {
     this.core = core;
     this.goal = null;
-    for (const a of this.user) core.setBreakpoint(a);
+    for (const b of this.user.values()) {
+      b.hits = 0;
+      core.setBreakpoint(b.addr);
+    }
     if (this.entry !== undefined) core.setBreakpoint(this.entry);
     this.resume();
   }
@@ -51,7 +59,7 @@ export class DebugController {
         this.stopped = false;
         this.attached = false;
         return;
-      case 'breakpoints': return this.setBreakpoints(req.addrs, req.entry);
+      case 'breakpoints': return this.setBreakpoints(req.list, req.entry);
       case 'continue': return this.resume();
       case 'pause': return this.pause();
       case 'step': return this.step(req);
@@ -66,6 +74,12 @@ export class DebugController {
 
   /** Instead of core.runFrame(). Returns true if the C64 is halted afterwards. */
   runFrame(): boolean {
+    const stopped = this.frame();
+    this.flushLog();
+    return stopped;
+  }
+
+  private frame(): boolean {
     const core = this.running();
     if (this.stopped) return true;
     for (;;) {
@@ -154,26 +168,55 @@ export class DebugController {
       this.stop('entry');
       return true;
     }
-    if (!this.user.has(pc)) return false;
+    const b = this.user.get(pc);
+    if (!b || !this.hits(b)) return false;
     this.stop('breakpoint');
     return true;
+  }
+
+  /** Checks condition and counter; logpoints write and never stop. */
+  private hits(b: BreakpointSpec & { hits: number }): boolean {
+    if (!b.condition && !b.hit && !b.log) return true;
+    const core = this.core!;
+    const regs = core.readRegisters();
+    const value = (e: Expr) => evaluateExpression(e, { reg: (n) => regs[n], byte: (a) => core.readMemory(a, 1)[0] });
+    if (b.condition && !value(b.condition)) return false;
+    b.hits++;
+    if (b.hit?.from !== undefined && b.hits < b.hit.from) return false;
+    if (b.hit?.every !== undefined && b.hits % b.hit.every) return false;
+    if (!b.log) return true;
+    if (this.logged.length >= LOG_LIMIT) this.dropped++;
+    else {
+      const show = (v: number) => (v < 0 ? String(v) : `$${v.toString(16).toUpperCase().padStart(v > 0xff ? 4 : 2, '0')}`);
+      this.logged.push({ addr: b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
+    }
+    return false;
+  }
+
+  private flushLog(): void {
+    if (!this.logged.length) return;
+    this.emit({ event: 'log', lines: this.logged, dropped: this.dropped });
+    this.logged = [];
+    this.dropped = 0;
   }
 
   private stop(reason: StopCause): void {
     this.setUntil(undefined);
     this.goal = null;
+    this.flushLog();
     this.stopped = true;
     this.emit({ event: 'stopped', reason });
   }
 
-  private setBreakpoints(addrs: number[], entry?: number | null): void {
-    const old = [...this.user, ...(this.entry === undefined ? [] : [this.entry])];
+  private setBreakpoints(list: BreakpointSpec[], entry?: number | null): void {
+    const old = [...this.user.keys(), ...(this.entry === undefined ? [] : [this.entry])];
+    const hits = new Map([...this.user].map(([a, b]) => [a, b.hits]));
     this.user.clear();
-    for (const a of addrs) this.user.add(a);
+    for (const b of list) this.user.set(b.addr, { ...b, hits: hits.get(b.addr) ?? 0 });
     if (entry !== undefined) this.entry = entry ?? undefined;
     if (!this.core) return; // setCore catches up
     for (const a of old) if (!this.wanted(a)) this.core.clearBreakpoint(a);
-    for (const a of this.user) this.core.setBreakpoint(a);
+    for (const a of this.user.keys()) this.core.setBreakpoint(a);
     if (this.entry !== undefined) this.core.setBreakpoint(this.entry);
   }
 

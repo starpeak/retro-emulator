@@ -36,7 +36,14 @@
       {
         "command": "retroEmulator.debug",
         "title": "Debug Program",
-        "category": "Retro Emulator"
+        "category": "Retro Emulator",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "retroEmulator.fullscreen",
+        "title": "Toggle Fullscreen",
+        "category": "Retro Emulator",
+        "icon": "$(screen-full)"
       }
     ],
     "menus": {
@@ -56,6 +63,20 @@
         {
           "command": "retroEmulator.run",
           "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "retroEmulator.debug",
+          "when": "resourceExtname =~ /^\\.(asm|s|a65)$/i",
+          "group": "navigation@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "retroEmulator.fullscreen",
+          "when": "activeWebviewPanelId == 'retroEmulator'",
+          "group": "navigation"
         }
       ]
     },
@@ -169,6 +190,13 @@
             }
           }
         ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "asm6502",
+        "scopeName": "source.asm6502",
+        "path": "./syntaxes/asm6502.tmLanguage.json"
       }
     ]
   },
