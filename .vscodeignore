@@ -1,0 +1,5 @@
+.vscode/**
+src/**
+wasm/**
+tsconfig.json
+**/*.map

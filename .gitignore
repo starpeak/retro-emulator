@@ -1,0 +1,6 @@
+node_modules/
+out/
+*.vsix
+.DS_Store
+media/cores/*
+!media/cores/.gitkeep
