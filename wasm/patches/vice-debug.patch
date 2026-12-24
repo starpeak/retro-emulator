@@ -1,0 +1,66 @@
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index 48b5338..6afffc9 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -8344,6 +8344,8 @@ void emu_model_set(int model)
+ 
+ #define AUTOLOADWARP_TAPE_DEBUG 0
+ 
++extern int frontend_debug_halted; /* wasm/frontend/vice_debug.c */
++
+ void retro_run(void)
+ {
+    /* Core options */
+@@ -8498,7 +8500,7 @@ void retro_run(void)
+    retro_poll_event();
+ 
+    /* Main loop */
+-   while (retro_renderloop)
++   while (retro_renderloop && !frontend_debug_halted)
+       maincpu_mainloop();
+    retro_renderloop = 1;
+    retro_now += 1000000 / retro_refresh;
+diff --git a/vice/src/6510dtvcore.c b/vice/src/6510dtvcore.c
+index d00e6ba..1b2fbe4 100644
+--- a/vice/src/6510dtvcore.c
++++ b/vice/src/6510dtvcore.c
+@@ -1771,6 +1771,10 @@ static const uint8_t fetch_tab[] = {
+         }
+     }
+ 
++#ifdef FRONTEND_DEBUG_HOOK
++    FRONTEND_DEBUG_HOOK();
++#endif
++
+     {
+         opcode_t opcode;
+ #if defined (DEBUG) || defined (FEATURE_CPUMEMHISTORY)
+diff --git a/vice/src/mainc64cpu.c b/vice/src/mainc64cpu.c
+index 99360d7..e8b1944 100644
+--- a/vice/src/mainc64cpu.c
++++ b/vice/src/mainc64cpu.c
+@@ -729,6 +729,24 @@ void maincpu_resync_limits(void)
+ }
+ 
+ #ifdef __LIBRETRO__
++/* Debugger of the frontend, see wasm/frontend/vice_debug.c */
++extern int frontend_debug_active;
++extern int frontend_debug_import;
++extern int frontend_debug_hook(unsigned int pc);
++#define FRONTEND_DEBUG_HOOK()                   \
++    do {                                        \
++        if (frontend_debug_active) {            \
++            if (frontend_debug_import) {        \
++                frontend_debug_import = 0;      \
++                IMPORT_REGISTERS();             \
++            }                                   \
++            if (frontend_debug_hook(reg_pc)) {  \
++                EXPORT_REGISTERS();             \
++                return;                         \
++            }                                   \
++        }                                       \
++    } while (0)
++
+ void maincpu_mainloop(void)
+ {
+ #define ORIGIN_MEMSPACE (e_comp_space)

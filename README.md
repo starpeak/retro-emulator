@@ -23,8 +23,12 @@ This project may include retro-tools, not the other way round.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00.
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED.
+- After reloading the window the tab continues where it was (state saved every 2 seconds). What a
+  program writes to a disk image does not end up in the file.
+- The C64 core offers halt, single step, breakpoints, registers and memory (`EmulatorCore`), without
+  a user interface so far.
 - PUAE (Amiga, AGA) is built and runs headless, but not in the tab yet.
-- Debugger, test run and MCP server are still missing.
+- Debug adapter, test run and MCP server are still missing.
 - Decisions: [docs/adr](docs/adr/README.md).
 
 ## Keys in the C64

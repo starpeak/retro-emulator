@@ -56,7 +56,7 @@
     "build:cores": "wasm/build.sh vice puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/smoke.cjs && node test/audio.cjs && node test/restore.cjs",
+    "test": "npm run compile && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links"
   },
   "devDependencies": {

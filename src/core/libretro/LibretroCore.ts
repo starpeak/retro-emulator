@@ -2,7 +2,7 @@
 // No dependency on Node or VS Code: runs in the webview and headless.
 // See ADR-EMU-0005.
 
-import type { EmulatorCore, Registers, RomKind, StopReason } from '../EmulatorCore';
+import type { EmulatorCore, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
 export interface CoreModule {
@@ -21,6 +21,17 @@ export interface CoreModule {
   _free(ptr: number): void;
   _frontend_log_callback(): number;
   _frontend_keyboard_event(fn: number, down: number, keycode: number, character: number, mods: number): void;
+  // Debugger, only in cores with our own exports (so far VICE, wasm/frontend/vice_debug.c).
+  _frontend_debug_state?(): number;
+  _frontend_debug_halt?(): void;
+  _frontend_debug_resume?(): void;
+  _frontend_debug_step?(): number;
+  _frontend_debug_breakpoint?(addr: number, on: number): void;
+  _frontend_debug_registers?(out: number): void;
+  _frontend_debug_set_register?(index: number, value: number): void;
+  _frontend_debug_clock?(): number;
+  _frontend_debug_peek?(bank: number, addr: number, len: number, out: number): void;
+  _frontend_autostart_busy?(): number;
   [name: `_retro_${string}`]: (...args: number[]) => number;
 }
 
@@ -78,6 +89,11 @@ const MEMORY_SYSTEM_RAM = 2;
 /** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
 export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
 
+const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause'];
+const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
+const WRITABLE_REGISTERS = 6;
+const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4 };
+
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
 
@@ -91,7 +107,6 @@ export class LibretroCore implements EmulatorCore {
   private keyboardCallback = 0;
   private readonly joy = [0, 0]; // by libretro port
   private readonly joystickPorts: [1 | 2, 1 | 2];
-  private stopped = false;
   readonly av: AvInfo;
 
   static async create(factory: CoreFactory, opts: LibretroOptions = {}): Promise<LibretroCore> {
@@ -231,34 +246,80 @@ export class LibretroCore implements EmulatorCore {
   }
 
   runFrame(): StopReason | null {
-    if (this.stopped) return 'pause';
-    this.M._retro_run();
-    return null;
+    const { M } = this;
+    if (M._frontend_debug_state?.()) M._frontend_debug_resume!();
+    M._retro_run();
+    return STOP_REASONS[M._frontend_debug_state?.() ?? 0];
+  }
+
+  halt(): void {
+    this.debug('_frontend_debug_halt')();
   }
 
   step(): void {
-    throw new Error('Single step needs exports of our own in the core (not built yet).');
+    this.debug('_frontend_debug_step')();
   }
 
-  setBreakpoint(_addr: number): void {
-    throw new Error('Breakpoints need exports of our own in the core (not built yet).');
+  setBreakpoint(addr: number): void {
+    this.debug('_frontend_debug_breakpoint')(addr, 1);
   }
 
-  clearBreakpoint(_addr: number): void {
-    throw new Error('Breakpoints need exports of our own in the core (not built yet).');
+  clearBreakpoint(addr: number): void {
+    this.debug('_frontend_debug_breakpoint')(addr, 0);
   }
 
+  /** C64: pc, a, x, y, sp, p, plus rasterLine and rasterCycle (read-only). */
   readRegisters(): Registers {
-    throw new Error('Registers need exports of our own in the core (not built yet).');
+    const { M } = this;
+    const read = this.debug('_frontend_debug_registers');
+    this.halt();
+    const ptr = M._malloc(REGISTERS.length * 4);
+    try {
+      read(ptr);
+      const regs: Registers = { pc: 0 };
+      REGISTERS.forEach((name, i) => { regs[name] = M.getValue(ptr + i * 4, 'i32'); });
+      return regs;
+    } finally {
+      M._free(ptr);
+    }
   }
 
-  /** Reads the RAM as the core shows it through RETRO_MEMORY_SYSTEM_RAM: without ROM and I/O. */
-  readMemory(addr: number, len: number): Uint8Array {
+  writeRegister(name: string, value: number): void {
+    const index = REGISTERS.indexOf(name);
+    if (index < 0 || index >= WRITABLE_REGISTERS) throw new Error(`Register ${name} cannot be written.`);
+    this.debug('_frontend_debug_set_register')(index, value);
+  }
+
+  /** CPU cycles since power-on. */
+  cycles(): number {
+    return this.debug('_frontend_debug_clock')();
+  }
+
+  /** Autostart is still running; a snapshot would lose the typed LOAD and RUN. */
+  get autostartBusy(): boolean {
+    return Boolean(this.M._frontend_autostart_busy?.());
+  }
+
+  /** Without debug exports of the core only RAM is available. */
+  readMemory(addr: number, len: number, bank: MemoryBank = 'cpu'): Uint8Array {
+    const { M } = this;
+    if (M._frontend_debug_peek) {
+      if (addr < 0 || addr + len > 0x10000) throw new RangeError('Address outside of $0000 to $FFFF');
+      const out = M._malloc(len || 1);
+      try {
+        M._frontend_debug_peek(BANKS[bank], addr, len, out);
+        return M.HEAPU8.slice(out, out + len);
+      } finally {
+        M._free(out);
+      }
+    }
+    if (bank !== 'cpu' && bank !== 'ram') throw new Error(`Memory bank ${bank} needs exports of our own in the core.`);
     const { ptr, size } = this.ram();
     if (addr < 0 || addr + len > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
-    return this.M.HEAPU8.slice(ptr + addr, ptr + addr + len);
+    return M.HEAPU8.slice(ptr + addr, ptr + addr + len);
   }
 
+  /** Writes to the RAM, also below ROM and I/O. */
   writeMemory(addr: number, data: Uint8Array): void {
     const { ptr, size } = this.ram();
     if (addr < 0 || addr + data.length > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
@@ -343,6 +404,12 @@ export class LibretroCore implements EmulatorCore {
     } finally {
       this.M._free(ptr);
     }
+  }
+
+  private debug<K extends `_frontend_debug_${string}` & keyof CoreModule>(name: K): NonNullable<CoreModule[K]> {
+    const fn = this.M[name];
+    if (!fn) throw new Error('This core has no debugger exports.');
+    return fn as NonNullable<CoreModule[K]>;
   }
 
   private ram(): { ptr: number; size: number } {

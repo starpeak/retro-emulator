@@ -7,8 +7,9 @@ import { C64Keyboard } from '../input/C64Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
 import type { HostMessage, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
+import { packSnapshot, unpackSnapshot } from './snapshotCodec';
 
-declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void; setState(state: WebviewState): void };
+declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void; setState(state: WebviewState): void; getState(): WebviewState | undefined };
 declare const createCore: CoreFactory; // from media/cores/<core>.js
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -33,7 +34,9 @@ let title = '';
 const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMessage({ type: 'error', message }));
 const keyboard = new C64Keyboard((k, down) => core?.key(k, down));
 
-async function start(content?: { name: string; data: Uint8Array }): Promise<void> {
+interface Content { name: string; file?: string; data: Uint8Array }
+
+async function start(content?: Content, saved?: WebviewState): Promise<void> {
   const gen = ++generation;
   running = false;
   releaseInputs();
@@ -48,12 +51,36 @@ async function start(content?: { name: string; data: Uint8Array }): Promise<void
       onLed: (led, state) => { if (gen === generation && led === LED.DRIVE) setDriveLed(state !== 0); },
     });
     if (gen !== generation) return; // another start was requested in the meantime
+    if (saved?.snapshot) {
+      try {
+        next.runFrame(); // the core accepts snapshots only once it is running
+        next.loadSnapshot(await unpackSnapshot(saved.snapshot));
+      } catch (e) {
+        // For example after a core update: start fresh without the saved state.
+        console.warn('Saved state not loaded', e);
+        if (gen === generation) await start(content);
+        return;
+      }
+      if (gen !== generation) return;
+      next.runFrame();
+      next.takeAudio();
+    }
     core = next;
+    currentFile = content?.file;
+    lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
     joystickSelect.value = content ? String(preferredPort(content.name)) : '0';
-    setPaused(false);
+    if (saved) {
+      joystickSelect.value = saved.joystick ?? joystickSelect.value;
+      speedSelect.value = saved.speed ?? '1';
+      speed = Number(speedSelect.value);
+      soundWanted = saved.sound ?? true;
+    }
+    setPaused(saved?.paused ?? false);
     configureAudio();
     running = true;
+    draw(core);
+    void saveState();
     title = content ? content.name : 'C64';
     status.textContent = title;
     canvas.focus();
@@ -62,6 +89,38 @@ async function start(content?: { name: string; data: Uint8Array }): Promise<void
     vscode.postMessage({ type: 'error', message: (e as Error).message });
   }
 }
+
+// --- Saved state: kept in the webview state, which VS Code carries across a window reload.
+// There is no reliable "about to reload" event, hence at regular intervals.
+let currentFile: string | undefined;
+let lastSnapshot: string | undefined;
+let saving = false;
+
+async function saveState(): Promise<void> {
+  if (!core || !running || saving) return;
+  saving = true;
+  const gen = generation;
+  try {
+    // During autostart there is no usable state; the program then starts again.
+    const snapshot = core.autostartBusy ? undefined : await packSnapshot(core.saveSnapshot());
+    if (gen !== generation) return;
+    lastSnapshot = snapshot;
+    storeState();
+  } catch (e) {
+    console.warn('State not saved', e);
+  } finally {
+    saving = false;
+  }
+}
+
+function storeState(): void {
+  vscode.setState({
+    file: currentFile, snapshot: lastSnapshot, paused,
+    speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted,
+  });
+}
+
+setInterval(() => { if (!paused) void saveState(); }, 2000);
 
 // --- Clock: frames at the speed of the core, independent of the refresh rate of the monitor.
 let speed = 1; // 0 = as fast as possible
@@ -131,6 +190,7 @@ soundButton.addEventListener('click', () => {
   soundWanted = !(soundWanted && audio.running);
   if (soundWanted) audio.start(); else audio.stop();
   updateSoundButton();
+  storeState();
   canvas.focus();
 });
 
@@ -154,15 +214,16 @@ function setDriveLed(on: boolean): void {
   driveLed.setAttribute('aria-label', on ? 'Drive active' : 'Drive idle');
 }
 
-pauseButton.addEventListener('click', () => { setPaused(!paused); canvas.focus(); });
+pauseButton.addEventListener('click', () => { setPaused(!paused); void saveState(); canvas.focus(); });
 byId('reset').addEventListener('click', () => { core?.reset(true); canvas.focus(); });
 speedSelect.addEventListener('change', () => {
   speed = Number(speedSelect.value);
   acc = 0;
   configureAudio();
+  storeState();
   canvas.focus();
 });
-joystickSelect.addEventListener('change', () => { releaseInputs(); canvas.focus(); });
+joystickSelect.addEventListener('change', () => { releaseInputs(); storeState(); canvas.focus(); });
 
 // Once per second: measured speed and state of the audio output.
 let measuredAt = performance.now();
@@ -226,17 +287,22 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
-      vscode.setState({ file: msg.file });
-      void start({ name: msg.name, data: new Uint8Array(msg.data) });
+      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data) }, msg.restore ? restored : undefined);
+      break;
+    case 'restoreFailed':
+      void start();
       break;
     case 'reset':
       core?.reset(true);
       break;
     case 'pause':
       setPaused(msg.paused);
+      void saveState();
       break;
   }
 });
 
+// After a reload the host sends the program itself (EmulatorPanel.restore) or restoreFailed.
+const restored = vscode.getState();
 vscode.postMessage({ type: 'ready' });
-void start();
+if (!restored?.file) void start(undefined, restored);

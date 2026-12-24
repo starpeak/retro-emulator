@@ -35,8 +35,9 @@ export class EmulatorPanel {
     EmulatorPanel.current = restored;
     if (!state?.file) return;
     try {
-      await restored.load(vscode.Uri.parse(state.file, true));
+      await restored.load(vscode.Uri.parse(state.file, true), true);
     } catch {
+      restored.post({ type: 'restoreFailed' });
       void vscode.window.showWarningMessage(`Retro Emulator: ${state.file} can no longer be read, the C64 starts without a program.`);
     }
   }
@@ -74,9 +75,9 @@ export class EmulatorPanel {
   }
 
   /** Reads a program from disk and starts it in the C64. */
-  async load(file: vscode.Uri): Promise<void> {
+  async load(file: vscode.Uri, restore = false): Promise<void> {
     const data = await vscode.workspace.fs.readFile(file);
-    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data });
+    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data, restore });
   }
 
   post(msg: HostMessage): void {

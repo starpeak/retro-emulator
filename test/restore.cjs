@@ -53,11 +53,14 @@ function makePanel() {
   b.receive({ type: 'ready' });
   assert.equal(b.sent[0].name, 'game.prg');
   assert.equal(b.sent[0].file, 'file:///games/game.prg');
+  assert.equal(b.sent[0].restore, true);
   b.dispose();
 
   const c = makePanel();
   await serializer.deserializeWebviewPanel(c, { file: 'file:///gone.prg' });
   assert.match(c.webview.html, /id="screen"/);
   assert.equal(warnings.length, 1);
+  c.receive({ type: 'ready' });
+  assert.deepEqual(c.sent, [{ type: 'restoreFailed' }]);
   console.log('ok  Tab after reload: empty, with program, program deleted, second tab');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -9,6 +9,7 @@ mkdir -p "$OUT" "$BUILD"
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 EXPORTS='["_retro_api_version","_retro_init","_retro_deinit","_retro_get_system_info","_retro_get_system_av_info","_retro_set_environment","_retro_set_video_refresh","_retro_set_audio_sample","_retro_set_audio_sample_batch","_retro_set_input_poll","_retro_set_input_state","_retro_set_controller_port_device","_retro_reset","_retro_run","_retro_serialize_size","_retro_serialize","_retro_unserialize","_retro_load_game","_retro_unload_game","_retro_get_memory_data","_retro_get_memory_size","_malloc","_free","_frontend_log_callback","_frontend_keyboard_event"]'
+VICE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_autostart_busy"'
 RUNTIME='["addFunction","FS","HEAPU8","HEAPU32","HEAP32","UTF8ToString","stringToNewUTF8","getValue","setValue","HEAP16"]'
 
 # With platform=emscripten the cores build as a static archive without libretro-common because
@@ -36,23 +37,29 @@ link() { # name archive...
   em++ -O3 ${LINKFLAGS:-} "$@" -o "$OUT/$name.js" \
     -sMODULARIZE=1 -sEXPORT_NAME=createCore -sENVIRONMENT=node,web \
     -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sALLOW_TABLE_GROWTH=1 \
-    -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS="$RUNTIME" \
+    -sEXPORTED_FUNCTIONS="${EXPORTS%]}${EXTRA:+,$EXTRA}]" -sEXPORTED_RUNTIME_METHODS="$RUNTIME" \
     -sFORCE_FILESYSTEM=1 -sEXIT_RUNTIME=0
-}
-
-vice() {
-  (cd vice-libretro && emmake make platform=emscripten EMUTYPE=x64sc -j"$JOBS")
-  cp vice-libretro/vice_x64sc_libretro_emscripten.bc "$BUILD/vice_x64sc.a"
-  common vice vice-libretro/libretro-common
-  link vice_x64sc "$BUILD/vice_x64sc.a" "$BUILD/vice-common.a"
 }
 
 # Apply patches from patches/<core>-*.patch once in the submodule.
 patch_core() { # name dir
   for p in patches/"$1"-*.patch; do
     [ -e "$p" ] || continue
-    if git -C "$2" apply --check "../$p" 2>/dev/null; then git -C "$2" apply "../$p"; fi
+    if git -C "$2" apply --check "../$p" 2>/dev/null; then git -C "$2" apply "../$p"
+    elif ! git -C "$2" apply --reverse --check "../$p" 2>/dev/null; then echo "Patch does not apply: $p" >&2; exit 1; fi
   done
+}
+
+vice() {
+  patch_core vice vice-libretro
+  (cd vice-libretro && emmake make platform=emscripten EMUTYPE=x64sc -j"$JOBS")
+  cp vice-libretro/vice_x64sc_libretro_emscripten.bc "$BUILD/vice_x64sc.a"
+  common vice vice-libretro/libretro-common
+  V=vice-libretro/vice/src
+  emcc -O3 -D__LIBRETRO__ -D__X64SC__ -DHAVE_CONFIG_H -Ivice-libretro/include -Ivice-libretro/libretro \
+    -Ivice-libretro/libretro-common/include -Ivice-libretro/retrodep -I$V -I$V/arch/shared -I$V/viciisc -I$V/raster \
+    -I$V/video -I$V/c64 -I$V/monitor -I$V/lib -c frontend/vice_debug.c -o "$BUILD/vice_debug.o"
+  EXTRA="$VICE_EXPORTS" link vice_x64sc "$BUILD/vice_debug.o" "$BUILD/vice_x64sc.a" "$BUILD/vice-common.a"
 }
 
 puae() {
