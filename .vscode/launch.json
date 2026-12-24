@@ -2,7 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Start extension",
+      "name": "C64: Debug demo",
+      "type": "c64",
+      "request": "launch",
+      "program": "${workspaceFolder}/examples/demo/demo.prg",
+      "stopOnEntry": true
+    },
+    {
+      "name": "Develop extension (opens a second VS Code)",
       "type": "extensionHost",
       "request": "launch",
       "args": [
@@ -12,13 +19,6 @@
         "${workspaceFolder}/out/**/*.js"
       ],
       "preLaunchTask": "npm: compile"
-    },
-    {
-      "name": "C64: Debug demo",
-      "type": "c64",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/demo/demo.prg",
-      "stopOnEntry": true
     }
   ]
 }

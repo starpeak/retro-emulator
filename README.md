@@ -88,4 +88,4 @@ configuration "C64: Debug demo".
     npm test
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
-Then F5 in VS Code (launch configuration "Start extension").
+Then F5 in VS Code (launch configuration "Develop extension").
