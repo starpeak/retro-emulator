@@ -1,12 +1,15 @@
-import * as path from 'path';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from './panel/EmulatorPanel';
+import type { WebviewState } from './panel/messages';
 
 const C64_FILES = { 'C64 programs': ['prg', 'd64', 't64', 'tap', 'crt', 'p00'] };
 
 export function activate(context: vscode.ExtensionContext): void {
   const uri = context.extensionUri;
   context.subscriptions.push(
+    vscode.window.registerWebviewPanelSerializer(EmulatorPanel.viewType, {
+      deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),
+    }),
     vscode.commands.registerCommand('retroEmulator.open', () => {
       EmulatorPanel.show(uri);
     }),
@@ -16,8 +19,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!picked) return;
         file = picked[0];
       }
-      const data = await vscode.workspace.fs.readFile(file);
-      EmulatorPanel.show(uri).post({ type: 'load', name: path.basename(file.path), data });
+      await EmulatorPanel.show(uri).load(file);
     }),
     vscode.commands.registerCommand('retroEmulator.reset', () => {
       EmulatorPanel.active?.post({ type: 'reset' });

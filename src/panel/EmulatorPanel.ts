@@ -1,8 +1,10 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
-import type { HostMessage, WebviewMessage } from './messages';
+import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
 export class EmulatorPanel {
+  static readonly viewType = 'retroEmulator';
   private static current: EmulatorPanel | undefined;
   private ready = false;
   private pending: HostMessage[] = [];
@@ -13,20 +15,40 @@ export class EmulatorPanel {
       return EmulatorPanel.current;
     }
     const panel = vscode.window.createWebviewPanel(
-      'retroEmulator',
+      EmulatorPanel.viewType,
       'Retro Emulator',
       vscode.ViewColumn.Beside,
-      {
-        enableScripts: true,
-        retainContextWhenHidden: true,
-        localResourceRoots: [
-          vscode.Uri.joinPath(extensionUri, 'media'),
-          vscode.Uri.joinPath(extensionUri, 'out', 'webview'),
-        ],
-      }
+      { ...EmulatorPanel.webviewOptions(extensionUri), retainContextWhenHidden: true }
     );
     EmulatorPanel.current = new EmulatorPanel(panel, extensionUri);
     return EmulatorPanel.current;
+  }
+
+  /** Refills the tab that VS Code restored empty after a window reload. */
+  static async restore(panel: vscode.WebviewPanel, extensionUri: vscode.Uri, state: WebviewState | undefined): Promise<void> {
+    if (EmulatorPanel.current) { // there is only one emulator tab
+      panel.dispose();
+      return;
+    }
+    panel.webview.options = EmulatorPanel.webviewOptions(extensionUri);
+    const restored = new EmulatorPanel(panel, extensionUri);
+    EmulatorPanel.current = restored;
+    if (!state?.file) return;
+    try {
+      await restored.load(vscode.Uri.parse(state.file, true));
+    } catch {
+      void vscode.window.showWarningMessage(`Retro Emulator: ${state.file} can no longer be read, the C64 starts without a program.`);
+    }
+  }
+
+  private static webviewOptions(extensionUri: vscode.Uri): vscode.WebviewOptions {
+    return {
+      enableScripts: true,
+      localResourceRoots: [
+        vscode.Uri.joinPath(extensionUri, 'media'),
+        vscode.Uri.joinPath(extensionUri, 'out', 'webview'),
+      ],
+    };
   }
 
   static get active(): EmulatorPanel | undefined {
@@ -47,8 +69,14 @@ export class EmulatorPanel {
       }
     });
     panel.onDidDispose(() => {
-      EmulatorPanel.current = undefined;
+      if (EmulatorPanel.current === this) EmulatorPanel.current = undefined;
     });
+  }
+
+  /** Reads a program from disk and starts it in the C64. */
+  async load(file: vscode.Uri): Promise<void> {
+    const data = await vscode.workspace.fs.readFile(file);
+    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data });
   }
 
   post(msg: HostMessage): void {

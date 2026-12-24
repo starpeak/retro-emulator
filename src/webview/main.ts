@@ -5,10 +5,10 @@ import { LED, LibretroCore, type CoreFactory } from '../core/libretro/LibretroCo
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { C64Keyboard } from '../input/C64Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
-import type { HostMessage, WebviewMessage } from '../panel/messages';
+import type { HostMessage, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
 
-declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void };
+declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void; setState(state: WebviewState): void };
 declare const createCore: CoreFactory; // from media/cores/<core>.js
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -226,6 +226,7 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
+      vscode.setState({ file: msg.file });
       void start({ name: msg.name, data: new Uint8Array(msg.data) });
       break;
     case 'reset':

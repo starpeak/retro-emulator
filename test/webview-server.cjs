@@ -27,7 +27,7 @@ Module._load = (id, ...rest) => (id === 'vscode' ? fake : load(id, ...rest));
 require('../out/panel/EmulatorPanel').EmulatorPanel.show('');
 
 const nonce = /nonce="([^"]+)"/.exec(html)[1];
-html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessages=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>hostMessages.push(m)});</script><div id="app"`);
+html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessages=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>hostMessages.push(m),setState:(s)=>{window.savedState=s}});</script><div id="app"`);
 
 http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(html); }).listen(8641, '127.0.0.1');
 
