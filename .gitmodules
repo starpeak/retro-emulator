@@ -1,0 +1,6 @@
+[submodule "wasm/vice-libretro"]
+	path = wasm/vice-libretro
+	url = https://github.com/libretro/vice-libretro.git
+[submodule "wasm/libretro-uae"]
+	path = wasm/libretro-uae
+	url = https://github.com/libretro/libretro-uae.git

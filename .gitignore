@@ -4,3 +4,4 @@ out/
 .DS_Store
 media/cores/*
 !media/cores/.gitkeep
+wasm/build/

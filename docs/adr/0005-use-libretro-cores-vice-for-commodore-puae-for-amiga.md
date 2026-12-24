@@ -1,0 +1,53 @@
+# ADR-EMU-0005: Use libretro cores: VICE for Commodore, PUAE for Amiga
+
+- **Status:** Proposed
+- **Date:** 2026-12-24
+
+## Context
+
+[ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) settles on
+WebAssembly but leaves open which core per system. Requirements: C64 as accurate as possible, Amiga
+with AGA (A1200/A4000), access to registers, memory and breakpoints for the debugger
+([ADR-EMU-0003](0003-common-emulatorcore-interface-for-all-cores.md)).
+
+Prototype on 2026-12-24 (`wasm/build.sh`, `wasm/proto/run-prg.cjs`): vice-libretro (x64sc) built with
+Emscripten 7.0.5, 2.3 MB `.wasm`, loaded in Node 26. A BASIC PRG starts by autostart, the screen
+memory can be read through `retro_get_memory_data`, 300 frames take 1.2 s (5× real time, Apple
+Silicon). For the debugger the archive contains `maincpu_regs`, `mem_bank_peek`,
+`monitor_check_breakpoints` and `machine_write_snapshot`, not exported yet.
+PUAE is not built yet.
+
+## Considered options
+
+1. **VirtualC64 + vAmiga** – same author, same structure, web builds exist. vAmiga cannot do AGA,
+   which rules it out.
+2. **VICE (libretro) + PUAE (libretro)** – both GPL, both reachable through the same libretro API,
+   both already built to WASM for the RetroArch web player. VICE is considered the most accurate C64
+   emulation, PUAE can do AGA and 68020–68060. Cost: libretro knows no breakpoints, no single step,
+   no registers; that takes exports of our own per core.
+3. **VICE + Amiberry** – Amiberry can do AGA, but is built around SDL and a JIT for ARM, hard to
+   extract as a WASM library.
+4. **Cores of our own** – unjustifiable.
+
+## Decision
+
+Option 2. The cores are submodules under `wasm/vice-libretro` and `wasm/libretro-uae`.
+`wasm/build.sh` builds them with `platform=emscripten`, adds the libretro-common parts that
+RetroArch otherwise provides and `wasm/frontend/stubs.c`, and links them with `em++` to
+`media/cores/`.
+A libretro frontend in TypeScript (derived from `wasm/proto/run-prg.cjs`) implements `EmulatorCore` for
+all libretro cores; what libretro does not cover is added through exports of our own per core.
+
+## Consequences
+
+- One frontend for all cores. More systems from the same VICE code (PET, VC20, C16/Plus/4, C128)
+  only cost another build with a different `EMUTYPE`; other libretro cores (Atari 800, ZX Spectrum)
+  each need debug exports of their own.
+- VICE has the Commodore ROMs embedded (`include/embedded`). That deviates from
+  [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) ("ROMs are not
+  shipped") and has to be settled before a release: turn the embedding off or check whether the ROMs
+  may be distributed.
+- Risk: PUAE does not build cleanly for WASM or is too slow for AGA in the webview. Next step: build
+  PUAE, measure the A1200; afterwards set this ADR to Accepted or supersede it.
+- The frontend sets the core options itself (defaults from `SET_VARIABLES`); without them VICE
+  crashes with a sample rate of 0.

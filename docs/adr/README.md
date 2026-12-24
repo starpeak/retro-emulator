@@ -10,3 +10,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0002](0002-split-into-gpl-emulator-and-mit-tools-extension.md) | Split into GPL emulator and MIT tools extension | Accepted | 2026-12-24 |
 | [ADR-EMU-0003](0003-common-emulatorcore-interface-for-all-cores.md) | Common EmulatorCore interface for all cores | Accepted | 2026-12-24 |
 | [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) | Emulator cores as WebAssembly, built outside the repo | Accepted | 2026-12-24 |
+| [ADR-EMU-0005](0005-use-libretro-cores-vice-for-commodore-puae-for-amiga.md) | Use libretro cores: VICE for Commodore, PUAE for Amiga | Proposed | 2026-12-24 |
