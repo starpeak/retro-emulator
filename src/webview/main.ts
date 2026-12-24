@@ -4,6 +4,7 @@
 import { LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
 import { retroKey } from '../core/libretro/keymap';
 import type { HostMessage, WebviewMessage } from '../panel/messages';
+import { AudioOutput } from './AudioOutput';
 
 declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void };
 declare const createCore: CoreFactory; // from media/cores/<core>.js
@@ -20,9 +21,26 @@ let running = false;
 let paused = false;
 let generation = 0;
 
+const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMessage({ type: 'error', message }));
+
+let title = '';
 function setStatus(text: string): void {
+  title = text;
   status.textContent = text;
 }
+
+// Once per second: show the state of the sound output next to the title.
+setInterval(() => {
+  if (!running) return;
+  const s = audio.stats;
+  let sound = 'sound off, click the picture to turn it on';
+  if (paused) sound = 'paused';
+  else if (audio.running && s) {
+    sound = `sound on, buffer ${Math.round(s.fill * 1000)} ms`;
+    if (s.underruns) sound += `, dropouts ${s.underruns}`;
+  } else if (audio.running) sound = 'sound on';
+  status.textContent = `${title} · ${sound}`;
+}, 1000);
 
 async function start(content?: { name: string; data: Uint8Array }): Promise<void> {
   const gen = ++generation;
@@ -38,7 +56,7 @@ async function start(content?: { name: string; data: Uint8Array }): Promise<void
     core = next;
     canvas.width = core.av.width;
     canvas.height = core.av.height;
-    audio.reset(core.av.sampleRate);
+    audio.configure(core.av.sampleRate);
     running = true;
     paused = false;
     lastTime = performance.now();
@@ -66,7 +84,7 @@ function tick(now: number): void {
     acc -= frameTime;
     n++;
   }
-  if (acc > frameTime * 4) acc = 0; // too far behind (tab in the background): do not catch up
+  if (acc > frameTime * 4) acc = 0; // too far behind (hang, tab in the background): do not catch up
   if (n > 0) {
     draw(core);
     audio.push(core.takeAudio());
@@ -87,61 +105,9 @@ function draw(c: LibretroCore): void {
   ctx.putImageData(image, 0, 0);
 }
 
-// --- Sound: ring buffer that the ScriptProcessor reads from. Starts only after a user action.
-const audio = (() => {
-  let ac: AudioContext | null = null;
-  let rate = 48000;
-  const size = 1 << 15;
-  const left = new Float32Array(size);
-  const right = new Float32Array(size);
-  let readPos = 0;
-  let writePos = 0;
-  const fill = () => (writePos - readPos + size) % size;
-
-  function ensure(): void {
-    if (ac) { void ac.resume(); return; }
-    ac = new AudioContext({ sampleRate: rate });
-    const node = ac.createScriptProcessor(2048, 0, 2);
-    node.onaudioprocess = (e) => {
-      const l = e.outputBuffer.getChannelData(0);
-      const r = e.outputBuffer.getChannelData(1);
-      for (let i = 0; i < l.length; i++) {
-        if (fill() > 0) {
-          l[i] = left[readPos]; r[i] = right[readPos];
-          readPos = (readPos + 1) % size;
-        } else {
-          l[i] = 0; r[i] = 0;
-        }
-      }
-    };
-    node.connect(ac.destination);
-  }
-
-  return {
-    ensure,
-    reset(sampleRate: number): void {
-      readPos = writePos = 0;
-      if (sampleRate !== rate) {
-        rate = sampleRate;
-        void ac?.close();
-        ac = null;
-      }
-    },
-    push(samples: Int16Array): void {
-      if (!ac || ac.state !== 'running') return;
-      for (let i = 0; i + 1 < samples.length; i += 2) {
-        if (fill() >= size - 1) break; // buffer full: drop instead of building up latency
-        left[writePos] = samples[i] / 32768;
-        right[writePos] = samples[i + 1] / 32768;
-        writePos = (writePos + 1) % size;
-      }
-    },
-  };
-})();
-
 // --- Keyboard: on the canvas, so that VS Code shortcuts keep working outside of it.
 canvas.addEventListener('keydown', (e) => {
-  audio.ensure();
+  audio.start();
   const k = retroKey(e.code);
   if (k === undefined || e.metaKey) return;
   e.preventDefault();
@@ -156,7 +122,7 @@ canvas.addEventListener('keyup', (e) => {
 canvas.addEventListener('blur', () => {
   for (let k = 0; k < 512; k++) core?.key(k, false);
 });
-canvas.addEventListener('mousedown', () => { audio.ensure(); canvas.focus(); });
+canvas.addEventListener('mousedown', () => { audio.start(); canvas.focus(); });
 
 // --- Messages from the extension host.
 window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
@@ -170,7 +136,7 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
       break;
     case 'pause':
       paused = msg.paused;
-      setStatus(paused ? 'Paused' : 'Running');
+      audio.reset();
       break;
   }
 });

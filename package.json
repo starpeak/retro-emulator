@@ -49,10 +49,13 @@
   },
   "scripts": {
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
-    "bundle": "esbuild src/webview/main.ts --bundle --format=iife --target=es2022 --outfile=out/webview/main.js --sourcemap",
+    "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap",
     "watch": "tsc -w -p .",
     "build:cores": "wasm/build.sh vice puae",
-    "test:smoke": "npm run compile && node test/smoke.cjs"
+    "test:smoke": "npm run compile && node test/smoke.cjs",
+    "test:audio": "npm run compile && node test/audio.cjs",
+    "test": "npm run compile && node test/smoke.cjs && node test/audio.cjs",
+    "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

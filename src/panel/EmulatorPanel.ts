@@ -62,7 +62,8 @@ export class EmulatorPanel {
     const nonce = Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
     const csp = [
       `default-src 'none'`,
-      `script-src 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+      // cspSource for audioWorklet.addModule: worklet modules carry no nonce.
+      `script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'`,
       `connect-src ${webview.cspSource}`,
       `style-src ${webview.cspSource} 'unsafe-inline'`,
     ].join('; ');
@@ -82,7 +83,7 @@ export class EmulatorPanel {
 </style>
 </head>
 <body>
-<div id="app" data-cores="${uri('media', 'cores')}/"><canvas id="screen" tabindex="0"></canvas></div>
+<div id="app" data-cores="${uri('media', 'cores')}/" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><canvas id="screen" tabindex="0"></canvas></div>
 <div id="status">Loading core …</div>
 <script nonce="${nonce}" src="${uri('media', 'cores', 'vice_x64sc.js')}"></script>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>
