@@ -1,0 +1,338 @@
+// libretro frontend for cores built to WebAssembly with wasm/build.sh.
+// No dependency on Node or VS Code: runs in the webview and headless.
+// See ADR-EMU-0005.
+
+import type { EmulatorCore, Registers, RomKind, StopReason } from '../EmulatorCore';
+
+/** The part of the Emscripten module we use (exports from wasm/build.sh). */
+export interface CoreModule {
+  HEAPU8: Uint8Array;
+  HEAP16: Int16Array;
+  FS: {
+    mkdir(path: string): void;
+    writeFile(path: string, data: Uint8Array): void;
+  };
+  addFunction(fn: (...args: number[]) => number | void, sig: string): number;
+  getValue(ptr: number, type: string): number;
+  setValue(ptr: number, value: number, type: string): void;
+  UTF8ToString(ptr: number): string;
+  stringToNewUTF8(s: string): number;
+  _malloc(n: number): number;
+  _free(ptr: number): void;
+  _frontend_log_callback(): number;
+  _frontend_keyboard_event(fn: number, down: number, keycode: number, character: number, mods: number): void;
+  [name: `_retro_${string}`]: (...args: number[]) => number;
+}
+
+export type CoreFactory = (opts: {
+  print?: (s: string) => void;
+  printErr?: (s: string) => void;
+  locateFile?: (path: string, prefix: string) => string;
+}) => Promise<CoreModule>;
+
+export interface LibretroOptions {
+  /** Overrides defaults of the core options, such as { puae_model: 'A1200' }. */
+  options?: Record<string, string>;
+  /** Content the core starts with. Without content it starts empty (BASIC prompt, Kickstart). */
+  content?: { name: string; data: Uint8Array };
+  /** Files in the system directory of the core, such as Kickstart ROMs under their expected name. */
+  system?: Record<string, Uint8Array>;
+  log?: (line: string) => void;
+  locateFile?: (path: string, prefix: string) => string;
+}
+
+export interface AvInfo {
+  width: number;
+  height: number;
+  maxWidth: number;
+  maxHeight: number;
+  fps: number;
+  sampleRate: number;
+}
+
+// libretro.h
+const ENV = {
+  GET_CAN_DUPE: 3,
+  GET_SYSTEM_DIRECTORY: 9,
+  SET_PIXEL_FORMAT: 10,
+  GET_VARIABLE: 15,
+  SET_VARIABLES: 16,
+  GET_VARIABLE_UPDATE: 17,
+  SET_KEYBOARD_CALLBACK: 12,
+  SET_SUPPORT_NO_GAME: 18,
+  GET_LOG_INTERFACE: 27,
+  GET_SAVE_DIRECTORY: 31,
+  GET_CORE_OPTIONS_VERSION: 52,
+} as const;
+const PIXEL_0RGB1555 = 0;
+const PIXEL_XRGB8888 = 1;
+const DEVICE_JOYPAD = 1;
+const DEVICE_KEYBOARD = 3;
+const MEMORY_SYSTEM_RAM = 2;
+
+/** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
+export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
+
+export class LibretroCore implements EmulatorCore {
+  private pixelFormat = PIXEL_0RGB1555;
+  private readonly optionValues = new Map<string, number>();
+  private frame: { ptr: number; w: number; h: number; pitch: number } | null = null;
+  private rgba = new Uint8Array(0);
+  private audio: Int16Array[] = [];
+  private readonly keys = new Set<number>();
+  private keyboardCallback = 0;
+  private readonly joy = [0, 0];
+  private stopped = false;
+  readonly av: AvInfo;
+
+  static async create(factory: CoreFactory, opts: LibretroOptions = {}): Promise<LibretroCore> {
+    const log = opts.log ?? (() => {});
+    const M = await factory({ print: log, printErr: log, locateFile: opts.locateFile });
+    return new LibretroCore(M, opts);
+  }
+
+  private constructor(private readonly M: CoreModule, opts: LibretroOptions) {
+    const { FS } = M;
+    for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
+    for (const [name, data] of Object.entries(opts.system ?? {})) FS.writeFile(`/system/${name}`, data);
+
+    const str = (s: string) => M.stringToNewUTF8(s);
+    const dirs: Record<number, number> = {
+      [ENV.GET_SYSTEM_DIRECTORY]: str('/system'),
+      [ENV.GET_SAVE_DIRECTORY]: str('/save'),
+    };
+    const overrides = opts.options ?? {};
+
+    const env = M.addFunction((cmd: number, data: number) => {
+      switch (cmd) {
+        case ENV.GET_SYSTEM_DIRECTORY:
+        case ENV.GET_SAVE_DIRECTORY:
+          M.setValue(data, dirs[cmd], 'i32');
+          return 1;
+        case ENV.SET_PIXEL_FORMAT:
+          this.pixelFormat = M.getValue(data, 'i32');
+          return this.pixelFormat === PIXEL_XRGB8888 || this.pixelFormat === PIXEL_0RGB1555 ? 1 : 0;
+        case ENV.GET_LOG_INTERFACE:
+          M.setValue(data, M._frontend_log_callback(), 'i32');
+          return 1;
+        case ENV.GET_CAN_DUPE:
+          M.setValue(data, 1, 'i8');
+          return 1;
+        case ENV.SET_SUPPORT_NO_GAME:
+          return 1;
+        case ENV.SET_KEYBOARD_CALLBACK:
+          // struct retro_keyboard_callback { retro_keyboard_event_t callback; }
+          this.keyboardCallback = M.getValue(data, 'i32');
+          return 1;
+        case ENV.GET_CORE_OPTIONS_VERSION:
+          // Version 0: the core reports its options through SET_VARIABLES, default first.
+          M.setValue(data, 0, 'i32');
+          return 1;
+        case ENV.SET_VARIABLES:
+          // struct retro_variable { const char *key; const char *value; }[]; value = "Text; a|b|c"
+          for (let p = data; M.getValue(p, 'i32'); p += 8) {
+            const key = M.UTF8ToString(M.getValue(p, 'i32'));
+            const desc = M.UTF8ToString(M.getValue(p + 4, 'i32'));
+            const def = desc.slice(desc.indexOf(';') + 1).trim().split('|')[0];
+            this.optionValues.set(key, str(overrides[key] ?? def));
+          }
+          return 1;
+        case ENV.GET_VARIABLE: {
+          const v = this.optionValues.get(M.UTF8ToString(M.getValue(data, 'i32')));
+          M.setValue(data + 4, v ?? 0, 'i32');
+          return v ? 1 : 0;
+        }
+        case ENV.GET_VARIABLE_UPDATE:
+          M.setValue(data, 0, 'i8');
+          return 1;
+        default:
+          return 0;
+      }
+    }, 'iii');
+
+    const video = M.addFunction((ptr: number, w: number, h: number, pitch: number) => {
+      if (ptr) this.frame = { ptr, w, h, pitch };
+    }, 'viiii');
+    const sample = M.addFunction((l: number, r: number) => {
+      this.audio.push(Int16Array.of(l, r));
+    }, 'vii');
+    const batch = M.addFunction((ptr: number, frames: number) => {
+      this.audio.push(M.HEAP16.slice(ptr >> 1, (ptr >> 1) + frames * 2));
+      return frames;
+    }, 'iii');
+    const poll = M.addFunction(() => {}, 'v');
+    const input = M.addFunction((port: number, device: number, _index: number, id: number) => {
+      if (device === DEVICE_JOYPAD) return (this.joy[port] >> id) & 1;
+      if (device === DEVICE_KEYBOARD) return this.keys.has(id) ? 1 : 0;
+      return 0;
+    }, 'iiiii');
+
+    M._retro_set_environment(env);
+    M._retro_set_video_refresh(video);
+    M._retro_set_audio_sample(sample);
+    M._retro_set_audio_sample_batch(batch);
+    M._retro_set_input_poll(poll);
+    M._retro_set_input_state(input);
+    M._retro_init();
+
+    // struct retro_game_info { const char *path; const void *data; size_t size; const char *meta; }
+    let info = 0;
+    if (opts.content) {
+      const path = `/content/${opts.content.name.replace(/[/\\]/g, '_')}`;
+      FS.writeFile(path, opts.content.data);
+      info = M._malloc(16);
+      M.HEAPU8.fill(0, info, info + 16);
+      M.setValue(info, str(path), 'i32');
+    }
+    if (!M._retro_load_game(info)) throw new Error('The core did not load the content (retro_load_game).');
+    if (info) M._free(info);
+
+    // struct retro_system_av_info: geometry (5 × 4 bytes), padding, double fps, double sample_rate
+    const av = M._malloc(40);
+    M._retro_get_system_av_info(av);
+    this.av = {
+      width: M.getValue(av, 'i32'),
+      height: M.getValue(av + 4, 'i32'),
+      maxWidth: M.getValue(av + 8, 'i32'),
+      maxHeight: M.getValue(av + 12, 'i32'),
+      fps: M.getValue(av + 24, 'double'),
+      sampleRate: M.getValue(av + 32, 'double'),
+    };
+    M._free(av);
+  }
+
+  loadRom(_kind: RomKind, _data: Uint8Array): void {
+    throw new Error('libretro cores read ROMs at startup: use LibretroOptions.system.');
+  }
+
+  insertMedia(_name: string, _data: Uint8Array): void {
+    // Cores keep global state; new content means a new instance (LibretroCore.create).
+    throw new Error('Start new content with LibretroCore.create and content.');
+  }
+
+  reset(_hard: boolean): void {
+    this.M._retro_reset();
+  }
+
+  runFrame(): StopReason | null {
+    if (this.stopped) return 'pause';
+    this.M._retro_run();
+    return null;
+  }
+
+  step(): void {
+    throw new Error('Single step needs exports of our own in the core (not built yet).');
+  }
+
+  setBreakpoint(_addr: number): void {
+    throw new Error('Breakpoints need exports of our own in the core (not built yet).');
+  }
+
+  clearBreakpoint(_addr: number): void {
+    throw new Error('Breakpoints need exports of our own in the core (not built yet).');
+  }
+
+  readRegisters(): Registers {
+    throw new Error('Registers need exports of our own in the core (not built yet).');
+  }
+
+  /** Reads the RAM as the core shows it through RETRO_MEMORY_SYSTEM_RAM: without ROM and I/O. */
+  readMemory(addr: number, len: number): Uint8Array {
+    const { ptr, size } = this.ram();
+    if (addr < 0 || addr + len > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
+    return this.M.HEAPU8.slice(ptr + addr, ptr + addr + len);
+  }
+
+  writeMemory(addr: number, data: Uint8Array): void {
+    const { ptr, size } = this.ram();
+    if (addr < 0 || addr + data.length > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
+    this.M.HEAPU8.set(data, ptr + addr);
+  }
+
+  /** Last picture as RGBA; width and height from {@link frameSize}. */
+  framebuffer(): Uint8Array {
+    const f = this.frame;
+    if (!f) return this.rgba;
+    const n = f.w * f.h * 4;
+    if (this.rgba.length !== n) this.rgba = new Uint8Array(n);
+    const src = this.M.HEAPU8;
+    const dst = this.rgba;
+    for (let y = 0; y < f.h; y++) {
+      let s = f.ptr + y * f.pitch;
+      let d = y * f.w * 4;
+      for (let x = 0; x < f.w; x++, d += 4) {
+        if (this.pixelFormat === PIXEL_XRGB8888) {
+          dst[d] = src[s + 2]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s];
+          s += 4;
+        } else {
+          const v = src[s] | (src[s + 1] << 8);
+          dst[d] = ((v >> 10) & 31) << 3; dst[d + 1] = ((v >> 5) & 31) << 3; dst[d + 2] = (v & 31) << 3;
+          s += 2;
+        }
+        dst[d + 3] = 255;
+      }
+    }
+    return dst;
+  }
+
+  frameSize(): { width: number; height: number } {
+    return { width: this.frame?.w ?? 0, height: this.frame?.h ?? 0 };
+  }
+
+  /** Stereo samples produced since the last call (16 bit, interleaved). */
+  takeAudio(): Int16Array {
+    const total = this.audio.reduce((n, a) => n + a.length, 0);
+    const out = new Int16Array(total);
+    let o = 0;
+    for (const a of this.audio) { out.set(a, o); o += a.length; }
+    this.audio = [];
+    return out;
+  }
+
+  /** code: RETROK_* from libretro.h, see keymap.ts. */
+  key(code: number, down: boolean): void {
+    if (down === this.keys.has(code)) return;
+    if (down) this.keys.add(code); else this.keys.delete(code);
+    // Cores with a keyboard callback (VICE) get the event, all others poll keys.
+    this.M._frontend_keyboard_event(this.keyboardCallback, down ? 1 : 0, code, 0, this.modifiers());
+  }
+
+  /** RETROKMOD_* from the pressed state of Shift, Ctrl, Alt, Meta. */
+  private modifiers(): number {
+    const has = (...k: number[]) => k.some((c) => this.keys.has(c));
+    return (has(303, 304) ? 1 : 0) | (has(305, 306) ? 2 : 0) | (has(307, 308) ? 4 : 0) | (has(309, 310) ? 8 : 0);
+  }
+
+  /** state: bits from {@link JOY}. Ports 1 and 2 as labelled on the machine. */
+  joystick(port: 1 | 2, state: number): void {
+    this.joy[port - 1] = state;
+  }
+
+  saveSnapshot(): Uint8Array {
+    const size = this.M._retro_serialize_size();
+    const ptr = this.M._malloc(size);
+    try {
+      if (!this.M._retro_serialize(ptr, size)) throw new Error('retro_serialize failed');
+      return this.M.HEAPU8.slice(ptr, ptr + size);
+    } finally {
+      this.M._free(ptr);
+    }
+  }
+
+  loadSnapshot(data: Uint8Array): void {
+    const ptr = this.M._malloc(data.length);
+    try {
+      this.M.HEAPU8.set(data, ptr);
+      if (!this.M._retro_unserialize(ptr, data.length)) throw new Error('retro_unserialize failed');
+    } finally {
+      this.M._free(ptr);
+    }
+  }
+
+  private ram(): { ptr: number; size: number } {
+    const ptr = this.M._retro_get_memory_data(MEMORY_SYSTEM_RAM);
+    const size = this.M._retro_get_memory_size(MEMORY_SYSTEM_RAM);
+    if (!ptr) throw new Error('The core does not expose its RAM (RETRO_MEMORY_SYSTEM_RAM).');
+    return { ptr, size };
+  }
+}

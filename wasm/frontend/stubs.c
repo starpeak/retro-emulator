@@ -20,3 +20,12 @@ static void frontend_log(int level, const char *fmt, ...)
 
 /* For RETRO_ENVIRONMENT_GET_LOG_INTERFACE: address of the log function in the table. */
 uintptr_t frontend_log_callback(void) { return (uintptr_t)&frontend_log; }
+
+/* RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: the core passes a function pointer
+   retro_keyboard_event_t(bool down, unsigned keycode, uint32_t character, uint16_t mods). */
+typedef void (*keyboard_event_t)(_Bool, unsigned, uint32_t, uint16_t);
+void frontend_keyboard_event(uintptr_t fn, int down, unsigned keycode, unsigned character, unsigned mods)
+{
+   if (fn)
+      ((keyboard_event_t)fn)(down != 0, keycode, character, (uint16_t)mods);
+}

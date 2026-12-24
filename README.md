@@ -18,9 +18,13 @@ This project may include retro-tools, not the other way round.
 
 ## Status
 
-Scaffold only: the command "Retro Emulator: Open" shows an empty tab.
-No core included. According to the draft the next step is the prototype:
-load a core in Node, start a PRG, review the existing exports.
+- The tab ("Retro Emulator: Open") starts a C64 (VICE x64sc as WASM) with BASIC prompt, sound and
+  keyboard.
+- "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
+  CRT or P00.
+- PUAE (Amiga, AGA) is built and runs headless, but not in the tab yet.
+- Debugger, test run and MCP server are still missing.
+- Decisions: [docs/adr](docs/adr/README.md).
 
 ## Open before a release
 
@@ -29,7 +33,10 @@ load a core in Node, start a PRG, review the existing exports.
 
 ## Development
 
+    git submodule update --init --depth 1
     npm install
+    npm run build:cores    # needs Emscripten, writes to media/cores/
     npm run compile
+    npm run test:smoke
 
 Then F5 in VS Code (launch configuration "Start extension").

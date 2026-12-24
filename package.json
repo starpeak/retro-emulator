@@ -5,22 +5,59 @@
   "version": "0.0.1",
   "license": "GPL-3.0-or-later",
   "private": true,
-  "engines": { "vscode": "^1.102.0" },
-  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.102.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./out/extension.js",
   "activationEvents": [],
   "contributes": {
     "commands": [
-      { "command": "retroEmulator.open", "title": "Retro Emulator: Open" }
-    ]
+      {
+        "command": "retroEmulator.open",
+        "title": "Open",
+        "category": "Retro Emulator"
+      },
+      {
+        "command": "retroEmulator.run",
+        "title": "Run Program",
+        "category": "Retro Emulator"
+      },
+      {
+        "command": "retroEmulator.reset",
+        "title": "Reset",
+        "category": "Retro Emulator"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "retroEmulator.run",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i",
+          "group": "navigation@90"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "retroEmulator.run",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i"
+        }
+      ]
+    }
   },
   "scripts": {
-    "compile": "tsc -p .",
-    "watch": "tsc -w -p ."
+    "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
+    "bundle": "esbuild src/webview/main.ts --bundle --format=iife --target=es2022 --outfile=out/webview/main.js --sourcemap",
+    "watch": "tsc -w -p .",
+    "build:cores": "wasm/build.sh vice puae",
+    "test:smoke": "npm run compile && node test/smoke.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.102.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.6.0"
   }
 }

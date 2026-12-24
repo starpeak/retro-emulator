@@ -3,3 +3,8 @@ src/**
 wasm/**
 tsconfig.json
 **/*.map
+test/**
+media/cores/puae.*
+node_modules/**
+.gitmodules
+docs/**
