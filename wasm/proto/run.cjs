@@ -1,12 +1,24 @@
-// Prototype: load a libretro core in Node, start a PRG, read the screen.
-// Usage: node wasm/proto/run-prg.cjs [file.prg] [frames]
+// Prototype: load a libretro core in Node, start content, measure the speed, save a frame.
+// Usage: node wasm/proto/run.cjs [--core vice_x64sc] [--content file|test-prg|none]
+//         [--frames 300] [--warmup 0] [--opt key=value ...] [--png wasm/build/proto-frame.png]
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
 const ROOT = path.resolve(__dirname, '../..');
-const CORE = path.join(ROOT, 'media/cores/vice_x64sc.js');
+
+function args() {
+  const a = { core: 'vice_x64sc', content: 'test-prg', frames: 300, warmup: 0, opt: {}, png: 'wasm/build/proto-frame.png' };
+  const v = process.argv.slice(2);
+  for (let i = 0; i < v.length; i++) {
+    const k = v[i].replace(/^--/, '');
+    if (k === 'opt') { const [ok, ...ov] = v[++i].split('='); a.opt[ok] = ov.join('='); }
+    else if (k in a) a[k] = typeof a[k] === 'number' ? Number(v[++i]) : v[++i];
+    else throw new Error(`Unknown argument ${v[i]}`);
+  }
+  return a;
+}
 
 // Small test PRG: 10 PRINT "HELLO VS CODE"
 function testPrg() {
@@ -27,22 +39,25 @@ const ENV = {
   SET_VARIABLES: 16,
   GET_CORE_OPTIONS_VERSION: 52,
 };
-// Overrides defaults of the core options.
-const OPTIONS = { };
 const PIXEL = { 0: '0RGB1555', 1: 'XRGB8888', 2: 'RGB565' };
 const RETRO_MEMORY_SYSTEM_RAM = 2;
 
 async function main() {
-  const prgPath = process.argv[2];
-  const frames = Number(process.argv[3] ?? 300);
-  const prg = prgPath ? fs.readFileSync(prgPath) : testPrg();
-
-  const createCore = require(CORE);
+  const A = args();
+  const OPTIONS = A.opt;
+  const createCore = require(path.join(ROOT, 'media/cores', `${A.core}.js`));
   const log = [];
   const M = await createCore({ print: (s) => log.push(s), printErr: (s) => log.push(s) });
   const { FS } = M;
   for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
-  FS.writeFile('/content/test.prg', prg);
+  let contentPath = null;
+  if (A.content === 'test-prg') {
+    contentPath = '/content/test.prg';
+    FS.writeFile(contentPath, testPrg());
+  } else if (A.content !== 'none') {
+    contentPath = `/content/${path.basename(A.content)}`;
+    FS.writeFile(contentPath, fs.readFileSync(A.content));
+  }
 
   const str = (s) => M.stringToNewUTF8(s);
   const dirs = { [ENV.GET_SYSTEM_DIRECTORY]: str('/system'), [ENV.GET_SAVE_DIRECTORY]: str('/save') };
@@ -58,6 +73,9 @@ async function main() {
         return 1;
       case ENV.SET_PIXEL_FORMAT:
         pixelFormat = M.getValue(data, 'i32');
+        return 1;
+      case ENV.GET_LOG_INTERFACE:
+        M.setValue(data, M._frontend_log_callback(), 'i32');
         return 1;
       case ENV.GET_CAN_DUPE:
         M.setValue(data, 1, 'i8');
@@ -108,9 +126,12 @@ async function main() {
   M._retro_init();
 
   // struct retro_game_info { const char *path; const void *data; size_t size; const char *meta; }
-  const info = M._malloc(16);
-  M.HEAPU8.fill(0, info, info + 16);
-  M.setValue(info, str('/content/test.prg'), 'i32');
+  let info = 0;
+  if (contentPath) {
+    info = M._malloc(16);
+    M.HEAPU8.fill(0, info, info + 16);
+    M.setValue(info, str(contentPath), 'i32');
+  }
   if (!M._retro_load_game(info)) throw new Error('retro_load_game failed');
 
   // struct retro_system_av_info: geometry (5 × 4 bytes), padding, double fps, double sample_rate
@@ -120,6 +141,10 @@ async function main() {
   const fps = M.getValue(av + 24, 'double');
   const rate = M.getValue(av + 32, 'double');
 
+  const tw = process.hrtime.bigint();
+  for (let i = 0; i < A.warmup; i++) M._retro_run();
+  const msWarm = Number(process.hrtime.bigint() - tw) / 1e6;
+  const frames = A.frames;
   const t0 = process.hrtime.bigint();
   for (let i = 0; i < frames; i++) M._retro_run();
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -127,16 +152,17 @@ async function main() {
   const ramPtr = M._retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
   const ramSize = M._retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
 
-  console.log(`Core:        vice_x64sc, API ${M._retro_api_version()}`);
+  console.log(`Core:        ${A.core}, API ${M._retro_api_version()}`);
   console.log(`Geometry:    ${geo.join(' × ')}  ${fps.toFixed(3)} fps  ${rate} Hz`);
   console.log(`Pixel format: ${PIXEL[pixelFormat]}`);
+  if (A.warmup) console.log(`Warm-up:     ${A.warmup} frames in ${msWarm.toFixed(0)} ms`);
   console.log(`Run:         ${frames} frames in ${ms.toFixed(0)} ms = ${(frames / (ms / 1000)).toFixed(0)} fps (${((frames / fps) / (ms / 1000)).toFixed(1)}× real time)`);
   console.log(`Audio:       ${audioFrames} frames`);
   console.log(`RAM:         ${ramPtr ? `${ramSize} bytes through retro_get_memory_data` : 'not exported'}`);
   console.log(`Options:     ${options.size}`);
   console.log(`Unknown env: ${[...unknownEnv].sort((a, b) => a - b).join(', ')}`);
 
-  if (ramPtr && ramSize >= 0x800) {
+  if (A.core.startsWith('vice_x64') && ramPtr && ramSize >= 0x800) {
     const scr = M.HEAPU8.slice(ramPtr + 0x400, ramPtr + 0x400 + 1000);
     console.log('Screen ($0400):');
     for (let y = 0; y < 25; y++) {
@@ -146,7 +172,7 @@ async function main() {
   }
 
   if (frame) {
-    const out = path.join(ROOT, 'wasm/build/proto-frame.png');
+    const out = path.resolve(ROOT, A.png);
     fs.writeFileSync(out, png(frame, pixelFormat));
     console.log(`Frame:       ${frame.w}×${frame.h} → ${path.relative(ROOT, out)}`);
   }

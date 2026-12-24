@@ -10,12 +10,18 @@ WebAssembly but leaves open which core per system. Requirements: C64 as accurate
 with AGA (A1200/A4000), access to registers, memory and breakpoints for the debugger
 ([ADR-EMU-0003](0003-common-emulatorcore-interface-for-all-cores.md)).
 
-Prototype on 2026-12-24 (`wasm/build.sh`, `wasm/proto/run-prg.cjs`): vice-libretro (x64sc) built with
-Emscripten 7.0.5, 2.3 MB `.wasm`, loaded in Node 26. A BASIC PRG starts by autostart, the screen
-memory can be read through `retro_get_memory_data`, 300 frames take 1.2 s (5× real time, Apple
-Silicon). For the debugger the archive contains `maincpu_regs`, `mem_bank_peek`,
-`monitor_check_breakpoints` and `machine_write_snapshot`, not exported yet.
-PUAE is not built yet.
+Prototype on 2026-12-24 (`wasm/build.sh`, `wasm/proto/run.cjs`), Emscripten 7.0.5, Node 26, Apple
+Silicon:
+
+| Core | `.wasm` | Run | Speed in Node |
+|---|---|---|---|
+| vice-libretro x64sc | 2.3 MB | BASIC PRG by autostart, screen read through `retro_get_memory_data` | 5× real time |
+| PUAE, A1200, normal | 14.5 MB | AROS Kickstart up to "Waiting for bootable media", `chipset=aga`, 68020 | 6× real time |
+| PUAE, A1200, `exact` | 14.5 MB | the same, cycle-exact | 4.8× real time |
+
+For the C64 debugger the archive contains `maincpu_regs`, `mem_bank_peek`,
+`monitor_check_breakpoints` and `machine_write_snapshot`, not exported yet. The PUAE measurement ran
+on the AROS waiting screen, so without a real AGA load; the webview was not measured.
 
 ## Considered options
 
@@ -33,9 +39,9 @@ PUAE is not built yet.
 
 Option 2. The cores are submodules under `wasm/vice-libretro` and `wasm/libretro-uae`.
 `wasm/build.sh` builds them with `platform=emscripten`, adds the libretro-common parts that
-RetroArch otherwise provides and `wasm/frontend/stubs.c`, and links them with `em++` to
-`media/cores/`.
-A libretro frontend in TypeScript (derived from `wasm/proto/run-prg.cjs`) implements `EmulatorCore` for
+RetroArch otherwise provides and `wasm/frontend/stubs.c` (`retro_sleep`, log function), applies
+`wasm/patches/<core>-*.patch` and links with `em++` to `media/cores/`.
+A libretro frontend in TypeScript (derived from `wasm/proto/run.cjs`) implements `EmulatorCore` for
 all libretro cores; what libretro does not cover is added through exports of our own per core.
 
 ## Consequences
@@ -47,7 +53,11 @@ all libretro cores; what libretro does not cover is added through exports of our
   [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) ("ROMs are not
   shipped") and has to be settled before a release: turn the embedding off or check whether the ROMs
   may be distributed.
-- Risk: PUAE does not build cleanly for WASM or is too slow for AGA in the webview. Next step: build
-  PUAE, measure the A1200; afterwards set this ADR to Accepted or supersede it.
+- PUAE needs a patch of its own (`wasm/patches/puae-wasm-signatures.patch`): four stubs with a wrong
+  signature that pass natively but produce invalid code in WebAssembly. With every update of the
+  submodule, check whether the patch still applies or upstream has fixed it.
+- PUAE is large at 14.5 MB, which affects package size and loading time of the tab.
+- Open risk: real AGA load (demo, game) and speed in the webview. That needs a Kickstart and software
+  that we do not ship. Afterwards set this ADR to Accepted or supersede it.
 - The frontend sets the core options itself (defaults from `SET_VARIABLES`); without them VICE
   crashes with a sample rate of 0.
