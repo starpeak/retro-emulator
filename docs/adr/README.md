@@ -1,0 +1,12 @@
+# Architecture Decision Records — retro-emulator
+
+Identifiers are `ADR-EMU-NNNN`; the prefix keeps references from the sister project retro-tools unambiguous.
+
+Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [0000-template.md](0000-template.md)
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [ADR-EMU-0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | 2026-12-24 |
+| [ADR-EMU-0002](0002-split-into-gpl-emulator-and-mit-tools-extension.md) | Split into GPL emulator and MIT tools extension | Accepted | 2026-12-24 |
+| [ADR-EMU-0003](0003-common-emulatorcore-interface-for-all-cores.md) | Common EmulatorCore interface for all cores | Accepted | 2026-12-24 |
+| [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) | Emulator cores as WebAssembly, built outside the repo | Accepted | 2026-12-24 |
