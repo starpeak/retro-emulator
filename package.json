@@ -9,6 +9,7 @@
     "vscode": "^1.102.0"
   },
   "categories": [
+    "Debuggers",
     "Other"
   ],
   "main": "./out/extension.js",
@@ -31,6 +32,11 @@
         "command": "retroEmulator.reset",
         "title": "Reset",
         "category": "Retro Emulator"
+      },
+      {
+        "command": "retroEmulator.debug",
+        "title": "Debug Program",
+        "category": "Retro Emulator"
       }
     ],
     "menus": {
@@ -39,6 +45,11 @@
           "command": "retroEmulator.run",
           "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i",
           "group": "navigation@90"
+        },
+        {
+          "command": "retroEmulator.debug",
+          "when": "resourceExtname =~ /^\\.(prg|d64|crt)$/i",
+          "group": "navigation@91"
         }
       ],
       "editor/title/context": [
@@ -47,7 +58,119 @@
           "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i"
         }
       ]
-    }
+    },
+    "languages": [
+      {
+        "id": "asm6502",
+        "aliases": [
+          "6502 Assembler"
+        ],
+        "extensions": [
+          ".asm",
+          ".s",
+          ".a65"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "asm6502"
+      },
+      {
+        "language": "kickassembler"
+      },
+      {
+        "language": "kickass"
+      },
+      {
+        "language": "ca65"
+      },
+      {
+        "language": "acme"
+      },
+      {
+        "language": "asm"
+      },
+      {
+        "language": "assembly"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "c64",
+        "label": "C64 (Retro Emulator)",
+        "languages": [
+          "asm6502",
+          "kickassembler",
+          "kickass",
+          "ca65",
+          "acme",
+          "asm",
+          "assembly"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "PRG, D64 or CRT."
+              },
+              "symbols": {
+                "type": "string",
+                "description": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop at the first instruction of the program (address from the SYS line)."
+              }
+            }
+          },
+          "attach": {
+            "properties": {
+              "symbols": {
+                "type": "string",
+                "description": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "c64",
+            "request": "launch",
+            "name": "C64",
+            "program": "${workspaceFolder}/main.prg",
+            "stopOnEntry": true
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "C64: Launch program",
+            "body": {
+              "type": "c64",
+              "request": "launch",
+              "name": "C64",
+              "program": "^\"\\${workspaceFolder}/${1:main.prg}\"",
+              "stopOnEntry": true
+            }
+          },
+          {
+            "label": "C64: Attach to the running tab",
+            "body": {
+              "type": "c64",
+              "request": "attach",
+              "name": "C64 attach",
+              "symbols": "^\"\\${workspaceFolder}/${1:main.dbg}\""
+            }
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
@@ -56,12 +179,14 @@
     "build:cores": "wasm/build.sh vice puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs",
-    "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links"
+    "test": "npm run compile && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs",
+    "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
+    "test:vscode": "npm run compile && test/vscode/run.sh"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.102.0",
+    "@vscode/debugprotocol": "^1.68.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.6.0"
   }

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { registerDebugger } from './debug/register';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import type { WebviewState } from './panel/messages';
 
@@ -6,6 +7,7 @@ const C64_FILES = { 'C64 programs': ['prg', 'd64', 't64', 'tap', 'crt', 'p00'] }
 
 export function activate(context: vscode.ExtensionContext): void {
   const uri = context.extensionUri;
+  registerDebugger(context);
   context.subscriptions.push(
     vscode.window.registerWebviewPanelSerializer(EmulatorPanel.viewType, {
       deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),

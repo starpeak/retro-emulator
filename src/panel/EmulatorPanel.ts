@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
@@ -8,16 +9,25 @@ export class EmulatorPanel {
   private static current: EmulatorPanel | undefined;
   private ready = false;
   private pending: HostMessage[] = [];
+  private readonly calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
+  private nextCall = 1;
+  private readonly debugEvents = new vscode.EventEmitter<DebugEvent>();
+  readonly onDebugEvent = this.debugEvents.event;
+  private readonly loaded = new vscode.EventEmitter<void>();
+  /** A program was started. */
+  readonly onDidLoad = this.loaded.event;
+  private readonly disposed = new vscode.EventEmitter<void>();
+  readonly onDidDispose = this.disposed.event;
 
-  static show(extensionUri: vscode.Uri): EmulatorPanel {
+  static show(extensionUri: vscode.Uri, preserveFocus = false): EmulatorPanel {
     if (EmulatorPanel.current) {
-      EmulatorPanel.current.panel.reveal();
+      EmulatorPanel.current.panel.reveal(undefined, preserveFocus);
       return EmulatorPanel.current;
     }
     const panel = vscode.window.createWebviewPanel(
       EmulatorPanel.viewType,
       'Retro Emulator',
-      vscode.ViewColumn.Beside,
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus },
       { ...EmulatorPanel.webviewOptions(extensionUri), retainContextWhenHidden: true }
     );
     EmulatorPanel.current = new EmulatorPanel(panel, extensionUri);
@@ -67,17 +77,41 @@ export class EmulatorPanel {
         case 'error':
           void vscode.window.showErrorMessage(`Retro Emulator: ${msg.message}`);
           break;
+        case 'debugEvent':
+          this.debugEvents.fire(msg.event);
+          break;
+        case 'debugResult': {
+          const call = this.calls.get(msg.id);
+          this.calls.delete(msg.id);
+          if (msg.error === undefined) call?.resolve(msg.result); else call?.reject(new Error(msg.error));
+          break;
+        }
       }
     });
     panel.onDidDispose(() => {
       if (EmulatorPanel.current === this) EmulatorPanel.current = undefined;
+      for (const c of this.calls.values()) c.reject(new Error('The emulator tab is closed.'));
+      this.calls.clear();
+      this.disposed.fire();
+      for (const e of [this.debugEvents, this.loaded, this.disposed]) e.dispose();
     });
   }
 
   /** Reads a program from disk and starts it in the C64. */
   async load(file: vscode.Uri, restore = false): Promise<void> {
-    const data = await vscode.workspace.fs.readFile(file);
+    // readFile returns a Buffer, which postMessage transfers as a JSON object instead of bytes.
+    const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
     this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data, restore });
+    this.loaded.fire();
+  }
+
+  /** Request to the DebugController in the webview. */
+  debug(request: DebugRequest): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const id = this.nextCall++;
+      this.calls.set(id, { resolve, reject });
+      this.post({ type: 'debug', id, request });
+    });
   }
 
   post(msg: HostMessage): void {

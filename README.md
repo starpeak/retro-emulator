@@ -25,10 +25,9 @@ This project may include retro-tools, not the other way round.
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED.
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
-- The C64 core offers halt, single step, breakpoints, registers and memory (`EmulatorCore`), without
-  a user interface so far.
+- Debugger for the C64, see below.
 - PUAE (Amiga, AGA) is built and runs headless, but not in the tab yet.
-- Debug adapter, test run and MCP server are still missing.
+- Test run and MCP server are still missing.
 - Decisions: [docs/adr](docs/adr/README.md).
 
 ## Keys in the C64
@@ -47,6 +46,34 @@ The typed character counts, independent of the layout of the host keyboard. In a
 
 Gamepads: the first one on the selected port (otherwise port 2), the second one on the other.
 
+## Debugging in the C64
+
+F5 in an assembler file starts the `.prg` of the same name next to it, otherwise VS Code asks for the
+program. "Retro Emulator: Debug Program" stops at the first instruction. As a launch configuration:
+
+    { "type": "c64", "request": "launch", "name": "C64", "program": "${workspaceFolder}/main.prg",
+      "stopOnEntry": true, "preLaunchTask": "build" }
+
+`"request": "attach"` attaches to the running tab. The symbol file is looked up next to the program or
+given with `symbols`:
+
+| Assembler | Call | File | Source lines |
+|---|---|---|---|
+| KickAssembler | `-debugdump` | `.dbg` | yes |
+| cc65 | `ca65 -g`, `ld65 --dbgfile` | `.dbg` | yes |
+| ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
+
+- Steps skip interrupts and subroutines without source (KERNAL). A breakpoint in an interrupt routine
+  does stop.
+- Where there is no source, the disassembly opens, with breakpoints and steps per instruction.
+- Watch and debug console understand registers, labels and addresses (`$d020`). Registers and bytes at
+  labels can be changed.
+- The call list is estimated: the 6502 has no stack frames, so return addresses are searched.
+- Not yet: conditions, watchpoints, expressions.
+
+To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
+configuration "C64: Debug demo".
+
 ## Open before a release
 
 - Add the full GPL text as `LICENSE` (https://www.gnu.org/licenses/gpl-3.0.txt)
@@ -58,6 +85,7 @@ Gamepads: the first one on the selected port (otherwise port 2), the second one 
     npm install
     npm run build:cores    # needs Emscripten, writes to media/cores/
     npm run compile
-    npm run test:smoke
+    npm test
+    npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Start extension").

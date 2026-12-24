@@ -3,8 +3,10 @@
 
 import { LED, LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
+import { DebugController } from '../debug/DebugController';
 import { C64Keyboard } from '../input/C64Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
+import type { DebugRequest } from '../debug/protocol';
 import type { HostMessage, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
 import { packSnapshot, unpackSnapshot } from './snapshotCodec';
@@ -32,6 +34,13 @@ let generation = 0;
 let title = '';
 
 const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMessage({ type: 'error', message }));
+// When the debugger stops, the C64 stands still as with pause; the two states are separate.
+const debug = new DebugController((event) => {
+  vscode.postMessage({ type: 'debugEvent', event });
+  audio.reset();
+  updatePauseButton();
+  if (event.event === 'stopped') void saveState();
+});
 const keyboard = new C64Keyboard((k, down) => core?.key(k, down));
 
 interface Content { name: string; file?: string; data: Uint8Array }
@@ -66,6 +75,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
       next.takeAudio();
     }
     core = next;
+    debug.setCore(next);
     currentFile = content?.file;
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
@@ -115,12 +125,12 @@ async function saveState(): Promise<void> {
 
 function storeState(): void {
   vscode.setState({
-    file: currentFile, snapshot: lastSnapshot, paused,
+    file: currentFile, snapshot: lastSnapshot, paused: paused || debug.stopped,
     speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted,
   });
 }
 
-setInterval(() => { if (!paused) void saveState(); }, 2000);
+setInterval(() => { if (!paused && !debug.stopped) void saveState(); }, 2000);
 
 // --- Clock: frames at the speed of the core, independent of the refresh rate of the monitor.
 let speed = 1; // 0 = as fast as possible
@@ -128,27 +138,41 @@ let lastTime = performance.now();
 let acc = 0;
 let framesRun = 0;
 
-function runFrame(c: LibretroCore): void {
-  c.runFrame();
-  keyboard.frame();
+/** One frame; false if the debugger stopped in the middle of it. */
+function runFrame(): boolean {
   framesRun++;
+  if (debug.runFrame()) return false;
+  keyboard.frame();
+  return true;
 }
 
 function tick(now: number): void {
   requestAnimationFrame(tick);
-  if (!core || !running || paused) { lastTime = now; acc = 0; return; }
+  advance(now);
+}
+
+// When the source covers the tab, requestAnimationFrame rests. While debugging the C64 must run on.
+// Chromium then throttles timers to one call per second, so catch up with the whole gap.
+setInterval(() => {
+  const now = performance.now();
+  if (debug.attached && now - lastTime > 100) advance(now, 1.5);
+}, 50);
+
+/** catchUp: at most this many seconds may be caught up, otherwise four frames. */
+function advance(now: number, catchUp = 0): void {
+  if (!core || !running || paused || debug.stopped) { lastTime = now; acc = 0; return; }
   pollGamepads();
   const before = framesRun;
   if (speed === 0) {
     const end = performance.now() + 11; // the rest of the 16 ms frame is left for display and input
-    do runFrame(core); while (performance.now() < end);
+    while (runFrame() && performance.now() < end);
   } else {
     const frameTime = 1 / core.av.fps / speed;
-    const maxFrames = Math.ceil(4 * Math.max(1, speed));
+    const maxFrames = Math.ceil(Math.max(4 * Math.max(1, speed), catchUp / frameTime));
     acc += (now - lastTime) / 1000;
     for (let n = 0; acc >= frameTime && n < maxFrames; n++) {
-      runFrame(core);
       acc -= frameTime;
+      if (!runFrame()) break;
     }
     if (acc > frameTime * maxFrames) acc = 0; // too far behind (hang, tab in the background): do not catch up
   }
@@ -204,9 +228,25 @@ updateSoundButton();
 // --- Toolbar. Back to the picture after every use, so that the keyboard reaches the C64.
 function setPaused(value: boolean): void {
   paused = value;
-  pauseButton.setAttribute('aria-pressed', String(value));
-  pauseButton.textContent = value ? 'Continue' : 'Pause';
+  updatePauseButton();
   audio.reset();
+}
+
+function updatePauseButton(): void {
+  const halted = paused || debug.stopped;
+  pauseButton.setAttribute('aria-pressed', String(halted));
+  pauseButton.textContent = halted ? 'Continue' : 'Pause';
+}
+
+function togglePause(): void {
+  if (!debug.attached || !core) setPaused(!paused);
+  else if (debug.stopped) debug.resume();
+  else debug.pause();
+}
+
+function reset(): void {
+  debug.resume();
+  core?.reset(true);
 }
 
 function setDriveLed(on: boolean): void {
@@ -214,8 +254,8 @@ function setDriveLed(on: boolean): void {
   driveLed.setAttribute('aria-label', on ? 'Drive active' : 'Drive idle');
 }
 
-pauseButton.addEventListener('click', () => { setPaused(!paused); void saveState(); canvas.focus(); });
-byId('reset').addEventListener('click', () => { core?.reset(true); canvas.focus(); });
+pauseButton.addEventListener('click', () => { togglePause(); void saveState(); canvas.focus(); });
+byId('reset').addEventListener('click', () => { reset(); canvas.focus(); });
 speedSelect.addEventListener('change', () => {
   speed = Number(speedSelect.value);
   acc = 0;
@@ -235,7 +275,7 @@ setInterval(() => {
   measuredAt = now;
   measuredFrames = framesRun;
   if (!running || !core) return;
-  const parts = [title, paused ? 'paused' : `${Math.round((fps / core.av.fps) * 100)} %`];
+  const parts = [title, debug.stopped ? 'stopped in the debugger' : paused ? 'paused' : `${Math.round((fps / core.av.fps) * 100)} %`];
   const s = audio.stats;
   if (audio.running && s && !paused && speed !== 0) {
     parts.push(`Sound buffer ${Math.round(s.fill * 1000)} ms`);
@@ -293,7 +333,10 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
       void start();
       break;
     case 'reset':
-      core?.reset(true);
+      reset();
+      break;
+    case 'debug':
+      handleDebug(msg.id, msg.request);
       break;
     case 'pause':
       setPaused(msg.paused);
@@ -301,6 +344,21 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
       break;
   }
 });
+
+function handleDebug(id: number, request: DebugRequest): void {
+  try {
+    const result = debug.handle(request);
+    // The debugger takes over a manual pause, otherwise the C64 would be halted twice.
+    if (request.op === 'attach' && paused) {
+      setPaused(false);
+      if (core) debug.pause();
+    }
+    updatePauseButton();
+    vscode.postMessage({ type: 'debugResult', id, result });
+  } catch (e) {
+    vscode.postMessage({ type: 'debugResult', id, error: (e as Error).message });
+  }
+}
 
 // After a reload the host sends the program itself (EmulatorPanel.restore) or restoreFailed.
 const restored = vscode.getState();

@@ -1,14 +1,19 @@
 // Messages between extension host and emulator webview.
 
+import type { DebugEvent, DebugRequest } from '../debug/protocol';
+
 export type HostMessage =
   | { type: 'load'; name: string; file?: string; data: Uint8Array; /** after a reload: continue the saved state */ restore?: boolean }
   | { type: 'restoreFailed' }
   | { type: 'reset' }
-  | { type: 'pause'; paused: boolean };
+  | { type: 'pause'; paused: boolean }
+  | { type: 'debug'; id: number; request: DebugRequest };
 
 export type WebviewMessage =
   | { type: 'ready' }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'debugResult'; id: number; result?: unknown; error?: string }
+  | { type: 'debugEvent'; event: DebugEvent };
 
 /** Survives a window reload (setState of the webview, deserializeWebviewPanel in the host). */
 export interface WebviewState {

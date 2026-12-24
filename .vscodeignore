@@ -8,3 +8,4 @@ media/cores/puae.*
 node_modules/**
 .gitmodules
 docs/**
+examples/**

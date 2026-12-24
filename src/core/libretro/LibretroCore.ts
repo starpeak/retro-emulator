@@ -31,6 +31,7 @@ export interface CoreModule {
   _frontend_debug_set_register?(index: number, value: number): void;
   _frontend_debug_clock?(): number;
   _frontend_debug_peek?(bank: number, addr: number, len: number, out: number): void;
+  _frontend_debug_poke?(bank: number, addr: number, len: number, data: number): void;
   _frontend_autostart_busy?(): number;
   [name: `_retro_${string}`]: (...args: number[]) => number;
 }
@@ -319,8 +320,17 @@ export class LibretroCore implements EmulatorCore {
     return M.HEAPU8.slice(ptr + addr, ptr + addr + len);
   }
 
-  /** Writes to the RAM, also below ROM and I/O. */
-  writeMemory(addr: number, data: Uint8Array): void {
+  writeMemory(addr: number, data: Uint8Array, bank: MemoryBank = 'ram'): void {
+    if (bank !== 'ram') {
+      const { M } = this;
+      const poke = this.debug('_frontend_debug_poke');
+      if (addr < 0 || addr + data.length > 0x10000) throw new RangeError('Address outside of $0000 to $FFFF');
+      const ptr = M._malloc(data.length || 1);
+      M.HEAPU8.set(data, ptr);
+      poke(BANKS[bank], addr, data.length, ptr);
+      M._free(ptr);
+      return;
+    }
     const { ptr, size } = this.ram();
     if (addr < 0 || addr + data.length > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
     this.M.HEAPU8.set(data, ptr + addr);

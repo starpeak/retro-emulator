@@ -5,3 +5,4 @@ out/
 media/cores/*
 !media/cores/.gitkeep
 wasm/build/
+*.sym

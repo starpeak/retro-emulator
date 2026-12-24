@@ -12,13 +12,14 @@ class Uri {
 }
 const warnings = [];
 const fake = {
+  ...require('./fake-vscode.cjs'),
   Uri, ViewColumn: { Beside: -2 },
   commands: { registerCommand: () => ({ dispose() {} }) },
   window: {
     registerWebviewPanelSerializer: (type, s) => { assert.equal(type, 'retroEmulator'); serializer = s; return { dispose() {} }; },
     showWarningMessage: (m) => warnings.push(m),
   },
-  workspace: { fs: { readFile: async (u) => { if (u.path.includes('gone')) throw new Error('ENOENT'); return Uint8Array.of(1, 8); } } },
+  workspace: { fs: { readFile: async (u) => { if (u.path.includes('gone')) throw new Error('ENOENT'); return Buffer.from([1, 8]); } } },
 };
 const load = Module._load;
 Module._load = (id, ...rest) => (id === 'vscode' ? fake : load(id, ...rest));
@@ -54,6 +55,8 @@ function makePanel() {
   assert.equal(b.sent[0].name, 'game.prg');
   assert.equal(b.sent[0].file, 'file:///games/game.prg');
   assert.equal(b.sent[0].restore, true);
+  assert.ok(!Buffer.isBuffer(b.sent[0].data), 'a Buffer does not survive postMessage of the webview');
+  assert.deepEqual([...b.sent[0].data], [1, 8]);
   b.dispose();
 
   const c = makePanel();

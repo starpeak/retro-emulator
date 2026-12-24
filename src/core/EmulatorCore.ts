@@ -30,7 +30,8 @@ export interface EmulatorCore {
   writeRegister(name: string, value: number): void;
   /** Reads memory without side effects on I/O registers. */
   readMemory(addr: number, len: number, bank?: MemoryBank): Uint8Array;
-  writeMemory(addr: number, data: Uint8Array): void;
+  /** Without bank: into RAM, also below ROM and I/O. cpu: writes like the CPU, reaching I/O registers. */
+  writeMemory(addr: number, data: Uint8Array, bank?: MemoryBank): void;
   /** Current picture as RGBA. */
   framebuffer(): Uint8Array;
   key(code: number, down: boolean): void;

@@ -133,6 +133,14 @@ void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t 
       out[i] = mem_bank_peek(bank, (uint16_t)(addr + i), NULL);
 }
 
+/* Banks as above. 0 writes like the CPU and thus also reaches the I/O registers. */
+void frontend_debug_poke(int bank, unsigned int addr, unsigned int len, const uint8_t *in)
+{
+   unsigned int i;
+   for (i = 0; i < len; i++)
+      mem_bank_write(bank, (uint16_t)(addr + i), in[i], NULL);
+}
+
 /* Autostart and the keys it types are not part of a snapshot. */
 int frontend_autostart_busy(void)
 {

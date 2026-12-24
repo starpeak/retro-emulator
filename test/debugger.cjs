@@ -1,0 +1,195 @@
+// Debug adapter through the Debug Adapter Protocol, with the core in Node. Subjects: test/fixtures,
+// built with KickAssembler 5 and cc65 (the commands are in the sources).
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { DebugSession, entryPoint } = require('../out/debug/DebugSession');
+const { HeadlessTarget } = require('../out/debug/HeadlessTarget');
+const { disassemble, disassembleRange } = require('../out/debug/disasm6502');
+const { loadSymbols } = require('../out/debug/symbols');
+const createCore = require('../media/cores/vice_x64sc.js');
+
+const dir = path.join(__dirname, 'fixtures');
+const file = (f) => path.join(dir, f);
+const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
+
+class Client {
+  constructor() {
+    this.target = new HeadlessTarget(createCore);
+    this.seq = 0;
+    this.pending = new Map();
+    this.events = [];
+    this.noSource = 0;
+    this.session = new DebugSession(this.target, (m) => {
+      if (m.type === 'response') this.pending.get(m.request_seq)(m);
+      else { this.events.push(m); this.wake?.(); }
+    }, (f) => fs.promises.readFile(f), () => { this.noSource++; });
+  }
+  async raw(command, args) {
+    const seq = ++this.seq;
+    const answer = new Promise((r) => this.pending.set(seq, r));
+    void this.session.handle({ seq, type: 'request', command, arguments: args });
+    return answer;
+  }
+  async req(command, args) {
+    const r = await this.raw(command, args);
+    assert.ok(r.success, `${command}: ${r.message}`);
+    return r.body;
+  }
+  async event(name, ms = 20000) {
+    const end = Date.now() + ms;
+    for (;;) {
+      const i = this.events.findIndex((e) => e.event === name);
+      if (i >= 0) return this.events.splice(i, 1)[0].body;
+      if (Date.now() > end) throw new Error(`event ${name} did not arrive`);
+      await new Promise((r) => { this.wake = r; setTimeout(r, 100); });
+    }
+  }
+  async launch(args, lines, source) {
+    await this.req('initialize', {});
+    await this.req('launch', args);
+    await this.event('initialized');
+    const { breakpoints } = await this.req('setBreakpoints', { source: { path: source }, breakpoints: lines.map((line) => ({ line })) });
+    await this.req('configurationDone');
+    return breakpoints;
+  }
+  async top() { return (await this.req('stackTrace', { threadId: 1 })).stackFrames; }
+  async line() { return (await this.top())[0].line; }
+  async step(command, granularity) { await this.req(command, { threadId: 1, granularity }); return (await this.event('stopped')).reason; }
+  async regs() { return Object.fromEntries((await this.req('variables', { variablesReference: 1 })).variables.map((v) => [v.name, v.value])); }
+  close() { return this.req('disconnect', {}); }
+}
+
+(async () => {
+  await test('Disassembler: addressing modes, undocumented instructions, backwards', async () => {
+    const mem = new Uint8Array(0x10000);
+    const text = (...b) => { mem.set(b, 0x1000); const i = disassemble(mem, 0x1000); return `${i.text}|${i.bytes.length}`; };
+    const cases = [
+      [[0xa9, 5], 'LDA #$05|2'], [[0xb1, 0xfb], 'LDA ($FB),Y|2'], [[0xa1, 0xfb], 'LDA ($FB,X)|2'], [[0x6c, 0x14, 3], 'JMP ($0314)|3'],
+      [[0xd0, 0xfe], 'BNE $1000|2'], [[0x10, 0x02], 'BPL $1004|2'], [[0xb6, 1], 'LDX $01,Y|2'], [[0xbe, 1, 2], 'LDX $0201,Y|3'], [[0x0a], 'ASL|1'],
+      [[0x9d, 0, 4], 'STA $0400,X|3'], [[0x99, 0, 4], 'STA $0400,Y|3'], [[0x20, 0xd2, 0xff], 'JSR $FFD2|3'], [[0x00], 'BRK|1'], [[0xea], 'NOP|1'], [[0x1a], 'NOP|1'],
+      [[0xa7, 2], 'LAX $02|2'], [[0x0c, 1, 2], 'NOP $0201|3'], [[0xcb, 1], 'SBX #$01|2'], [[0x02], 'JAM|1'], [[0x24, 1], 'BIT $01|2'], [[0x94, 1], 'STY $01,X|2'], [[0x9a], 'TXS|1'], [[0x97, 1], 'SAX $01,Y|2'],
+    ];
+    for (const [b, want] of cases) assert.equal(text(...b), want);
+    mem.fill(0xea, 0, 0x2000);
+    mem.set([0xa9, 1, 0x8d, 0x20, 0xd0, 0x60], 0x1000);
+    assert.deepEqual(disassembleRange(mem, 0x1005, -2, 3).map((i) => i.addr), [0x1000, 0x1002, 0x1005]);
+    assert.deepEqual(disassembleRange(mem, 0, -2, 3).map((i) => i?.addr), [undefined, undefined, 0]);
+    assert.equal(disassembleRange(mem, 0xfffe, 0, 5).length, 5);
+    assert.deepEqual(disassembleRange(mem, 0x1000, 1, 2).map((i) => i.addr), [0x1002, 0x1005]);
+    assert.equal(disassembleRange(mem, 0x1005, -400, 200).length, 200);
+  });
+
+  await test('Symbols: KickAssembler, cc65, VICE labels, SYS line', async () => {
+    const k = loadSymbols(file('demo.dbg'));
+    assert.equal(k.labels.get('count'), 0x81f);
+    assert.equal(k.lineAt(0x81f).line, 19);
+    assert.equal(k.lineAt(0x81f).file, file('demo.asm'), 'moved file found');
+    assert.deepEqual(k.addressesFor(file('demo.asm'), 12), { line: 13, addrs: [0x815] }); // macro call: next line with code
+    const c = loadSymbols(file('demo65.dbg'));
+    assert.equal(c.labels.get('count'), 0x81b);
+    assert.deepEqual(c.addressesFor(file('demo65.s'), 24), { line: 24, addrs: [0x81b] });
+    assert.equal(c.lineAt(0x80f).line, 3, 'inside a macro its own line counts');
+    assert.ok(![...c.labels.keys()].some((l) => l.startsWith('CPU_')));
+    assert.equal(loadSymbols(file('demo65.lbl')).labels.get('start'), 0x80d);
+    assert.equal(entryPoint(fs.readFileSync(file('demo.prg'))), 0x80e);
+    assert.equal(entryPoint(fs.readFileSync(file('demo65.prg'))), 0x80d);
+  });
+
+  await test('Launch with stop at entry, line steps, call chain, step out', async () => {
+    const c = new Client();
+    const bps = await c.launch({ program: file('demo.prg'), stopOnEntry: true }, [19, 200], file('demo.asm'));
+    assert.deepEqual(bps.map((b) => [b.verified, b.line]), [[true, 19], [false, undefined]]);
+    assert.equal((await c.event('stopped')).reason, 'entry');
+    let top = await c.top();
+    assert.deepEqual([top[0].name, top[0].line, top[0].source.path], ['start', 10, file('demo.asm')]);
+    assert.equal(await c.step('next'), 'step');
+    assert.equal(await c.line(), 5);
+    await c.step('next');
+    await c.step('next');
+    assert.equal(await c.line(), 13);
+    assert.equal(await c.step('next'), 'breakpoint', 'breakpoint in the subroutine takes precedence');
+    top = await c.top();
+    assert.deepEqual(top.slice(0, 2).map((f) => [f.name, f.line]), [['count', 19], ['loop', 13]]);
+    await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: [] });
+    await c.step('next');
+    assert.equal(await c.line(), 20);
+    await c.step('stepIn');
+    assert.equal(await c.line(), 24);
+    assert.deepEqual((await c.top()).slice(0, 3).map((f) => f.name), ['delay', 'count', 'loop']);
+    await c.step('stepOut');
+    assert.equal(await c.line(), 21);
+    await c.step('stepOut');
+    assert.equal(await c.line(), 14);
+    await c.step('stepIn'); // GETIN has no source
+    assert.equal(await c.line(), 15);
+    assert.equal(c.noSource, 0);
+    await c.close();
+  });
+
+  await test('Steps skip interrupts, even over thousands of lines', async () => {
+    const c = new Client();
+    await c.launch({ program: file('demo.prg'), stopOnEntry: true }, [], file('demo.asm'));
+    await c.event('stopped');
+    const seen = new Set();
+    for (let i = 0; i < 2500; i++) {
+      await c.step('stepIn');
+      const f = (await c.top())[0];
+      assert.ok(f.source, `step ${i} ends without source at ${f.instructionPointerReference}`);
+      seen.add(f.line);
+    }
+    assert.deepEqual([...seen].sort((a, b) => a - b), [5, 6, 13, 14, 15, 16, 19, 20, 21, 24, 26, 27, 28]);
+    await c.close();
+  });
+
+  await test('Instruction steps, changing registers and memory, evaluation, disassembly', async () => {
+    const c = new Client();
+    await c.launch({ program: file('demo65.prg') }, [16], file('demo65.s'));
+    assert.equal((await c.event('stopped')).reason, 'breakpoint');
+    await c.step('next', 'instruction');
+    assert.equal((await c.regs()).PC, '$080F');
+    assert.equal((await c.req('setVariable', { variablesReference: 1, name: 'X', value: '$42' })).value, '$42 (66)');
+    assert.equal((await c.regs()).X, '$42 (66)');
+    assert.equal((await c.raw('setVariable', { variablesReference: 1, name: 'A', value: '256' })).success, false);
+    assert.equal((await c.req('setVariable', { variablesReference: 2, name: 'counter', value: '7' })).value, '$07 (7)');
+    assert.match((await c.req('evaluate', { expression: 'counter' })).result, /^\$081F: \$07 \(7\)/);
+    assert.match((await c.req('evaluate', { expression: '$A000' })).result, /word \$E394/);
+    assert.equal((await c.raw('evaluate', { expression: 'nosuchlabel' })).success, false);
+    await c.req('writeMemory', { memoryReference: '0xD020', data: Buffer.of(2).toString('base64') });
+    const m = await c.req('readMemory', { memoryReference: '0xD020', count: 1 });
+    assert.equal(Buffer.from(m.data, 'base64')[0] & 15, 2, 'border colour changed in the VIC');
+    const end = await c.req('readMemory', { memoryReference: '0xFFFF', offset: 0, count: 4 });
+    assert.deepEqual([Buffer.from(end.data, 'base64').length, end.unreadableBytes], [1, 3]);
+    const { instructions } = await c.req('disassemble', { memoryReference: '0x080F', instructionOffset: -1, instructionCount: 4 });
+    assert.deepEqual(instructions.map((i) => i.instruction), ['LDX #$00', 'LDA #$05', 'STA $D020', 'JSR $081B  ; count']);
+    assert.equal(instructions[1].symbol, 'loop');
+    const { breakpoints } = await c.req('setInstructionBreakpoints', { breakpoints: [{ instructionReference: '0x081B' }] });
+    assert.ok(breakpoints[0].verified);
+    await c.req('continue', { threadId: 1 });
+    await c.event('stopped');
+    assert.equal((await c.regs()).PC, '$081B');
+    await c.close();
+  });
+
+  await test('Pause, continue, restart, disconnect; a stop in the KERNAL reports missing source', async () => {
+    const c = new Client();
+    await c.launch({ program: file('demo.prg'), stopOnEntry: true }, [], file('demo.asm'));
+    await c.event('stopped');
+    assert.equal((await c.raw('stepOut', { threadId: 1 })).success, true, 'SYS comes from the BASIC ROM');
+    await c.req('pause', { threadId: 1 });
+    assert.equal((await c.event('stopped')).reason, 'pause');
+    await c.req('setInstructionBreakpoints', { breakpoints: [{ instructionReference: '0xFF48' }] });
+    await c.req('continue', { threadId: 1 });
+    await c.event('stopped');
+    assert.equal((await c.top())[0].source, undefined);
+    assert.equal(c.noSource, 1);
+    await c.req('setInstructionBreakpoints', { breakpoints: [] });
+    await c.req('restart', {});
+    assert.equal((await c.event('stopped')).reason, 'entry');
+    assert.equal(await c.line(), 10);
+    await c.close();
+    const bad = new Client();
+    assert.match((await bad.raw('launch', { program: file('missing.prg') })).message, /not found/);
+  });
+})().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });

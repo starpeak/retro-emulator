@@ -1,0 +1,5 @@
+al 00081F .counter
+al 00081B .count
+al 00080F .loop
+al 00080D .start
+al 00080B .next

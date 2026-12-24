@@ -13,3 +13,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0005](0005-use-libretro-cores-vice-for-commodore-puae-for-amiga.md) | Use libretro cores: VICE for Commodore, PUAE for Amiga | Proposed | 2026-12-24 |
 | [ADR-EMU-0006](0006-run-the-core-in-the-webview-headless-in-node.md) | Run the core in the webview, headless in Node | Proposed | 2026-12-24 |
 | [ADR-EMU-0007](0007-own-debug-hook-in-vice-instead-of-its-monitor.md) | Own debug hook in VICE instead of its monitor | Proposed | 2026-12-25 |
+| [ADR-EMU-0008](0008-debug-logic-next-to-the-core-inline-debug-adapter.md) | Debug logic next to the core, inline debug adapter | Proposed | 2026-12-25 |

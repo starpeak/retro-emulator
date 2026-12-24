@@ -13,6 +13,7 @@ const RES = 'http://127.0.0.1:8642';
 // Load EmulatorPanel with a minimal vscode replacement so that the real HTML is tested.
 let html = '';
 const fake = {
+  ...require('./fake-vscode.cjs'),
   ViewColumn: { Beside: -2 },
   Uri: { joinPath: (_b, ...p) => p.join('/') },
   window: {

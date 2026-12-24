@@ -1,0 +1,112 @@
+// Runs in the extension host of a VS Code test instance (run.sh).
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vscode = require('vscode');
+
+const demo = path.resolve(__dirname, '../../examples/demo');
+const asm = vscode.Uri.file(path.join(demo, 'demo.asm'));
+const lines = fs.readFileSync(asm.fsPath, 'utf8').split('\n');
+const lineAfter = (label) => lines.indexOf(`${label}:`) + 1; // 0-based, first line after the label
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const events = [];
+const received = [];
+let wake = () => {};
+
+async function event(name, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const i = events.findIndex((e) => e.event === name);
+    if (i >= 0) return events.splice(i, 1)[0].body;
+    if (Date.now() > end) throw new Error(`event ${name} did not arrive; got: ${JSON.stringify(events)}`);
+    await Promise.race([sleep(100), new Promise((r) => { wake = r; })]);
+  }
+}
+const until = async (what, fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await sleep(50); } throw new Error(`did not happen: ${what}`); };
+const session = () => vscode.debug.activeDebugSession;
+const top = async () => (await session().customRequest('stackTrace', { threadId: 1 })).stackFrames;
+const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
+
+exports.run = async () => {
+  try {
+    vscode.debug.registerDebugAdapterTrackerFactory('c64', {
+      createDebugAdapterTracker: () => ({ onWillReceiveMessage: (m) => received.push([m.command, m.arguments]), onDidSendMessage: (m) => { if (m.type === 'response') received.push([`-> ${m.command}`, m.success, m.message]); if (m.type === 'event') { events.push(m); wake(); } } }),
+    });
+    const doc = await vscode.workspace.openTextDocument(asm);
+    const bp = new vscode.SourceBreakpoint(new vscode.Location(asm, new vscode.Position(lineAfter('nextRow'), 0)));
+
+    await test('F5 on the source file: breakpoint in the interrupt stops, source shows the line', async () => {
+      await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+      assert.equal(doc.languageId, 'asm6502');
+      vscode.debug.addBreakpoints([bp]);
+      // Without launch.json: empty configuration, the program is next to the source.
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64' }));
+      assert.equal((await event('stopped')).reason, 'breakpoint');
+      const frames = await top();
+      assert.deepEqual([frames[0].name, frames[0].line, frames[0].source.path], ['nextRow', lineAfter('nextRow') + 1, asm.fsPath]);
+      await until('cursor on the line', () => vscode.window.activeTextEditor?.selection.active.line === lineAfter('nextRow'));
+      await until('selected stack frame', () => vscode.debug.activeStackItem);
+    });
+
+    await test('Steps through the commands of VS Code', async () => {
+      const line = async () => (await top())[0].line;
+      const before = await line();
+      await vscode.commands.executeCommand('workbench.action.debug.stepOver');
+      assert.equal((await event('stopped')).reason, 'step');
+      assert.equal(await line(), before + 1);
+      await vscode.commands.executeCommand('workbench.action.debug.stepOut');
+      await event('stopped');
+      assert.match(lines[(await line()) - 1], /jsr playBass/);
+    });
+
+    await test('Hidden emulator tab: keeps running while debugging', async () => {
+      const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label === 'Retro Emulator');
+      const other = await vscode.workspace.openTextDocument({ content: 'hides the emulator' });
+      await vscode.window.showTextDocument(other, { viewColumn: tab.group.viewColumn, preview: false });
+      await until('tab hidden', () => !tab.isActive);
+      for (let i = 0; i < 5; i++) {
+        await vscode.commands.executeCommand('workbench.action.debug.continue');
+        assert.equal((await event('stopped', 10000)).reason, 'breakpoint');
+      }
+    });
+
+    await test('A stop without source opens the disassembly', async () => {
+      vscode.debug.removeBreakpoints([bp]);
+      await sleep(300);
+      events.length = 0;
+      await session().customRequest('setInstructionBreakpoints', { breakpoints: [{ instructionReference: '0xFCE2' }] });
+      await vscode.commands.executeCommand('workbench.action.debug.continue');
+      await vscode.commands.executeCommand('retroEmulator.reset');
+      await event('stopped');
+      await until('Disassembly', () => vscode.window.tabGroups.all.some((g) => g.activeTab?.label === 'Disassembly'));
+    });
+
+    await test('Restart and end', async () => {
+      await session().customRequest('setInstructionBreakpoints', { breakpoints: [] });
+      events.length = 0;
+      vscode.debug.addBreakpoints([bp]);
+      await sleep(300);
+      await vscode.commands.executeCommand('workbench.action.debug.restart');
+      assert.equal((await event('stopped')).reason, 'breakpoint');
+      const ended = new Promise((r) => vscode.debug.onDidTerminateDebugSession(r));
+      await vscode.commands.executeCommand('workbench.action.debug.stop');
+      await ended;
+      assert.ok(vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((t) => t.label === 'Retro Emulator'), 'tab stays open');
+    });
+  } catch (e) {
+    console.log(`FAIL ${e.stack}`);
+    // What is the C64 doing? Halt twice and compare the cycles.
+    const ask = (command, args) => Promise.race([session().customRequest(command, args), sleep(3000).then(() => 'no answer')]).catch((x) => x.message);
+    for (let i = 0; i < 2 && session(); i++) {
+      await ask('pause', { threadId: 1 });
+      const r = await ask('variables', { variablesReference: 1 });
+      console.log(`  ${Date.now() % 100000} ms: ${r.variables?.map((v) => `${v.name}=${v.value}`).join(' ') ?? r}`);
+      await ask('continue', { threadId: 1 });
+      await sleep(3000);
+    }
+    console.log(`  window active: ${vscode.window.state.active}, focused: ${vscode.window.state.focused}`);
+    console.log(`  messages: ${JSON.stringify(received.filter((r) => r[0] !== 'initialize')).slice(0, 2500)}`);
+    throw e;
+  }
+};
