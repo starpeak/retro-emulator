@@ -209,6 +209,10 @@ given with `symbols`:
   A500. The extension `.exe` appears in the menus; F5 in a source file also finds a program without extension.
 - Labels and lines of executables are read from the program itself (HUNK_SYMBOL, HUNK_DEBUG in the format LINE). The reader
   follows the description of the format and has not been tried with output of vasm yet.
+- **Assembler and C compiler:** "Retro Emulator: Install Amiga Tools" downloads vasm, vlink and gcc from
+  [AmigaPorts](https://github.com/AmigaPorts/m68k-amigaos-gcc) (macOS on Apple silicon, Linux x86-64; on Windows it opens
+  the page with the installer), checks the checksum and adds the programs to the `PATH` of the terminals in VS Code. They are
+  in the global storage folder of the extension.
 - Not covered: source lines of gcc (stabs, DWARF), overlays, and programs started from Workbench.
 
 To try it, open a source file and press F5:

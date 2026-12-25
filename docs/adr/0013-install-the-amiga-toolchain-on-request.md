@@ -1,0 +1,33 @@
+# ADR-EMU-0013: Install the Amiga toolchain on request
+
+- **Status:** Proposed
+- **Date:** 2026-12-25
+
+## Context
+
+The debugger reads executables of vasm and gcc ([ADR-EMU-0012](0012-debug-hook-in-puae-relocated-symbols-for-the-amiga.md)),
+but getting these tools is hard: neither is in Homebrew's main repository, and the author of vasm no longer offers the
+source publicly, only binaries for Linux, Windows and Amiga systems, none for macOS. The license of vasm allows passing on
+unmodified copies only and forbids use for training AI, so it does not fit into a GPL extension.
+
+## Considered options
+
+1. **Ship the tools in the extension** – nothing to install. Cost: over 50 MB per platform, license of vasm.
+2. **Build vasm from a mirror of the source** – ignores the wish of its author, needs a compiler.
+3. **Docker images** – every platform. Cost: Docker, slow starts, paths that differ between container and host.
+4. **Packages of AmigaPorts** – gcc, vasm and vlink in one archive, native for Apple silicon, Linux and Windows, with
+   checksums, maintained. Cost: release candidates; no archive for Intel Macs and Linux on ARM.
+5. **Do nothing** – describe it in the README.
+
+## Decision
+
+Option 4, on request only: a command asks, downloads a fixed version with a fixed checksum and unpacks it into the global
+storage of the extension ([`toolchain.ts`](../../src/toolchain.ts)). The programs are appended to the `PATH` of VS Code's
+terminals, so tools that the user already has win. On Windows and where there is no archive, the web page opens.
+
+## Consequences
+
+- One command instead of a build. Nothing outside of VS Code is changed.
+- A new version of the tools needs a new version of the extension, because the checksum is part of it.
+- If the release is withdrawn, the command fails until the address is updated.
+- Follow-up: building with F5, source lines of gcc.

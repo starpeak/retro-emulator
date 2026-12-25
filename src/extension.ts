@@ -5,6 +5,7 @@ import { EmulatorPanel } from './panel/EmulatorPanel';
 import { setBundle, t } from './l10n';
 import { MANIFEST, programFor } from './manifest';
 import { registerTests } from './test/explorer';
+import { registerToolchain } from './toolchainCommand';
 import type { WebviewState } from './panel/messages';
 
 const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES];
@@ -14,6 +15,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const uri = context.extensionUri;
   registerDebugger(context);
   registerTests(context);
+  registerToolchain(context);
   context.subscriptions.push(
     vscode.window.registerWebviewPanelSerializer(EmulatorPanel.viewType, {
       deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),

@@ -82,6 +82,7 @@ exports.run = async () => {
         console.log('  (provider not directly reachable, only the request was checked)');
       }
       assert.ok((await vscode.commands.getCommands()).includes('retroEmulator.fullscreen'));
+      assert.ok((await vscode.commands.getCommands()).includes('retroEmulator.installAmigaTools'));
     });
 
     await test('Steps through the commands of VS Code', async () => {
