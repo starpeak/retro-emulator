@@ -1,6 +1,7 @@
 // The text screen as characters.
 import type { Columns, LibretroCore } from '../core/libretro/LibretroCore';
-import type { VideoChip } from '../core/libretro/machines';
+import { machineName, type VideoChip } from '../core/libretro/machines';
+import { t } from '../l10n';
 import { banksOf, describeVideo, type VideoState } from './video';
 
 /** The chip that draws this picture. */
@@ -22,6 +23,7 @@ export function screenRows(core: LibretroCore, of = core.columns()): string[] {
     return c === 0x60 ? ' ' : '▒';
   };
   const chip = chipOf(core, of);
+  if (!chip) throw new Error(t('The {0} has no text screen that could be read.', machineName(core.computer)));
   const { columns, rows, screen, attributes, lower } = readVideo(core, chip);
   const mem = core.readMemory(0, 0x10000, chip === 'vdc' ? 'vdc' : 'ram');
   return Array.from({ length: rows }, (_, y) => Array.from({ length: columns }, (_, x) => {

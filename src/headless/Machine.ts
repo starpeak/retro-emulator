@@ -3,8 +3,8 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { LibretroCore } from '../core/libretro/LibretroCore';
-import { computerFor, type Computer, type Cores, type Emulation } from '../core/libretro/machines';
-import { viceOptions } from '../core/libretro/viceOptions';
+import { computerFor, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind } from '../core/libretro/machines';
+import { coreOptions } from '../core/libretro/coreOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
@@ -15,10 +15,12 @@ import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { Keyboard } from '../input/Keyboard';
 import { KEY_FRAMES, parseKeys, unknownCharacter } from '../input/typing';
 import { t } from '../l10n';
+import { findKickstart } from '../kickstart';
 import { resolveProgram } from '../manifest';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 
-const BOOT_FRAMES = { c128: 300, other: 150 }; // the C128 also looks for a boot disk
+const BOOT_FRAMES: Partial<Record<MachineKind, number>> = { c128: 300, amiga: 650 }; // the C128 also looks for a boot disk
+const OTHER_BOOT_FRAMES = 150;
 const LOAD_LIMIT = 5000; // frames; a big program from a real drive takes a while
 const START_FRAMES = 25;
 const STEP_LIMIT = 1000;
@@ -54,6 +56,8 @@ export class Machine {
   symbols = new SymbolTable();
   symbolFile: string | undefined;
   program: string | undefined;
+  /** the variant of the retro.json that runs */
+  configuration: string | undefined;
 
   private constructor(readonly core: LibretroCore) {}
 
@@ -63,36 +67,41 @@ export class Machine {
    * Starts and runs to the BASIC prompt, until the program is loaded or to the first stop.
    * breakpoints is called once the symbols are loaded.
    */
-  static async start(cores: Cores, opts: { program?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
-    const { program, manifest } = opts.program ? resolveProgram(opts.program) : { program: undefined, manifest: undefined };
+  static async start(cores: Cores, opts: { program?: string; /** variant of the retro.json */ configuration?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
+    const { program, manifest } = opts.program ? resolveProgram(opts.program, opts.configuration) : { program: undefined, manifest: undefined };
+    const { program: _p, symbols: _s, configuration, configurations: _c, ...emulation } = manifest ?? {};
     const name = program && path.basename(program);
     const data = program ? new Uint8Array(await fs.readFile(program)) : undefined;
-    const computer = computerFor(name, data, { ...manifest, ...opts.emulation });
-    const core = await LibretroCore.create(await cores(computer.machine), viceOptions(computer, name && data ? { name, data } : undefined));
+    const computer = computerFor(name, data, { ...emulation, ...opts.emulation });
+    const core = await LibretroCore.create(await cores(computer.machine), coreOptions(computer, name && data ? { name, data } : undefined, findKickstart(process.env.RETRO_EMULATOR_KICKSTARTS, computer)));
     const m = new Machine(core);
     if (computer.columns) core.show(computer.columns);
     m.program = program;
+    m.configuration = configuration;
     m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
     m.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
     const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
-      entry = programStart;
+      if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
+      entry = core.canDebug ? programStart : undefined;
       if (entry === undefined && opts.entry !== 'try') throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code.');
     }
     m.controller.setCore(core);
-    m.controller.handle({ op: 'breakpoints', ...(opts.breakpoints?.(m) ?? { list: [], data: [] }), entry: entry ?? null, start: programStart ?? null });
+    m.controller.handle({ op: 'breakpoints', ...(opts.breakpoints?.(m) ?? { list: [], data: [] }), entry: entry ?? null, start: (core.canDebug ? programStart : undefined) ?? null });
     let started = false;
     let ready = 0;
-    const result = m.advance(data ? LOAD_LIMIT : computer.machine === 'c128' ? BOOT_FRAMES.c128 : BOOT_FRAMES.other, (frame) => {
-      if (!data) return false;
+    const boot = BOOT_FRAMES[computer.machine] ?? OTHER_BOOT_FRAMES;
+    const autostart = data !== undefined && computer.machine !== 'amiga'; // the Amiga starts disks by itself
+    const result = m.advance(autostart ? LOAD_LIMIT : boot, (frame) => {
+      if (!autostart) return false;
       started ||= core.autostartBusy;
       // Wait for the autostart to begin and to end, then give the program a moment to start.
       ready = frame > 20 && !core.autostartBusy ? ready + 1 : 0;
       return entry === undefined && ready > START_FRAMES;
     });
-    if (data && !started) result.log.push('Note: the autostart did not begin. Does the program have the right format?');
+    if (autostart && !started) result.log.push('Note: the autostart did not begin. Does the program have the right format?');
     return { machine: m, result };
   }
 
@@ -195,6 +204,11 @@ export class Machine {
     this.keyboard.releaseAll();
     this.controller.pause();
     return total;
+  }
+
+  mouse(dx: number, dy: number, buttons: number): void {
+    if (!MACHINES[this.computer.machine].mouse) throw new Error('Only the Amiga has a mouse.');
+    this.core.mouse(dx, dy, buttons);
   }
 
   joystick(port: 1 | 2, state: number): void {

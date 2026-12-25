@@ -21,6 +21,8 @@ import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 export interface LaunchArguments {
   program?: string;
   symbols?: string;
+  /** variant of the retro.json, otherwise its first one */
+  configuration?: string;
   stopOnEntry?: boolean;
   /** Plays this test of a *.c64test file; program and symbols then come from the file. */
   test?: { file: string; name: string };
@@ -136,7 +138,7 @@ export class DebugSession {
     if (e.event === 'script') {
       this.failure = e.failure;
       if (e.failure) return; // the stop follows and shows it
-      this.result({ event: 'passed', name: this.args.test!.name, ms: Date.now() - this.testStarted });
+      this.result({ event: 'passed', name: this.args.test!.name, ms: Date.now() - this.testStarted, last: true });
       this.log(`✓ ${this.args.test!.name}`);
       this.terminate();
       return;
@@ -276,7 +278,7 @@ export class DebugSession {
     this.launched = launch;
     if (launch) {
       if (!args.program) throw new Error(t('"program" is missing in the launch configuration.'));
-      const { program, manifest } = resolveProgram(args.program);
+      const { program, manifest } = resolveProgram(args.program, args.configuration);
       args.program = program;
       args.symbols ??= manifest?.symbols;
       const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
@@ -329,7 +331,7 @@ export class DebugSession {
 
   /** Load first, then set breakpoints: otherwise they would hit the previous program. */
   private async run(): Promise<void> {
-    if (this.launched) await this.target.load(this.args.program!);
+    if (this.launched) await this.target.load(this.args.program!, this.args.configuration);
     await this.applyBreakpoints(this.entry ?? null);
   }
 

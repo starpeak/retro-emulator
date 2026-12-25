@@ -11,6 +11,7 @@ const nothing = () => ({ dispose() {} });
 exports.tests = { createTestController: () => ({ items: new Map(), createRunProfile: nothing, dispose() {} }) };
 exports.TestRunProfileKind = { Run: 1, Debug: 2 };
 exports.workspace = {
+  getConfiguration: () => ({ get: () => '' }),
   textDocuments: [], onDidOpenTextDocument: nothing, onDidChangeTextDocument: nothing,
   createFileSystemWatcher: () => ({ onDidCreate: nothing, onDidChange: nothing, onDidDelete: nothing, dispose() {} }),
 };

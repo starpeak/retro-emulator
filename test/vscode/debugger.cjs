@@ -277,6 +277,38 @@ exports.run = async () => {
       await stop();
     });
 
+    await test('Amiga: F5 on the source runs it without a debugger; configurations, also during a debug session', async () => {
+      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const posted = [];
+      const { panel } = EmulatorPanel.active;
+      const post = panel.webview.postMessage.bind(panel.webview);
+      const spy = (m) => { if (m.type === 'load') posted.push([path.basename(m.name), m.emulation.model, m.configuration]); return post(m); };
+      panel.webview.postMessage = spy;
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, 'amiga/demo-asm/demo.asm')), vscode.ViewColumn.One);
+        await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Amiga' });
+        await until('Amiga loaded', () => posted.length);
+        assert.deepEqual(posted, [['demo.adf', 'A500', 'OCS (A500)']]);
+        assert.equal(session(), undefined);
+        EmulatorPanel.active.configure('AGA (A1200)');
+        await until('other Amiga', () => posted.length > 1);
+        assert.deepEqual(posted[1], ['demo.adf', 'A1200', 'AGA (A1200)']);
+        await sleep(3000); // until it really runs: its core has no debugger, but gets the breakpoints of the next session
+        // While debugging, another configuration starts a new session of the same program.
+        posted.length = events.length = 0;
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64', program: path.join(demo, 'retro.json'), stopOnEntry: true }));
+        assert.equal((await event('stopped', 15000)).reason, 'entry');
+        const first = session();
+        EmulatorPanel.active.configure('C64C (SID 8580)');
+        await until('new session', () => session() && session() !== first);
+        assert.equal((await event('stopped', 15000)).reason, 'entry');
+        assert.equal(session().configuration.configuration, 'C64C (SID 8580)');
+        await stop();
+      } finally {
+        delete panel.webview.postMessage;
+      }
+    });
+
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const launch = async (expected) => {

@@ -3,7 +3,7 @@
 // See ADR-EMU-0005.
 
 import { t } from '../../l10n';
-import { MACHINES, type Computer, type VideoChip } from './machines';
+import { MACHINES, machineName, type Computer, type VideoChip } from './machines';
 import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
@@ -92,6 +92,7 @@ const ENV = {
 const PIXEL_0RGB1555 = 0;
 const PIXEL_XRGB8888 = 1;
 const DEVICE_JOYPAD = 1;
+const DEVICE_MOUSE = 2;
 const DEVICE_KEYBOARD = 3;
 const MEMORY_SYSTEM_RAM = 2;
 
@@ -126,6 +127,10 @@ export class LibretroCore implements EmulatorCore {
   private readonly keys = new Set<number>();
   private keyboardCallback = 0;
   private readonly joy = [0, 0]; // by libretro port
+  /** Moved since the last frame, and what the core sees in this one; index as RETRO_DEVICE_ID_MOUSE_X and _Y. */
+  private readonly moved = [0, 0];
+  private mouseNow = [0, 0];
+  private buttons = 0;
   private readonly joystickPorts: [1 | 2, 1 | 2];
   readonly av: AvInfo;
   readonly computer: Computer;
@@ -212,9 +217,10 @@ export class LibretroCore implements EmulatorCore {
       this.audio.push(M.HEAP16.slice(ptr >> 1, (ptr >> 1) + frames * 2));
       return frames;
     }, 'iii');
-    const poll = M.addFunction(() => {}, 'v');
+    const poll = M.addFunction(() => { this.mouseNow = this.moved.map(Math.trunc); this.moved.forEach((v, i) => { this.moved[i] = v - this.mouseNow[i]; }); }, 'v');
     const input = M.addFunction((port: number, device: number, _index: number, id: number) => {
       if (device === DEVICE_JOYPAD) return (this.joy[port] >> id) & 1;
+      if (device === DEVICE_MOUSE && port === 0) return id < 2 ? this.mouseNow[id] : (this.buttons >> (id - 2)) & 1;
       if (device === DEVICE_KEYBOARD) return this.keys.has(id) ? 1 : 0;
       return 0;
     }, 'iiiii');
@@ -371,6 +377,11 @@ export class LibretroCore implements EmulatorCore {
     return MACHINES[this.computer.machine].chips;
   }
 
+  /** Registers, breakpoints and steps are available. */
+  get canDebug(): boolean {
+    return this.M._frontend_debug_state !== undefined;
+  }
+
   /** Autostart is still running; a snapshot would lose the typed LOAD and RUN. */
   get autostartBusy(): boolean {
     return Boolean(this.M._frontend_autostart_busy?.());
@@ -479,6 +490,13 @@ export class LibretroCore implements EmulatorCore {
     this.joy[this.joystickPorts.indexOf(port)] = state;
   }
 
+  /** The mouse of the Amiga: movement in pixels since the last call, buttons: 1 left, 2 right. */
+  mouse(dx: number, dy: number, buttons: number): void {
+    this.moved[0] += dx;
+    this.moved[1] += dy;
+    this.buttons = buttons;
+  }
+
   saveSnapshot(): Uint8Array {
     const size = this.M._retro_serialize_size();
     const ptr = this.M._malloc(size);
@@ -502,7 +520,7 @@ export class LibretroCore implements EmulatorCore {
 
   private debug<K extends `_frontend_debug_${string}` & keyof CoreModule>(name: K): NonNullable<CoreModule[K]> {
     const fn = this.M[name];
-    if (!fn) throw new Error(t('This core has no debugger exports.'));
+    if (!fn) throw new Error(t('There is no debugger for the {0} yet.', machineName(this.computer)));
     return fn as NonNullable<CoreModule[K]>;
   }
 

@@ -1,13 +1,13 @@
 import * as vscode from 'vscode';
 import { registerDebugger } from './debug/register';
-import { COMPUTERS, machineName } from './core/libretro/machines';
+import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import { setBundle, t } from './l10n';
 import { MANIFEST, programFor } from './manifest';
 import { registerTests } from './test/explorer';
 import type { WebviewState } from './panel/messages';
 
-const PROGRAMS = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
+const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES];
 
 export function activate(context: vscode.ExtensionContext): void {
   setBundle(vscode.l10n.bundle);

@@ -4,18 +4,221 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "machine": {
-      "enum": ["c64", "c128", "vic20", "c16", "c116", "plus4", "pet"],
-      "description": "Computer to emulate. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
+    "$schema": {
+      "type": "string"
     },
-    "model": { "enum": ["2001", "3008", "3016", "3032", "3032B", "4016", "4032", "4032B", "8032", "8096", "8296"], "description": "PET: model, default 8032 (80 columns). B: with business keyboard." },
-    "program": { "type": "string", "description": "Program to start, relative to this file, e.g. main.prg. F5 in any source file of the folder starts it." },
-    "symbols": { "type": "string", "description": "Symbol file, relative to this file. If omitted, it is looked up next to the program." },
-    "video": { "enum": ["pal", "ntsc"], "description": "Television standard, default pal." },
-    "sid": { "enum": ["6581", "8580"], "description": "C64, C128: sound chip. Default: the one of the machine, 6581 in the C64." },
-    "ramExpansion": { "enum": [3, 8, 16, 24, 35, 128, 256, 512, 1024, 2048, 4096, 8192, 16384], "description": "Memory expansion in KB. C64, C128: REU from 128 on. VIC-20: 3 to 35; if omitted, the load address of the program decides." },
-    "columns": { "enum": [40, 80, "both"], "description": "C128: picture shown at the start, VIC-II (40, default), VDC (80) or both at the same time." },
-    "joystick": { "enum": [0, 1, 2], "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.* and on the VIC-20, which has only one." }
+    "machine": {
+      "enum": [
+        "c64",
+        "scpu64",
+        "c128",
+        "vic20",
+        "c16",
+        "c116",
+        "plus4",
+        "pet",
+        "amiga"
+      ],
+      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
+    },
+    "model": {
+      "enum": [
+        "C64",
+        "C64C",
+        "SX-64",
+        "C128",
+        "C128D",
+        "C128DCR",
+        "A500",
+        "A500+",
+        "A600",
+        "A1200",
+        "A2000",
+        "A4000",
+        "2001",
+        "3008",
+        "3016",
+        "3032",
+        "3032B",
+        "4016",
+        "4032",
+        "4032B",
+        "8032",
+        "8096",
+        "8296"
+      ],
+      "description": "Variant of the computer, with its chips.\nC64: VIC-II 6569 (NTSC 6567), CIA 6526, SID 6581. C64C: 8565 (8562), 8521, SID 8580. SX-64: portable C64.\nC128, C128D, C128DCR (SID 8580, VDC 8568 with 64 KB).\nAmiga: A500 (default, OCS), A2000 (OCS), A500+ and A600 (ECS), A1200 and A4000 (AGA).\nPET: default 8032 (80 columns), B: with business keyboard."
+    },
+    "program": {
+      "type": "string",
+      "description": "Program to start, relative to this file, e.g. main.prg. F5 in any source file of the folder starts it."
+    },
+    "symbols": {
+      "type": "string",
+      "description": "Symbol file, relative to this file. If omitted, it is looked up next to the program."
+    },
+    "video": {
+      "enum": [
+        "pal",
+        "ntsc"
+      ],
+      "description": "Television standard, default pal."
+    },
+    "sid": {
+      "enum": [
+        "6581",
+        "8580"
+      ],
+      "description": "C64, C128: sound chip. Default: the one of the model."
+    },
+    "ramExpansion": {
+      "enum": [
+        3,
+        8,
+        16,
+        24,
+        35,
+        128,
+        256,
+        512,
+        1024,
+        2048,
+        4096,
+        8192,
+        16384
+      ],
+      "description": "Memory expansion in KB. C64, C128: REU from 128 on. SuperCPU: its own memory from 1024 on. Amiga: fast memory (Zorro II), 1024 to 8192. VIC-20: 3 to 35; if omitted, the load address of the program decides."
+    },
+    "cpu": {
+      "enum": [
+        "68000",
+        "68010",
+        "68020",
+        "68030",
+        "68040",
+        "68060"
+      ],
+      "description": "Amiga: another CPU than that of the model (accelerator card)."
+    },
+    "fpu": {
+      "enum": [
+        "none",
+        "68881",
+        "68882",
+        "internal"
+      ],
+      "description": "Amiga: floating point unit; internal: the one of the 68040 and 68060."
+    },
+    "cpuClock": {
+      "enum": [
+        7,
+        14,
+        28,
+        35,
+        43,
+        57
+      ],
+      "description": "Amiga: CPU clock in MHz, up to the 68020. The A500 has 7, the A1200 14. The larger CPUs always run as fast as the host allows."
+    },
+    "chipRam": {
+      "enum": [
+        512,
+        1024,
+        1536,
+        2048
+      ],
+      "description": "Amiga: chip memory in KB, the only one that the custom chips see. A500: 512, A600 and A1200: 2048."
+    },
+    "slowRam": {
+      "enum": [
+        0,
+        512,
+        1024,
+        1536,
+        1792
+      ],
+      "description": "Amiga: memory in the trapdoor of the A500 in KB, as slow as chip memory. A500: 512."
+    },
+    "zorro3Ram": {
+      "enum": [
+        16384,
+        32768,
+        65536,
+        131072
+      ],
+      "description": "Amiga: 32 bit memory in KB, needs a CPU from 68020 on."
+    },
+    "columns": {
+      "enum": [
+        40,
+        80,
+        "both"
+      ],
+      "description": "C128: picture shown at the start, VIC-II (40, default), VDC (80) or both at the same time."
+    },
+    "joystick": {
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.* and on the VIC-20, which has only one."
+    },
+    "configurations": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Several variants under names of your choice, for example \"PAL\" and \"NTSC\". Each one adds to the entries above or replaces them. The first one is the default; the tab offers all of them, and tests run in every one.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "$ref": "#/properties/machine"
+          },
+          "model": {
+            "$ref": "#/properties/model"
+          },
+          "program": {
+            "$ref": "#/properties/program"
+          },
+          "symbols": {
+            "$ref": "#/properties/symbols"
+          },
+          "video": {
+            "$ref": "#/properties/video"
+          },
+          "sid": {
+            "$ref": "#/properties/sid"
+          },
+          "ramExpansion": {
+            "$ref": "#/properties/ramExpansion"
+          },
+          "cpu": {
+            "$ref": "#/properties/cpu"
+          },
+          "fpu": {
+            "$ref": "#/properties/fpu"
+          },
+          "cpuClock": {
+            "$ref": "#/properties/cpuClock"
+          },
+          "chipRam": {
+            "$ref": "#/properties/chipRam"
+          },
+          "slowRam": {
+            "$ref": "#/properties/slowRam"
+          },
+          "zorro3Ram": {
+            "$ref": "#/properties/zorro3Ram"
+          },
+          "columns": {
+            "$ref": "#/properties/columns"
+          },
+          "joystick": {
+            "$ref": "#/properties/joystick"
+          }
+        }
+      }
+    }
   }
 }

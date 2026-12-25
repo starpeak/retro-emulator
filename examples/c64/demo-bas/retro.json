@@ -1,5 +1,8 @@
 {
   "machine": "c64",
+  "model": "C64",
   "program": "demo.prg",
+  "video": "pal",
+  "sid": "6581",
   "joystick": 2
 }

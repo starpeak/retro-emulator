@@ -1,0 +1,9 @@
+// What a core needs to know to become a certain computer; shared by the tab and headless.
+import type { LibretroOptions } from './LibretroCore';
+import type { Computer } from './machines';
+import { puaeOptions } from './puaeOptions';
+import { viceOptions } from './viceOptions';
+
+/** system: ROM files that do not come with the core, only for the Amiga. */
+export const coreOptions = (computer: Computer, content?: { name: string; data: Uint8Array }, system?: Record<string, Uint8Array>): LibretroOptions =>
+  (computer.machine === 'amiga' ? puaeOptions(computer, content, system) : viceOptions(computer, content));

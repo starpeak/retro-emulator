@@ -3,7 +3,8 @@
 
 import { LED, LibretroCore, type Columns, type CoreFactory } from '../core/libretro/LibretroCore';
 import { computerFor, machineName, MACHINES, type Computer, type Emulation, type MachineKind } from '../core/libretro/machines';
-import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
+import { coreOptions } from '../core/libretro/coreOptions';
+import { preferredPort } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { Keyboard } from '../input/Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
@@ -26,6 +27,7 @@ const pauseButton = byId<HTMLButtonElement>('pause');
 const soundButton = byId<HTMLButtonElement>('sound');
 const speedSelect = byId<HTMLSelectElement>('speed');
 const joystickSelect = byId<HTMLSelectElement>('joystick');
+const configurationSelect = byId<HTMLSelectElement>('configuration');
 const columnsSelect = byId<HTMLSelectElement>('columns');
 const driveLed = byId('drive');
 /** C128 with both pictures: the VDC. The first one shows the VIC-II then, otherwise the only picture. */
@@ -69,12 +71,13 @@ function loadCore(machine: MachineKind): Promise<CoreFactory> {
   return core;
 }
 
-interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation }
+interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation; configuration?: string; configurations?: string[]; system?: Record<string, Uint8Array> }
 
-async function start(content?: Content, saved?: WebviewState, prompt: Computer = saved?.computer ?? { machine: 'c64' }): Promise<void> {
+async function start(content?: Content, saved?: WebviewState, prompt: Computer = saved?.computer ?? { machine: 'c64' }, system = content?.system): Promise<void> {
   const gen = ++generation;
   running = false;
   releaseInputs();
+  releaseMouse();
   setDriveLed(false);
   const computer = content ? computerFor(content.name, content.data, content.emulation) : prompt;
   const { machine } = computer;
@@ -82,7 +85,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
   status.textContent = t('Starting {0} …', name);
   try {
     const next = await LibretroCore.create(await loadCore(machine), {
-      ...viceOptions(computer, content),
+      ...coreOptions(computer, content, system),
       locateFile: (p) => coresBase + p,
       log: (line) => { if (/\[(WARN|ERROR)\]/.test(line)) console.warn(line); },
       onLed: (led, state) => { if (gen === generation && led === LED.DRIVE) setDriveLed(state !== 0); },
@@ -95,7 +98,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
       } catch (e) {
         // For example after a core update: start fresh without the saved state.
         console.warn('Saved state not loaded', e);
-        if (gen === generation) await start(content, undefined, prompt);
+        if (gen === generation) await start(content, undefined, prompt, system);
         return;
       }
       if (gen !== generation) return;
@@ -110,6 +113,10 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     currentComputer = computer;
     debug.setCore(next);
     currentFile = content?.file;
+    const { configurations = [] } = content ?? {};
+    byId('configurationLabel').hidden = configurations.length < 2;
+    configurationSelect.replaceChildren(...configurations.map((c) => new Option(c, c, false, c === content?.configuration)));
+    currentConfiguration = content?.configuration;
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
     const { ports } = MACHINES[machine];
@@ -139,14 +146,17 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
 // --- Saved state: kept in the webview state, which VS Code carries across a window reload.
 // There is no reliable "about to reload" event, hence at regular intervals.
 let currentFile: string | undefined;
+let currentConfiguration: string | undefined;
 let currentComputer: Computer | undefined;
 let lastSnapshot: string | undefined;
 let saving = false;
+let nextSave = 0;
 
 async function saveState(): Promise<void> {
   if (!core || !running || saving) return;
   saving = true;
   const gen = generation;
+  const from = performance.now();
   try {
     // During autostart there is no usable state; the program then starts again.
     const snapshot = core.autostartBusy ? undefined : await packSnapshot(core.saveSnapshot());
@@ -157,17 +167,19 @@ async function saveState(): Promise<void> {
     console.warn('State not saved', e);
   } finally {
     saving = false;
+    // An Amiga with much memory has a large state: save it less often, so that it does not cost more than a tenth.
+    nextSave = performance.now() + (performance.now() - from) * 10;
   }
 }
 
 function storeState(): void {
   vscode.setState({
-    file: currentFile, computer: currentFile ? undefined : currentComputer, snapshot: lastSnapshot, paused: paused || debug.stopped,
+    file: currentFile, configuration: currentConfiguration, computer: currentFile ? undefined : currentComputer, snapshot: lastSnapshot, paused: paused || debug.stopped,
     speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted, columns: columnsSelect.value,
   });
 }
 
-setInterval(() => { if (!paused && !debug.stopped) void saveState(); }, 2000);
+setInterval(() => { if (performance.now() > nextSave && !paused && !debug.stopped) void saveState(); }, 2000);
 
 // --- Clock: frames at the speed of the core, independent of the refresh rate of the monitor.
 let speed = 1; // 0 = as fast as possible
@@ -248,9 +260,10 @@ function paint(c: LibretroCore, of: Columns, to: HTMLCanvasElement, sameSize: bo
   const crop = sameSize && of === 80 && width === 856;
   const w = crop ? 768 : width;
   const h = crop ? (height > 500 ? 544 : 494) : height;
-  // The pixels of the VIC-20 are wide, and VICE draws two for each.
-  to.classList.toggle('shaped', c.chips[0] === 'vic');
-  if (c.chips[0] === 'vic') to.style.setProperty('--ratio', String((w / h) * VIC_PIXEL));
+  // The pixels of the VIC-20 are wide, and VICE draws two for each. Those of the Amiga are nearly square, with NTSC tall.
+  const pixel = { vic20: VIC_PIXEL, amiga: c.av.fps > 55 ? 0.86 : 1.04 }[c.computer.machine as string];
+  to.classList.toggle('shaped', pixel !== undefined);
+  if (pixel) to.style.setProperty('--ratio', String((w / h) * pixel));
   if (to.width !== w || to.height !== h) {
     to.width = w;
     to.height = h;
@@ -351,6 +364,8 @@ speedSelect.addEventListener('change', () => {
 });
 joystickSelect.addEventListener('change', () => { releaseInputs(); storeState(); canvas.focus(); });
 
+configurationSelect.addEventListener('change', () => { vscode.postMessage({ type: 'configure', name: configurationSelect.value }); canvas.focus(); });
+
 columnsSelect.addEventListener('change', () => {
   if (core) {
     core.show(wantedPicture());
@@ -395,6 +410,35 @@ function pollGamepads(): void {
 function releaseInputs(): void {
   keyboard.releaseAll();
   joyKeys = 0;
+}
+
+// --- Mouse of the Amiga: a click catches the pointer, Esc releases it. Then the movement no longer ends at the edge.
+const hasMouse = () => running && core !== null && MACHINES[core.computer.machine].mouse === true;
+let mouseButtons = 0;
+/** Mouse pixels per pixel of the browser: the picture is larger than the 640 x 256 that the Amiga counts. */
+const MOUSE_SPEED = 0.7;
+
+canvas.addEventListener('mousedown', (e) => {
+  if (!hasMouse()) return;
+  // The click that catches the pointer does not reach the program.
+  if (document.pointerLockElement !== canvas) { void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); return; }
+  setButtons(e.buttons);
+});
+window.addEventListener('mouseup', (e) => { if (mouseButtons) setButtons(e.buttons); });
+canvas.addEventListener('mousemove', (e) => {
+  if (hasMouse() && document.pointerLockElement === canvas) core!.mouse(e.movementX * MOUSE_SPEED, e.movementY * MOUSE_SPEED, mouseButtons);
+});
+canvas.addEventListener('contextmenu', (e) => { if (hasMouse()) e.preventDefault(); });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== canvas) setButtons(0); });
+
+function setButtons(buttons: number): void {
+  mouseButtons = buttons & 3;
+  if (hasMouse()) core!.mouse(0, 0, mouseButtons);
+}
+
+function releaseMouse(): void {
+  mouseButtons = 0;
+  if (document.pointerLockElement) document.exitPointerLock();
 }
 
 // --- Keyboard, only with focus on the picture. stopPropagation: VS Code would otherwise also pass
@@ -453,7 +497,7 @@ function setFullscreen(on: boolean): void {
 }
 
 fullscreenButton.addEventListener('click', () => vscode.postMessage({ type: 'toggleFullscreen' }));
-root.addEventListener('dblclick', () => vscode.postMessage({ type: 'toggleFullscreen' }));
+root.addEventListener('dblclick', () => { if (!hasMouse()) vscode.postMessage({ type: 'toggleFullscreen' }); }); // on the Amiga a double click belongs to its mouse
 window.addEventListener('mousemove', showBar);
 window.addEventListener('resize', reportSize);
 // The keyboard belongs to the first picture; a click anywhere must not take the focus away from it.
@@ -464,10 +508,10 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
-      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation }, msg.restore ? restored : undefined);
+      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation, configuration: msg.configuration, configurations: msg.configurations, system: msg.system }, msg.restore ? restored : undefined);
       break;
     case 'boot':
-      void start(undefined, undefined, msg.computer);
+      void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system);
       break;
     case 'restoreFailed':
       void start();
@@ -506,4 +550,4 @@ function handleDebug(id: number, request: DebugRequest): void {
 // After a reload the host sends the program itself (EmulatorPanel.restore) or restoreFailed.
 const restored = vscode.getState();
 vscode.postMessage({ type: 'ready' });
-if (!restored?.file) void start(undefined, restored);
+if (!restored?.file && restored?.computer?.machine !== 'amiga') void start(undefined, restored);

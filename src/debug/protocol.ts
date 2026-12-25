@@ -85,7 +85,7 @@ export interface DebugState {
 export interface DebugTarget {
   request(req: DebugRequest): Promise<unknown>;
   /** Restarts the program; breakpoints stay. */
-  load(program: string): Promise<void>;
+  load(program: string, configuration?: string): Promise<void>;
   onEvent(listener: (e: DebugEvent) => void): void;
   /** Tab closed or another program loaded. */
   onEnd(listener: () => void): void;

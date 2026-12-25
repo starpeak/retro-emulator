@@ -136,7 +136,13 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('joystick', { press: ['fire'] }, /The PET 4032 has no joystick port/);
     assert.match(await call('start', { program: path.join(root, 'examples', 'plus4', 'demo-asm', 'retro.json') }), /demo\.prg started on a Plus\/4/);
     assert.match(await call('video', {}), /^TED\n/);
-    await fails('start', { machine: 'amiga' }, /must be one of c64, c128, vic20/);
+    await fails('start', { machine: 'atari' }, /must be one of c64, scpu64, c128, vic20/);
+    await fails('start', { machine: 'c64', model: 'A1200' }, /the C64 has C64, C64C, SX-64/);
+    assert.match(await call('start', { model: 'A1200' }), /Kickstart started on an Amiga 1200\. No debugger for this one yet/);
+    assert.match(await call('mouse', { dx: 20, dy: 10, buttons: ['left'] }), /No stop after 5 frames/);
+    await fails('state', {}, /There is no debugger for the Amiga 1200 yet/);
+    await fails('mouse', { dx: 1, dy: 'x' }, /dy/);
+    assert.match(await call('start', { program: path.join(root, 'examples', 'c64', 'demo-asm', 'retro.json'), configuration: 'C64C (SID 8580)' }), /demo\.prg started on a C64C, configuration "C64C \(SID 8580\)"/);
   });
 
 })().then(() => { child.stdin.end(); child.on('exit', (c) => process.exit(c ?? 1)); }, (e) => { console.error(e); child.kill(); process.exit(1); });

@@ -6,7 +6,7 @@
 // (vice_keyboard_keymap=positional, retrodep/arch_keymap.c).
 
 import { retroKey } from '../core/libretro/keymap';
-import { DEFAULT_PET, type Computer } from '../core/libretro/machines';
+import { modelOf, type Computer } from '../core/libretro/machines';
 
 const SHIFT_LEFT = 304;
 const SHIFT_RIGHT = 303;
@@ -72,10 +72,18 @@ const PET_BUSINESS = layout({ Escape: CTRL_RIGHT, End: ESC, PageUp: null, PageDo
   [':-^_[];@\\,./', [45, 61, 127, 96, 91, 93, 59, 39, 92, 44, 46, 47], false],
   ['*=+<>?', [45, 61, 59, 44, 46, 47], true]);
 
-function layoutOf({ machine, model }: Computer): Layout {
-  switch (machine) {
+/** Amiga with the American keymap, which its Kickstart starts with. The right Amiga key is Page Down. */
+const AMIGA = layout({ Escape: ESC, End: ESC, Help: 315, Tab: TAB, Delete: 127, ControlLeft: CTRL_LEFT, PageUp: 311, PageDown: 312 },
+  ['0123456789', DIGITS, false],
+  [')!@#$%^&*(', DIGITS, true],
+  ["`-=[]\\;',./", [96, 45, 61, 91, 93, 92, 59, 39, 44, 46, 47], false],
+  ['~_+{}|:"<>?', [96, 45, 61, 91, 93, 92, 59, 39, 44, 46, 47], true]);
+
+function layoutOf(computer: Computer): Layout {
+  switch (computer.machine) {
+    case 'amiga': return AMIGA;
     case 'c16': case 'c116': case 'plus4': return TED;
-    case 'pet': return /^8|B$/.test(model ?? DEFAULT_PET) ? PET_BUSINESS : PET_GRAPHICS;
+    case 'pet': return /^8|B$/.test(modelOf(computer)!) ? PET_BUSINESS : PET_GRAPHICS;
     case 'c128': return C128;
     default: return C64;
   }
@@ -94,7 +102,7 @@ function translate(e: KeyInput, { chars, keys }: Layout): Target | null {
   // On German keyboards ^ is a dead key and reports no character.
   if (e.key === 'Dead') return /^(Backquote|IntlBackslash)$/.test(e.code) && !e.altKey ? chars.get('^')! : null;
   if (e.key.length === 1) return null; // character unknown to the machine (ä, €, …)
-  if (e.key === 'Delete') return { k: DEL, shift: false };
+  if (e.key === 'Delete' && !Object.hasOwn(keys, 'Delete')) return { k: DEL, shift: false };
   if (e.key === 'Insert') return { k: DEL, shift: true };
   if (e.key === 'Enter') return { k: 13, shift: null };
   if (/^(Alt|Meta|CapsLock|Shift)/.test(e.code)) return null;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [puae]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -50,6 +50,9 @@ patch_core() { # name dir
   done
 }
 
+# The debugger hooks into the CPU loop of the 6502; the SuperCPU has another one.
+SCPU_EXPORTS='"_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns","_frontend_picture"'
+
 vice_core() { # emutype define directories-of-the-video-chip-and-machine...
   type=$1; define=$2; shift 2
   patch_core vice vice-libretro
@@ -64,13 +67,15 @@ vice_core() { # emutype define directories-of-the-video-chip-and-machine...
   emcc -O3 -D__LIBRETRO__ -D"$define" -DHAVE_CONFIG_H -Ivice-libretro/include -Ivice-libretro/libretro \
     -Ivice-libretro/libretro-common/include -Ivice-libretro/retrodep -I$V -I$V/arch/shared $includes -I$V/raster \
     -I$V/video -I$V/monitor -I$V/lib -c frontend/vice_debug.c -o "$BUILD/vice_debug_$type.o"
-  EXTRA="$VICE_EXPORTS" link "vice_$type" "$BUILD/vice_debug_$type.o" "$BUILD/vice_$type.a" "$BUILD/vice-common.a"
+  [ "$type" = xscpu64 ] && EXTRA="$SCPU_EXPORTS" || EXTRA="$VICE_EXPORTS"
+  EXTRA="$EXTRA" link "vice_$type" "$BUILD/vice_debug_$type.o" "$BUILD/vice_$type.a" "$BUILD/vice-common.a"
 }
 
 vice() { vice_core x64sc __X64SC__ viciisc c64; }
 vice128() { vice_core x128 __X128__ vicii vdc c128 c64; }
 pet() { vice_core xpet __XPET__ crtc pet; }
 vic20() { vice_core xvic __XVIC__ vic20; }
+superc64() { vice_core xscpu64 __XSCPU64__ scpu64 vicii c64; } # C64 with SuperCPU, without debugger
 plus4() { vice_core xplus4 __XPLUS4__ plus4; } # also C16 and C116
 
 puae() {

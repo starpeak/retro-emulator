@@ -59,8 +59,12 @@ all libretro cores; what libretro does not cover is added through exports of our
 - PUAE needs a patch of its own (`wasm/patches/puae-wasm-signatures.patch`): four stubs with a wrong
   signature that pass natively but produce invalid code in WebAssembly. With every update of the
   submodule, check whether the patch still applies or upstream has fixed it.
+- A second one, `wasm/patches/puae-sound-clock.patch`: after a write to VPOSW, as AROS does once on OCS, PUAE took one
+  long frame for the refresh rate and produced only 55 % of the samples. The A500 stuttered, the A1200 did not.
 - PUAE is large at 14.5 MB, which affects package size and loading time of the tab.
-- Open risk: real AGA load (demo, game) and speed in the webview. That needs a Kickstart and software
-  that we do not ship. Afterwards set this ADR to Accepted or supersede it.
+- The tab runs our own OCS/AGA demo at full speed on A500 and A1200 with cycle-exact settings (2026-12-25). Still open:
+  a real Kickstart ROM and commercial software, which we do not ship.
+- The SuperCPU (xscpu64) is one more VICE core, 2.4 MB. Its 65816 has another CPU loop, so there is no debugger; the
+  Amiga has none either.
 - The frontend sets the core options itself (defaults from `SET_VARIABLES`); without them VICE
   crashes with a sample rate of 0.

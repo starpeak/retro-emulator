@@ -1,7 +1,9 @@
 // Registers the debug adapter with VS Code: type "c64", F5 with and without launch.json.
 import { t } from '../l10n';
 import * as fs from 'fs';
-import { programFor as builtProgram } from '../manifest';
+import { computerFor, machineName, MACHINES } from '../core/libretro/machines';
+import { programFor as builtProgram, resolveProgram } from '../manifest';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { registerEditorSupport } from './editor';
@@ -46,7 +48,7 @@ function showDisassembly(): void {
 
 /** The built program for a source file. */
 function programFor(file: vscode.Uri | undefined): string | undefined {
-  return file?.scheme === 'file' ? builtProgram(file.fsPath) : undefined;
+  return file?.scheme === 'file' ? builtProgram(file.fsPath, EmulatorPanel.choiceFor(file.fsPath)) : undefined;
 }
 
 /** The text editor used last: activeTextEditor is empty while the emulator tab has the focus. */
@@ -54,7 +56,7 @@ let lastFile: vscode.Uri | undefined;
 const openFile = () => vscode.window.activeTextEditor?.document.uri ?? lastFile;
 
 async function pickProgram(): Promise<string | undefined> {
-  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug program'), filters: { [t('Commodore programs')]: ['prg', 'd64', 'crt'] } });
+  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug program'), filters: { [t('Commodore programs')]: ['prg', 'd64', 'crt', 'adf'] } });
   return picked?.[0].fsPath;
 }
 
@@ -68,6 +70,18 @@ function warnIfStale(program: string): void {
   if (source.isDirty || fs.statSync(source.uri.fsPath).mtimeMs > fs.statSync(program).mtimeMs) {
     void vscode.window.showWarningMessage(t('Retro Emulator: {0} is newer than the built program. Please assemble again, otherwise the lines will not match.', vscode.workspace.asRelativePath(source.uri)));
   }
+}
+
+/** Computers without a debugger just run the program. Returns whether that is the case. */
+async function runOnly(extensionUri: vscode.Uri, file: string, configuration?: string): Promise<boolean> {
+  const { program, manifest } = resolveProgram(file, configuration);
+  const { machine } = manifest ?? {};
+  // Only a program that is there can tell; the debugger reports a missing one.
+  const computer = computerFor(path.basename(program), machine || !fs.existsSync(program) ? undefined : fs.readFileSync(program), manifest);
+  if (!MACHINES[computer.machine].noDebugger) return false;
+  await EmulatorPanel.show(extensionUri).load(vscode.Uri.file(file), { configuration });
+  vscode.window.setStatusBarMessage(t('There is no debugger for the {0} yet, the program just runs.', machineName(computer)), 5000);
+  return true;
 }
 
 export function registerDebugger(context: vscode.ExtensionContext): void {
@@ -99,9 +113,31 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
           if (!config.program) return undefined;
           config.stopOnEntry ??= noBreakpoints();
         }
-        if (config.request === 'launch') warnIfStale(config.program);
+        if (config.request === 'launch') {
+          config.configuration ??= EmulatorPanel.choiceFor(config.program);
+          warnIfStale(config.program);
+          if (await runOnly(context.extensionUri, config.program, config.configuration)) return undefined;
+        }
         return config;
       },
+    }),
+    // Another variant of the retro.json: in the same way as before, with or without debugger.
+    EmulatorPanel.onDidConfigure(async (program) => {
+      try {
+        const session = vscode.debug.activeDebugSession;
+        if (!session || !running.has(session.id)) { await EmulatorPanel.active?.load(vscode.Uri.file(program)); return; }
+        const { configuration, workspaceFolder } = session;
+        // stopDebugging may return before the end is reported, and until then a new session is refused.
+        const ended = new Promise<void>((resolve) => {
+          const sub = vscode.debug.onDidTerminateDebugSession((x) => { if (x.id === session.id) { sub.dispose(); resolve(); } });
+        });
+        await vscode.debug.stopDebugging(session);
+        await ended;
+        const { __sessionId: _id, configuration: _old, symbols: _symbols, ...rest } = configuration as vscode.DebugConfiguration;
+        await vscode.debug.startDebugging(workspaceFolder, { ...rest, type: TYPE, request: 'launch', name: session.name, program } as vscode.DebugConfiguration);
+      } catch (e) {
+        void vscode.window.showErrorMessage(`Retro Emulator: ${(e as Error).message}`);
+      }
     }),
     vscode.commands.registerCommand('retroEmulator.debug', async (file?: vscode.Uri) => {
       const program = programFor(file instanceof vscode.Uri ? file : openFile()) ?? await pickProgram();

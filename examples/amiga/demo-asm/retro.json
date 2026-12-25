@@ -1,0 +1,16 @@
+{
+  "machine": "amiga",
+  "program": "demo.adf",
+  "video": "pal",
+  "configurations": {
+    "OCS (A500)": {
+      "model": "A500"
+    },
+    "ECS (A600)": {
+      "model": "A600"
+    },
+    "AGA (A1200)": {
+      "model": "A1200"
+    }
+  }
+}

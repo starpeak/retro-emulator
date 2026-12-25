@@ -1,5 +1,5 @@
 {
-  "description": "Commodore-8-Bit-Rechner (C64, C128, VC 20, C16, Plus/4, PET) im Editor-Tab, mit Debugger und MCP-Server",
+  "description": "Commodore-Computer (C64, C128, VIC-20, C16, Plus/4, PET, Amiga) in einem Editor-Tab, mit Debugger und MCP-Server",
   "command.open": "Öffnen",
   "command.boot": "Computer starten …",
   "command.run": "Programm starten",
@@ -10,5 +10,7 @@
   "debug.program": "PRG, D64, CRT oder retro.json. Ohne Angabe: das Programm, das zur geöffneten Datei gehört.",
   "debug.stopOnEntry": "Am ersten Befehl des Programms anhalten (Adresse aus der SYS-Zeile).",
   "debug.snippet.launch": "Retro Emulator: Programm starten",
-  "debug.snippet.attach": "Retro Emulator: An laufenden Tab anhängen"
+  "debug.snippet.attach": "Retro Emulator: An laufenden Tab anhängen",
+  "setting.kickstartFolder": "Ordner mit Kickstart-ROMs für den Amiga. Die Dateien werden am Inhalt erkannt, egal wie sie heißen. Ohne Angabe startet der freie Ersatz AROS, mit dem viele Spiele nicht laufen.",
+  "debug.configuration": "Welche der `configurations` aus der retro.json. Ohne Angabe: die im Tab gewählte, sonst die erste."
 }

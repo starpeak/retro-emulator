@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
-import { DEFAULT_PET, machineName, MACHINES, PET_MODELS, type Cores, type Emulation } from '../core/libretro/machines';
+import { machineName, MACHINES, type Cores, type Emulation, type MachineKind } from '../core/libretro/machines';
 import { disassembleRange, flags, hex } from '../debug/disasm6502';
 import { describeAccess } from '../debug/access';
 import type { DataAccess, StepMode } from '../debug/protocol';
@@ -28,7 +28,10 @@ interface Tool {
 
 const MAX_FRAMES = 15000; // five minutes of emulated time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
-const MANIFEST_FORMAT = '{"machine": "c64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet", "model": "8032" (PET), "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2}, all optional.';
+const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
+const WITH_MODELS = Object.entries(MACHINES).filter(([, { models }]) => models);
+const MODELS = [...new Set(WITH_MODELS.flatMap(([, { models }]) => models!))];
+const pick = (a: Args, ...names: string[]) => Object.fromEntries(names.filter((n) => a[n] !== undefined).map((n) => [n, a[n]]));
 const BREAKPOINTS: Property = {
   type: 'array',
   description: 'Complete list, replaces all previous ones. An empty list deletes all.',
@@ -123,8 +126,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().core.av.fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
-      '',
-      state(),
+      ...(m().core.canDebug ? ['', state()] : []),
     ].join('\n');
   }
 
@@ -146,28 +148,37 @@ export function createTools(cores: Cores): Record<string, Tool> {
 
   return {
     start: {
-      description: 'Starts a C64, C128, VIC-20, C16, C116, Plus/4 or PET without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg), then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick and step.',
+      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET or Amiga without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf), then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. SuperCPU and Amiga have no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler or cc65, VICE labels). If omitted, it is looked up next to the program.' },
+        configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
-        model: { type: 'string', enum: PET_MODELS, description: `PET only, default ${DEFAULT_PET}` },
+        model: { type: 'string', enum: MODELS, description: 'Variant of the computer, also without machine: ' + WITH_MODELS.map(([name, { models }]) => `${name}: ${models!.join(', ')}`).join('; ') },
+        video: { type: 'string', enum: ['pal', 'ntsc'] },
+        sid: { type: 'string', enum: ['6581', '8580'] },
         columns: { enum: [40, 80, 'both'], description: 'C128: picture of the VIC-II (40, default), the VDC (80) or both for screenshot and screen_text' },
         stop_at_entry: { type: 'boolean', description: 'Stop at the first instruction of the program' },
         breakpoints: BREAKPOINTS,
       },
       async run(a) {
+        // A model names its machine; the C64 comes before the SuperCPU.
+        const machineFor = a.machine ?? (a.model && WITH_MODELS.find(([, { models }]) => models!.includes(a.model))![0]);
+        if (a.model && !MACHINES[machineFor as MachineKind].models?.includes(a.model)) throw new Error(`model: the ${MACHINES[machineFor as MachineKind].name} has ${MACHINES[machineFor as MachineKind].models?.join(', ') ?? 'no variants'}.`);
         const { machine: next, result } = await Machine.start(cores, {
           program: a.program && path.resolve(a.program),
           symbols: a.symbols && path.resolve(a.symbols),
-          emulation: { ...(a.machine && { machine: a.machine }), ...(a.model && { machine: 'pet', model: a.model }) } as Emulation,
+          configuration: a.configuration,
+          emulation: { ...(machineFor && { machine: machineFor }), ...pick(a, 'model', 'video', 'sid') } as Emulation,
           entry: a.stop_at_entry,
           breakpoints: (on) => breakpoints(a.breakpoints ?? [], on),
         });
         if (a.columns) next.core.show(a.columns);
         machine = next;
         const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : 'No symbol file';
-        return `${next.program ? path.basename(next.program) : 'BASIC'} started on a ${machineName(next.computer)}. ${symbols}.\n${report(result)}`;
+        const what = next.program ? path.basename(next.program) : next.computer.machine === 'amiga' ? 'Kickstart' : 'BASIC';
+        const configuration = next.configuration === undefined ? '' : `, configuration "${next.configuration}"`;
+        return `${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${report(result)}`;
       },
     },
     run: {
@@ -215,7 +226,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     run_tests: {
-      description: 'Runs a test file (*.c64test) on a computer of its own; the one from start is not touched. ' + TEST_FORMAT,
+      description: 'Runs a test file (*.c64test) on a computer of its own, in every configuration of the retro.json; the one from start is not touched. ' + TEST_FORMAT,
       properties: { file: { type: 'string', description: 'Path to the .c64test file' }, names: { type: 'array', items: { type: 'string' }, description: 'only these tests' } },
       required: ['file'],
       async run(a) {
@@ -223,8 +234,9 @@ export function createTools(cores: Cores): Record<string, Tool> {
         let passed = 0;
         let failed = 0;
         await runTestFile(cores, path.resolve(a.file), a.names, (e) => {
-          if (e.event === 'passed') { passed++; out.push(`ok    ${e.name}`); }
-          else if (e.event === 'failed') { failed++; out.push(`FAIL  ${e.name}\n  line ${e.line}: ${e.message}${e.expected ? `\n  expected ${e.expected}` : ''}\n  ${e.state}`); }
+          const variant = 'configuration' in e && e.configuration !== undefined ? ` [${e.configuration}]` : '';
+          if (e.event === 'passed') { passed++; out.push(`ok    ${e.name}${variant}`); }
+          else if (e.event === 'failed') { failed++; out.push(`FAIL  ${e.name}${variant}\n  line ${e.line}: ${e.message}${e.expected ? `\n  expected ${e.expected}` : ''}\n  ${e.state}`); }
           else if (e.event === 'error') { failed++; out.push(`ERROR ${e.line ? `line ${e.line}: ` : ''}${e.message}`); }
           else if (e.event === 'note') out.push(`note  ${e.message}`);
         });
@@ -278,6 +290,22 @@ export function createTools(cores: Cores): Record<string, Tool> {
         return report(r);
       },
     },
+    mouse: {
+      description: 'Moves the mouse of the Amiga while it runs, then releases the buttons.',
+      properties: {
+        dx: { type: 'integer', minimum: -1000, maximum: 1000, description: 'to the right, in mouse steps' },
+        dy: { type: 'integer', minimum: -1000, maximum: 1000, description: 'downwards' },
+        buttons: { type: 'array', items: { type: 'string', enum: ['left', 'right'] } },
+        frames: { ...frames, description: 'frames to spread it over, default 10' },
+      },
+      run(a) {
+        const n = a.frames ?? 10;
+        const buttons = (a.buttons ?? []).reduce((b: number, name: string) => b | (name === 'left' ? 1 : 2), 0);
+        for (let i = 0; i < n; i++) { m().mouse((a.dx ?? 0) / n, (a.dy ?? 0) / n, buttons); m().run(1); }
+        m().mouse(0, 0, 0);
+        return report(m().run(5));
+      },
+    },
     state: { description: 'Registers, raster position, call chain and source at the current position.', properties: {}, readOnly: true, run: state },
     video: {
       description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. As of the current raster position.',
@@ -285,6 +313,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       readOnly: true,
       run() {
         const { core } = m();
+        if (!core.chips.length) throw new Error(`The chips of the ${machineName(m().computer)} cannot be read yet.`);
         return core.chips.map((chip) => {
           const { general, sprites = [] } = readVideo(core, chip);
           const title = CHIP_NAMES[chip] + (chip === 'vdc' ? ' (addresses in its own memory, read_memory bank vdc)' : '');

@@ -7,6 +7,8 @@ import * as readline from 'readline';
 import * as vscode from 'vscode';
 import { t } from '../l10n';
 import { TEST_EVENT } from '../debug/DebugSession';
+import { kickstartEnvironment } from '../panel/kickstart';
+import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { parseTestFile } from './format';
 import { describeFormatError, type TestEvent } from './runner';
 
@@ -118,7 +120,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
         void run(new vscode.TestRunRequest(include, request.exclude, profile, true), token);
       }, 300);
     };
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,prg,d64,t64,tap,crt,p00}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,prg,d64,t64,tap,crt,p00,adf}');
     watcher.onDidChange(changed);
     watcher.onDidCreate(changed);
     token.onCancellationRequested(() => { clearTimeout(timer); watcher.dispose(); });
@@ -133,7 +135,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
 }
 
 function failureMessage(e: Extract<TestEvent, { event: 'failed' }>, uri: vscode.Uri): vscode.TestMessage {
-  const text = e.state ? `${e.message}\n${e.state}` : e.message;
+  const text = `${e.configuration === undefined ? '' : `[${e.configuration}] `}${e.message}${e.state ? `\n${e.state}` : ''}`;
   const message = e.expected !== undefined ? vscode.TestMessage.diff(text, e.expected, e.actual!) : new vscode.TestMessage(text);
   message.location = new vscode.Location(uri, new vscode.Position(e.line - 1, 0));
   return message;
@@ -142,7 +144,7 @@ function failureMessage(e: Extract<TestEvent, { event: 'failed' }>, uri: vscode.
 /** One test in the emulator tab. False if the user ended it before there was a result. */
 function debugTest(run: vscode.TestRun, item: vscode.TestItem, token: vscode.CancellationToken, result: RunResult): Promise<boolean> {
   const uri = item.uri!;
-  const config = { type: 'c64', request: 'launch', name: item.label, test: { file: uri.fsPath, name: item.label } };
+  const config = { type: 'c64', request: 'launch', name: item.label, test: { file: uri.fsPath, name: item.label }, configuration: EmulatorPanel.choiceFor(uri.fsPath) };
   return new Promise((resolve) => {
     let session: vscode.DebugSession | undefined;
     let known = false;
@@ -176,6 +178,7 @@ function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestI
   const uri = file.uri!;
   const byName = new Map(tests.map((i) => [i.label, i]));
   const open = new Set(tests);
+  const times = new Map<vscode.TestItem, number>();
   const output = (text: string) => run.appendOutput(text.replace(/\r?\n/g, '\r\n') + '\r\n');
   const at = (line: number) => new vscode.Location(uri, new vscode.Position(line - 1, 0));
   const fail = (item: vscode.TestItem, message: vscode.TestMessage, ms?: number) => {
@@ -197,16 +200,20 @@ function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestI
     if (e.event === 'error') { error(e.message, e.line); return; }
     const item = byName.get(e.name);
     if (!item) return;
+    const variant = 'configuration' in e && e.configuration !== undefined ? ` [${e.configuration}]` : '';
     if (e.event === 'started') run.started(item);
     else if (e.event === 'passed') {
+      output(`✓ ${e.name}${variant} (${e.ms} ms)`);
+      // It has to pass in all variants of the retro.json; one failure decides.
+      times.set(item, (times.get(item) ?? 0) + e.ms);
+      if (!e.last || !open.has(item)) return;
       open.delete(item);
       result.passed.push(item.label);
-      run.passed(item, e.ms);
-      output(`✓ ${e.name} (${e.ms} ms)`);
+      run.passed(item, times.get(item));
     } else {
       const message = failureMessage(e, uri);
-      output(`✗ ${e.name}\n${String(message.message)}`);
-      fail(item, message, e.ms);
+      output(`✗ ${e.name}${variant}\n${String(message.message)}`);
+      if (open.has(item)) fail(item, message, e.ms);
     }
   }
 
@@ -214,7 +221,7 @@ function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestI
     // All tests of the file: without names, so that the call stays short.
     const some = tests.length && tests.length < file.children.size ? tests.flatMap((i) => ['--name', i.label]) : [];
     const child = spawn(process.execPath, [CLI, '--json', ...some, uri.fsPath], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...(vscode.l10n.uri && { RETRO_EMULATOR_L10N: vscode.l10n.uri.fsPath }) },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...(vscode.l10n.uri && { RETRO_EMULATOR_L10N: vscode.l10n.uri.fsPath }), ...kickstartEnvironment() },
     });
     const cancel = token.onCancellationRequested(() => child.kill());
     let problems = '';

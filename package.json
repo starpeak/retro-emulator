@@ -58,7 +58,7 @@
       "explorer/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@90"
         },
         {
@@ -70,7 +70,7 @@
       "editor/title/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00)$/i"
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha)$/i"
         }
       ],
       "editor/title/run": [
@@ -171,6 +171,10 @@
                 "type": "boolean",
                 "default": false,
                 "description": "%debug.stopOnEntry%"
+              },
+              "configuration": {
+                "type": "string",
+                "description": "%debug.configuration%"
               }
             }
           },
@@ -230,18 +234,30 @@
         "fileMatch": "retro.json",
         "url": "./schemas/retro.schema.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Retro Emulator",
+      "properties": {
+        "retroEmulator.kickstartFolder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "%setting.kickstartFolder%"
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
     "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap && node scripts/copy-codicons.mjs",
     "watch": "tsc -w -p .",
-    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 puae",
+    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/manifest.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/hardware.cjs && node test/manifest.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
-    "test:vscode": "npm run compile && test/vscode/run.sh"
+    "test:vscode": "npm run compile && test/vscode/run.sh",
+    "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

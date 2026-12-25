@@ -32,11 +32,16 @@ applies to every program in its folder, not to folders below. Without it, guessi
 for suggestions, the reader checks against it. Unknown entries and wrong values are errors that prevent the
 start, because a misspelled entry that is ignored would look like a bug of the emulator.
 
+`configurations` holds several variants under free names, each one adding to the common entries or replacing them. The
+first one is the default. They are in the same file and not in several (`retro.ntsc.json`), so that the common part is
+written once and every reader finds all of them. Tests run in every configuration.
+
 ## Consequences
 
 - F5 in any source file of the folder starts the right program on the right computer.
 - A test runs on the same computer in the test explorer, on the command line and in the debugger.
 - New machines and options need an entry in the schema and its mapping to the core
-  ([`viceOptions.ts`](../../src/core/libretro/viceOptions.ts)).
-- Cost: two programs in one folder cannot use different computers; they need separate folders.
+  ([`viceOptions.ts`](../../src/core/libretro/viceOptions.ts), [`puaeOptions.ts`](../../src/core/libretro/puaeOptions.ts)).
+- Two programs in one folder that need different computers take one configuration each, or separate folders.
+- Cost: with several configurations the tests take as many times longer.
 - Cost: a manifest written for a newer version of the extension is refused by an older one.

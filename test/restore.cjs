@@ -1,12 +1,16 @@
 // Restoring the tab after "Reload Window", with a fake vscode module.
 'use strict';
 const assert = require('assert/strict');
+const path = require('path');
 const Module = require('module');
 
 let serializer;
 class Uri {
   constructor(p) { this.path = p; }
   toString() { return `file://${this.path}`; }
+  get scheme() { return 'file'; }
+  get fsPath() { return this.path; }
+  static file(p) { return new Uri(p); }
   static parse(s) { return new Uri(s.replace('file://', '')); }
   static joinPath(b, ...p) { return new Uri([b.path, ...p].join('/')); }
 }
@@ -66,5 +70,23 @@ function makePanel() {
   assert.equal(warnings.length, 1);
   c.receive({ type: 'ready' });
   assert.deepEqual(c.sent, [{ type: 'restoreFailed' }]);
-  console.log('ok  Tab after reload: empty, with program, program deleted, second tab');
+  c.dispose();
+
+  // The Kickstart comes from the host, so an Amiga without a program cannot start by itself.
+  const d = makePanel();
+  await serializer.deserializeWebviewPanel(d, { computer: { machine: 'amiga', model: 'A1200' } });
+  d.receive({ type: 'ready' });
+  assert.deepEqual(d.sent.map(({ type, computer, restore }) => [type, computer.model, restore]), [['boot', 'A1200', true]]);
+  d.dispose();
+
+  const demo = path.join(__dirname, '..', 'examples', 'amiga', 'demo-asm', 'demo.adf');
+  const e = makePanel();
+  await serializer.deserializeWebviewPanel(e, { file: `file://${demo}`, configuration: 'AGA (A1200)' });
+  e.receive({ type: 'ready' });
+  assert.deepEqual([e.sent[0].configuration, e.sent[0].configurations.length, e.sent[0].emulation], ['AGA (A1200)', 3, { ...e.sent[0].emulation, machine: 'amiga', model: 'A1200', video: 'pal' }]);
+  // Choosing another one in the toolbar starts the same program again.
+  e.receive({ type: 'configure', name: 'ECS (A600)' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([e.sent[1].type, e.sent[1].configuration, e.sent[1].emulation.model], ['load', 'ECS (A600)', 'A600']);
+  console.log('ok  Tab after reload: empty, with program, program deleted, second tab, Amiga, configurations');
 })().catch((e) => { console.error(e); process.exit(1); });

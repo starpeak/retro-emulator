@@ -13,10 +13,10 @@ export class PanelTarget implements DebugTarget {
     return this.panel.debug(req);
   }
 
-  async load(program: string): Promise<void> {
+  async load(program: string, configuration?: string): Promise<void> {
     this.loading = true;
     try {
-      await this.panel.load(vscode.Uri.file(program));
+      await this.panel.load(vscode.Uri.file(program), { configuration });
     } finally {
       this.loading = false;
     }

@@ -1,4 +1,12 @@
 {
-  "machine": "plus4",
-  "program": "demo.prg"
+  "program": "demo.prg",
+  "video": "pal",
+  "configurations": {
+    "Plus/4": {
+      "machine": "plus4"
+    },
+    "C16": {
+      "machine": "c16"
+    }
+  }
 }

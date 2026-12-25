@@ -7,6 +7,7 @@ import { flags, hex } from '../debug/disasm6502';
 import type { SymbolTable } from '../debug/symbols';
 import { Machine } from '../headless/Machine';
 import { t } from '../l10n';
+import { configurationsOf } from '../manifest';
 import { compileSteps, StepError } from './compile';
 import { parseTestFile, type FormatError, type TestFile } from './format';
 import type { ScriptFailure } from './script';
@@ -16,8 +17,9 @@ export type TestEvent =
   | { event: 'note'; message: string }
   | { event: 'error'; line?: number; message: string }
   | { event: 'started'; name: string }
-  | { event: 'passed'; name: string; ms: number }
-  | { event: 'failed'; name: string; ms: number; line: number; message: string; expected?: string; actual?: string; state: string };
+  /** configuration: variant of the retro.json; last: the test does not run in another one after this. */
+  | { event: 'passed'; name: string; ms: number; configuration?: string; last: boolean }
+  | { event: 'failed'; name: string; ms: number; configuration?: string; line: number; message: string; expected?: string; actual?: string; state: string };
 
 /** A fresh checkout writes sources and programs in any order within a few seconds. */
 const CHECKOUT = 10_000;
@@ -34,18 +36,27 @@ export function describeFormatError(e: FormatError): string {
   }
 }
 
-/** names: only these tests; events arrive while the tests run. */
-export async function runTestFile(cores: Cores, file: string, names: readonly string[] | undefined, emit: (e: TestEvent) => void): Promise<void> {
-  let parsed: TestFile;
-  let machine: Machine;
+/** Runs the tests in every variant of the retro.json next to the program. names: only these tests, wanted: only this variant; events arrive while the tests run. */
+export async function runTestFile(cores: Cores, file: string, names: readonly string[] | undefined, emit: (e: TestEvent) => void, wanted?: string): Promise<void> {
   try {
-    parsed = parseTestFile(fs.readFileSync(file, 'utf8'));
+    const parsed = parseTestFile(fs.readFileSync(file, 'utf8'));
     for (const e of parsed.errors) emit({ event: 'error', line: e.line, message: describeFormatError(e) });
     if (parsed.errors.length) return;
-    const near = (f: string) => path.resolve(path.dirname(file), f);
-    const program = near(parsed.program!);
+    const program = path.resolve(path.dirname(file), parsed.program!);
     if (!fs.existsSync(program)) throw new Error(t('Program not found: {0}', program));
-    const started = await Machine.start(cores, { program, symbols: parsed.symbols && near(parsed.symbols), entry: 'try' });
+    const all = configurationsOf(path.dirname(program));
+    const variants = wanted !== undefined ? [wanted] : all.length ? all : [undefined];
+    for (const [i, configuration] of variants.entries()) await runIn(cores, file, parsed, program, configuration, i === variants.length - 1, names, emit);
+  } catch (e) {
+    emit({ event: 'error', message: (e as Error).message });
+  }
+}
+
+async function runIn(cores: Cores, file: string, parsed: TestFile, program: string, configuration: string | undefined, last: boolean, names: readonly string[] | undefined, emit: (e: TestEvent) => void): Promise<void> {
+  const variant = configuration === undefined ? {} : { configuration };
+  let machine: Machine;
+  try {
+    const started = await Machine.start(cores, { program, configuration, symbols: parsed.symbols && path.resolve(path.dirname(file), parsed.symbols), entry: 'try' });
     machine = started.machine;
     for (const message of started.result.log) emit({ event: 'note', message });
     const built = fs.statSync(program).mtimeMs;
@@ -53,7 +64,7 @@ export async function runTestFile(cores: Cores, file: string, names: readonly st
     if (newer.length) emit({ event: 'note', message: t('{0} is newer than {1}: the tests run the old program until it is assembled again.', newer.map((f) => path.basename(f)).join(', '), path.basename(program)) });
     machine.saveSnapshot('start');
   } catch (e) {
-    emit({ event: 'error', message: (e as Error).message });
+    emit({ event: 'error', message: `${configuration === undefined ? '' : `${configuration}: `}${(e as Error).message}` });
     return;
   }
   for (const test of parsed.tests) {
@@ -68,7 +79,7 @@ export async function runTestFile(cores: Cores, file: string, names: readonly st
     } catch (e) {
       failure = e instanceof StepError ? e.failure : { line: test.line, message: (e as Error).message };
     }
-    emit(failure ? { event: 'failed', name: test.name, ms: ms(), ...failure, state: describeState(machine.state().registers, machine.symbols) } : { event: 'passed', name: test.name, ms: ms() });
+    emit(failure ? { event: 'failed', name: test.name, ms: ms(), ...variant, ...failure, state: machine.core.canDebug ? describeState(machine.state().registers, machine.symbols) : '' } : { event: 'passed', name: test.name, ms: ms(), ...variant, last });
   }
 }
 

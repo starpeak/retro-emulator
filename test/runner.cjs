@@ -120,7 +120,9 @@ test "good"
     assert.match(c128.stdout, /4 passed, 0 failed/);
     const demo = call([path.join(root, 'examples', 'c64', 'demo-asm', 'demo.c64test')]);
     assert.equal(demo.status, 0, demo.stdout + demo.stderr);
-    assert.match(demo.stdout, /\n6 passed, 0 failed\n$/);
+    assert.match(demo.stdout, /\n12 passed, 0 failed\n$/);
+    const c64c = call(['--configuration', 'C64C (SID 8580)', path.join(root, 'examples', 'c64', 'demo-asm', 'demo.c64test')]);
+    assert.match(c64c.stdout, /credit line is on the screen \[C64C \(SID 8580\)\][^]*\n6 passed, 0 failed\n$/);
     const one = call(['--json', '--name', 'value', path.join(dir, 'fail.c64test')], { RETRO_EMULATOR_L10N: path.join(root, 'l10n', 'bundle.l10n.de.json') });
     assert.equal(one.status, 1);
     const events = one.stdout.trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.event !== 'note');

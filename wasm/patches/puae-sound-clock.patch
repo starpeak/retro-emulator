@@ -1,0 +1,14 @@
+diff --git a/sources/src/custom.c b/sources/src/custom.c
+index 06b3f9c..0d322e0 100644
+--- a/sources/src/custom.c
++++ b/sources/src/custom.c
+@@ -6746,6 +6746,9 @@ void compute_vsynctime(void)
+ #ifdef __LIBRETRO__
+ 	vsynctimebase = 1;
+ 	syncbase      = 1000;
++	/* The refresh rate is fixed here, so the clock of the sound needs the real number of lines. maxvpos_nom may be
++	   what one frame had after a write to VPOSW, as AROS does once on OCS; the sound then ran at half the rate. */
++	svpos = maxvpos + 0.0f;
+ 	if (video_config_allow_hz_change < 2)
+ 	   syncadjust    = 1.0;
+ #else

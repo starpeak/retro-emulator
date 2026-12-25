@@ -1,9 +1,10 @@
 import * as path from 'path';
 import { t } from '../l10n';
-import { resolveProgram } from '../manifest';
+import { configurationsOf, MANIFEST, readManifest, resolveProgram } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
-import type { Computer } from '../core/libretro/machines';
+import { computerFor, type Computer } from '../core/libretro/machines';
+import { kickstartFor } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
@@ -21,6 +22,12 @@ export class EmulatorPanel {
   readonly onDidLoad = this.loaded.event;
   private readonly disposed = new vscode.EventEmitter<void>();
   readonly onDidDispose = this.disposed.event;
+  /** Folder of a program -> variant of its retro.json that was chosen last. */
+  private static readonly choices = new Map<string, string>();
+  private static readonly configured = new vscode.EventEmitter<string>();
+  /** Another variant was chosen in the tab; the file is to be started again. */
+  static readonly onDidConfigure = EmulatorPanel.configured.event;
+  private file: string | undefined;
 
   static show(extensionUri: vscode.Uri, preserveFocus = false): EmulatorPanel {
     if (EmulatorPanel.current) {
@@ -46,9 +53,13 @@ export class EmulatorPanel {
     panel.webview.options = EmulatorPanel.webviewOptions(extensionUri);
     const restored = new EmulatorPanel(panel, extensionUri);
     EmulatorPanel.current = restored;
-    if (!state?.file) return;
+    if (!state?.file) {
+      // Its Kickstart has to be there before the saved state.
+      if (state?.computer?.machine === 'amiga') restored.boot(state.computer, true);
+      return;
+    }
     try {
-      await restored.load(vscode.Uri.parse(state.file, true), true);
+      await restored.load(vscode.Uri.parse(state.file, true), { restore: true, configuration: state.configuration });
     } catch {
       restored.post({ type: 'restoreFailed' });
       void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the emulator starts without a program.', state.file));
@@ -63,6 +74,12 @@ export class EmulatorPanel {
         vscode.Uri.joinPath(extensionUri, 'out', 'webview'),
       ],
     };
+  }
+
+  /** The variant chosen last for the programs in the folder of this file; undefined: the first one. */
+  static choiceFor(file: string): string | undefined {
+    const choice = EmulatorPanel.choices.get(path.dirname(file));
+    return choice !== undefined && configurationsOf(path.dirname(file)).includes(choice) ? choice : undefined;
   }
 
   static get active(): EmulatorPanel | undefined {
@@ -85,6 +102,9 @@ export class EmulatorPanel {
           break;
         case 'fullscreenSize':
           void this.onFullscreenSize(msg.fills);
+          break;
+        case 'configure':
+          this.configure(msg.name);
           break;
         case 'debugEvent':
           this.debugEvents.fire(msg.event);
@@ -153,20 +173,40 @@ export class EmulatorPanel {
   }
 
   /** Reads a program from disk, or the one that a retro.json names, and starts it. */
-  async load(file: vscode.Uri, restore = false): Promise<void> {
-    const found = file.scheme === 'file' ? resolveProgram(file.fsPath) : undefined;
+  async load(file: vscode.Uri, { restore = false, configuration }: { restore?: boolean; configuration?: string } = {}): Promise<void> {
+    const local = file.scheme === 'file';
+    const found = local ? resolveProgram(file.fsPath, configuration ?? EmulatorPanel.choiceFor(file.fsPath)) : undefined;
     if (found && found.program !== file.fsPath) file = vscode.Uri.file(found.program);
-    const { program: _p, symbols: _s, ...emulation } = found?.manifest ?? {};
+    const { program: _p, symbols: _s, configuration: chosen, configurations = [], ...emulation } = found?.manifest ?? {};
+    this.file = local ? file.fsPath : undefined;
+    if (chosen !== undefined) EmulatorPanel.choices.set(path.dirname(file.fsPath), chosen);
     // readFile returns a Buffer, which postMessage transfers as a JSON object instead of bytes.
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
-    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data, emulation, restore });
+    const name = path.basename(file.path);
+    const system = kickstartFor(computerFor(name, data, emulation));
+    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, restore });
     this.loaded.fire();
   }
 
   /** Starts a computer without a program. */
-  boot(computer: Computer): void {
-    this.post({ type: 'boot', computer });
+  boot(computer: Computer, restore = false): void {
+    this.file = undefined;
+    this.post({ type: 'boot', computer, system: kickstartFor(computer), restore });
     this.loaded.fire();
+  }
+
+  /** The same program in another variant; the variants can also name different programs. */
+  private configure(name: string): void {
+    const { file } = this;
+    if (!file) return;
+    const folder = path.dirname(file);
+    try {
+      const own = readManifest(folder, EmulatorPanel.choiceFor(file))?.program;
+      EmulatorPanel.choices.set(folder, name);
+      EmulatorPanel.configured.fire(own && path.relative(own, file) === '' ? path.join(folder, MANIFEST) : file);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Retro Emulator: ${(e as Error).message}`);
+    }
   }
 
   /** Request to the DebugController in the webview. */
@@ -260,6 +300,7 @@ export class EmulatorPanel {
   <label title="${text(t('Speed'))}"><i class="codicon codicon-dashboard"></i><select id="speed" aria-label="${text(t('Speed'))}">
     <option value="0.5">50 %</option><option value="1" selected>100 %</option><option value="2">200 %</option><option value="0">${text(t('Maximum'))}</option>
   </select></label>
+  <label id="configurationLabel" title="${text(t('Configuration from retro.json. Another one starts the program again.'))}" hidden><i class="codicon codicon-settings"></i><select id="configuration" aria-label="${text(t('Configuration'))}"></select></label>
   <label id="joystickLabel" title="${text(t('What the cursor keys control. Alt/Option is fire. Gamepads always work.'))}"><i class="codicon codicon-game"></i><select id="joystick" aria-label="${text(t('Cursor keys'))}">
     <option value="0">${text(t('Cursor'))}</option><option value="2">Joystick 2</option><option value="1">Joystick 1</option>
   </select></label>

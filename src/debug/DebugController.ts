@@ -61,11 +61,12 @@ export class DebugController {
   setCore(core: LibretroCore): void {
     this.core = core;
     this.goal = null;
+    if (!core.canDebug) this.start = undefined;
     for (const b of this.user.values()) {
       b.hits = 0;
-      core.setBreakpoint(b.addr);
+      if (core.canDebug) core.setBreakpoint(b.addr);
     }
-    if (this.entry !== undefined) core.setBreakpoint(this.entry);
+    if (this.entry !== undefined && core.canDebug) core.setBreakpoint(this.entry);
     for (const b of this.data) b.hits = 0;
     this.watches = new Map();
     this.access = undefined;
@@ -212,7 +213,8 @@ export class DebugController {
 
   pause(): void {
     if (this.stopped) return;
-    this.running().halt();
+    const core = this.running();
+    if (core.canDebug) core.halt(); // otherwise it stands still because nobody lets it run
     this.stop('pause');
   }
 
@@ -323,7 +325,7 @@ export class DebugController {
 
   private dataReady(): void {
     this.loading = null;
-    if (this.core && this.start !== undefined && !this.wanted(this.start)) this.core.clearBreakpoint(this.start);
+    if (this.core?.canDebug && this.start !== undefined && !this.wanted(this.start)) this.core.clearBreakpoint(this.start);
     this.watchData();
   }
 
@@ -334,7 +336,7 @@ export class DebugController {
         for (let a = b.addr; a < Math.min(b.addr + b.len, 0x10000); a++) next.set(a, (next.get(a) ?? 0) | (b.access === 'read' ? 1 : b.access === 'write' ? 2 : 3));
       }
     }
-    if (!this.core) return;
+    if (!this.core?.canDebug) return;
     for (const a of this.watches.keys()) if (!next.has(a)) this.core.watch(a, false, false);
     for (const [a, mode] of next) this.core.watch(a, Boolean(mode & 1), Boolean(mode & 2));
     this.watches = next;
@@ -388,7 +390,8 @@ export class DebugController {
       this.data = data.map((b) => ({ ...b, hits: this.data.find((o) => same(o, b))?.hits ?? 0 }));
       this.watchData();
     }
-    if (!this.core) return; // setCore catches up
+    // setCore catches up. An Amiga without debugger may still be there while the next program loads.
+    if (!this.core?.canDebug) return;
     for (const a of old) if (!this.wanted(a)) this.core.clearBreakpoint(a);
     for (const a of this.user.keys()) this.core.setBreakpoint(a);
     if (this.entry !== undefined) this.core.setBreakpoint(this.entry);

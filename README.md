@@ -1,7 +1,7 @@
 # retro-emulator
 
-VS Code extension that emulates the 8-bit computers of Commodore (C64, C128, VIC-20, C16, C116, Plus/4, PET), with
-debugger, tests and MCP server; an Amiga core is built but not in the tab yet. Working title. License: GPL-3.0-or-later (because of the emulator cores).
+VS Code extension that emulates the computers of Commodore (C64, also with SuperCPU, C128, VIC-20, C16, C116, Plus/4,
+PET and Amiga), with debugger (8-bit computers), tests and MCP server. Working title. License: GPL-3.0-or-later (because of the emulator cores).
 
 - `src/panel/`, `src/webview/` emulator tab
 - `src/core/` interface `EmulatorCore`, adapter for the libretro cores
@@ -21,9 +21,10 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - The tab ("Retro Emulator: Open") starts a C64 with BASIC prompt, sound and keyboard; "Retro Emulator: Start
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
-  CRT or P00.
+  CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ or LHA (WHDLoad).
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
-  all of them.
+  all of them, except that the Amiga and the SuperCPU have no debugger yet: F5 just runs their programs.
+- Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
 - C128: both video chips always run; the toolbar shows the picture of the VIC-II (40 columns), the VDC (80 columns)
   or both at the same time. Not covered: the Z80, so no debugging in CP/M.
 - PET: no joystick, because it has no port for one; no SuperPET (6809).
@@ -33,20 +34,25 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
 - The interface follows the display language of VS Code: English and German.
-- PUAE (Amiga, AGA) runs headless, but not in the tab yet.
+- Amiga: see [below](#amiga).
 - Tests for programs, see below.
 
 ## Which computer a program gets
 
-`retro.json` decides, then the file name (`*_vic20.*` or `* (vic20).*`), then the load address of a PRG:
+`retro.json` decides, then the file name (`*_vic20.*` or `* (vic20).*`, or an Amiga extension such as `.adf`), then the load address of a PRG:
 
-| Computer | Core (VICE) | Video chip | Name | Load address |
+| Computer | Core | Video chip | Name | Load address |
 |---|---|---|---|---|
 | C64 | x64sc | VIC-II | `c64` | all others |
+| C64 with SuperCPU | xscpu64 | VIC-II | `scpu64` | – |
 | C128 | x128 | VIC-II and VDC | `c128` | `$1C01` |
 | VIC-20 | xvic | VIC | `vic20`, `vc20` | `$1001`; `$1201` with 8 KB expansion |
 | C16, C116, Plus/4 | xplus4 | TED | `c16`, `c116`, `plus4` | `$1001`, if too long for the VIC-20: Plus/4 |
 | PET, CBM | xpet | CRTC, or the fixed logic of the 2001 and 3000 | `pet` | `$0401` |
+| Amiga | PUAE | OCS, ECS or AGA | extension | – |
+
+The Amiga is an A500; hard disks, WHDLoad archives and names with `AGA` or `A1200` get an A1200. All other cores are
+from VICE.
 
 Short programs for the C16 load to the same address as those for the VIC-20: name them or use a `retro.json`.
 
@@ -59,17 +65,70 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 
 | Entry | |
 |---|---|
-| `machine` | `"c64"`, `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"` or `"pet"`; if omitted, file name and load address decide |
-| `model` | PET: `"2001"`, `"3008"`, `"3016"`, `"3032"`, `"4016"`, `"4032"`, `"8032"` (default), `"8096"`, `"8296"`; `"3032B"` and `"4032B"` have the business keyboard |
+| `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"` or `"amiga"`; if omitted, file name and load address decide |
+| `model` | variant with its chips, see the next table |
 | `program`, `symbols` | relative to the folder; F5 in any source file there starts this program |
 | `video` | `"pal"` (default) or `"ntsc"` |
 | `sid` | C64, C128: `"6581"` or `"8580"` |
-| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
+| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
 | `columns` | C128: picture at the start, 40 (VIC-II), 80 (VDC) or `"both"` at the same time; `expect screen` and the MCP server then use both, too |
 | `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
+| `cpu`, `fpu`, `cpuClock`, `chipRam`, `slowRam`, `zorro3Ram` | [Amiga](#amiga) only |
+| `configurations` | several variants, see below |
 
-It applies to every program in the folder. It can also be started itself: play and bug button at the top right, context
+| Computer | `model`, the first one is the default |
+|---|---|
+| C64 | `"C64"` (VIC-II 6569, SID 6581), `"C64C"` (8565, SID 8580), `"SX-64"` |
+| C128 | `"C128"`, `"C128D"`, `"C128DCR"` (SID 8580, VDC with 64 KB) |
+| Amiga | `"A500"` and `"A2000"` (OCS), `"A500+"` and `"A600"` (ECS), `"A1200"` and `"A4000"` (AGA) |
+| PET | `"8032"`, `"2001"`, `"3008"`, `"3016"`, `"3032"`, `"4016"`, `"4032"`, `"8096"`, `"8296"`; `"3032B"` and `"4032B"` have the business keyboard |
+
+It applies to every program in the folder.
+
+**Several configurations**, to support more than one computer or to compare them:
+
+    {
+      "machine": "c64",
+      "program": "demo.prg",
+      "configurations": {
+        "PAL": { "model": "C64", "video": "pal" },
+        "NTSC, new SID": { "model": "C64C", "video": "ntsc" }
+      }
+    }
+
+Each one adds to the common entries or replaces them, also `machine` and `program`. The first one is the default. The
+toolbar of the tab offers all of them; choosing one starts the program again, during a debug session with the debugger.
+A launch configuration can name one with `"configuration": "PAL"`, as can `start` of the MCP server. Tests run in every
+configuration.
+
+`retro.json` can also be started itself: play and bug button at the top right, context
 menu in the explorer, or as `program` of a launch configuration.
+
+## Amiga
+
+[PUAE](https://github.com/libretro/libretro-uae) emulates it, up to the 68020 exact to the cycle. Starting without a
+program shows the boot screen.
+
+- **Kickstart:** the ROMs may not be shipped. Without one the free replacement [AROS](https://aros.org) starts, which is
+  enough for demos and programs that boot by themselves, but not for many games. The setting
+  `retroEmulator.kickstartFolder` names a folder with your own ROMs, for tests and MCP server the environment variable
+  `RETRO_EMULATOR_KICKSTARTS`; the right version is found by content. So far this is only tested with made-up files, not
+  with a real ROM.
+- **Mouse:** a click on the picture catches the pointer, Esc releases it. It is in port 1, the joystick in port 2.
+- **No debugger yet**: no breakpoints, registers or test files (`*.c64test`).
+
+What `retro.json` can change besides the model:
+
+| Entry | Values |
+|---|---|
+| `cpu` | `"68000"`, `"68010"`, `"68020"`, `"68030"`, `"68040"`, `"68060"` |
+| `fpu` | `"none"`, `"68881"`, `"68882"`, `"internal"` (68040, 68060) |
+| `cpuClock` | MHz, up to the 68020: 7, 14, 28, 35, 43 or 57; the larger ones run as fast as the host allows |
+| `chipRam` | KB: 512, 1024, 1536 or 2048 |
+| `slowRam` | KB in the trapdoor of the A500: 0, 512, 1024, 1536 or 1792 |
+| `ramExpansion` | KB of fast memory (Zorro II): 1024, 2048, 4096 or 8192 |
+| `zorro3Ram` | KB of 32 bit memory, from the 68020 on: 16384, 32768, 65536 or 131072 |
+| `video` | `"pal"` or `"ntsc"` |
 
 ## Keys
 
@@ -77,13 +136,14 @@ The typed character counts, independent of the layout of the host keyboard. In a
 
 | Host | Emulated computer |
 |---|---|
-| Esc | RUN/STOP |
-| Page Up | RESTORE |
+| Esc | RUN/STOP; ESC on the Amiga |
+| Page Up | RESTORE; left Amiga key |
+| Page Down | right Amiga key |
 | Tab | CTRL |
-| Left Ctrl | Commodore key |
+| Left Ctrl | Commodore key; CTRL on the Amiga |
 | Home | CLR/HOME |
-| End | ESC on the C128, C16, C116, Plus/4 and PET with business keyboard |
-| Help | HELP on the C128, C16, C116 and Plus/4 |
+| End | ESC on the C128, C16, C116, Plus/4, PET with business keyboard and Amiga (while the mouse is caught, Esc releases it) |
+| Help | HELP on the C128, C16, C116, Plus/4 and Amiga |
 | `^` / `_` | up arrow / left arrow |
 | Cursor keys, Alt/Option | cursor, or joystick and fire (selectable in the toolbar) |
 
@@ -137,6 +197,7 @@ To try it, open a source file and press F5:
 | [examples/c16/demo-bas](examples/c16/demo-bas/demo.bas) | the graphics and sound commands of BASIC 3.5 |
 | [examples/pet/demo-asm](examples/pet/demo-asm/demo.asm) | CBM 8032: plasma in 80 columns, melody on the CB2 line; with tests |
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
+| [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube. Runs without debugger |
 
 ## Testing programs
 
@@ -183,11 +244,12 @@ the SYS line; without one, shortly after the start).
   breakpoints, in the program and in the test file. F10 executes one step of the test, F11 goes into the
   routine that `call` starts. If the test fails, the computer halts at that line, so that you can look at memory and
   registers; continuing ends the test.
-- Without VS Code, also for CI: `node out/test/cli.js main.c64test`. Exit code 1 if something fails.
+- If `retro.json` has `configurations`, every test runs in each of them.
+- Without VS Code, also for CI: `node out/test/cli.js main.c64test`, with `--configuration NAME` in only one. Exit code 1 if something fails.
 
 ## MCP server
 
-A computer without a window for language models: choose one, start a program, let it run, type, use the joystick, read
+A computer without a window for language models: choose one, start a program, let it run, type, use joystick and mouse, read
 the screen as text or picture, set breakpoints and logpoints, step, read and change memory and
 registers, save and restore the state, run test files. The computer is halted between calls, so results do not depend on
 how fast the model answers. It is separate from the one in the tab.
@@ -200,7 +262,7 @@ absolute path to this repo:
 ## Open before a release
 
 - Add the full GPL text as `LICENSE` (https://www.gnu.org/licenses/gpl-3.0.txt)
-- The ROMs of all computers are embedded in the VICE cores; settle whether they may be distributed
+- The ROMs of the 8-bit computers are embedded in the VICE cores; settle whether they may be distributed
   ([ADR-EMU-0005](docs/adr/0005-use-libretro-cores-vice-for-commodore-puae-for-amiga.md))
 
 ## Development
@@ -210,9 +272,12 @@ absolute path to this repo:
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
     npm test
+    npm run build:amiga-demo   # assembles examples/amiga with scripts/asm68k.mjs, a small 68000 assembler
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`
 with an English literal and need an entry in `l10n/bundle.l10n.de.json`; `test/l10n.cjs` checks that.
+
+The PUAE core contains AROS (AROS Public License), used as the Kickstart replacement.
 
 Icons: [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, CC BY 4.0.
