@@ -2,7 +2,7 @@
 import * as os from 'os';
 import * as vscode from 'vscode';
 import type { Computer } from '../core/libretro/machines';
-import { findKickstart } from '../kickstart';
+import { findKickstart, kickstartName, kickstartsIn } from '../kickstart';
 import { t } from '../l10n';
 
 const folder = (): string | undefined => vscode.workspace.getConfiguration('retroEmulator').get<string>('kickstartFolder')?.trim().replace(/^~(?=[/\\]|$)/, os.homedir()) || undefined;
@@ -16,6 +16,32 @@ export function kickstartFor(computer: Computer): Record<string, Uint8Array> | u
     void vscode.window.showWarningMessage(t('Retro Emulator: the folder with the Kickstart ROMs cannot be read ({0}). The free AROS starts instead.', (e as Error).message));
     return undefined;
   }
+}
+
+/** For the settings in the tab: what runs and where it comes from. */
+export const describeKickstart = (system: Record<string, Uint8Array> | undefined): { name?: string; folder?: string } => ({ name: system && kickstartName(Object.values(system)[0]), folder: folder() });
+
+/** Lets the user choose the folder. Returns whether it changed. */
+export async function chooseKickstarts(): Promise<boolean> {
+  const now = folder();
+  const picked = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: t('Folder with Kickstart ROMs'), openLabel: t('Use this folder'), defaultUri: now ? vscode.Uri.file(now) : undefined });
+  if (!picked) return false;
+  const roms = kickstartsIn(picked[0].fsPath);
+  if (!roms.length) {
+    void vscode.window.showWarningMessage(t('Retro Emulator: there is no Kickstart ROM in this folder (256 or 512 KB, not encrypted).'));
+    return false;
+  }
+  await setFolder(picked[0].fsPath);
+  void vscode.window.showInformationMessage(t('Retro Emulator: Kickstart ROMs found: {0}', roms.join(', ')));
+  return true;
+}
+
+/** undefined: back to AROS */
+export async function setFolder(value: string | undefined): Promise<void> {
+  const settings = vscode.workspace.getConfiguration('retroEmulator');
+  // A setting of the workspace would win over that of the user.
+  const target = settings.inspect('kickstartFolder')?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  await settings.update('kickstartFolder', value, target);
 }
 
 /** For test runs in a process of their own. */

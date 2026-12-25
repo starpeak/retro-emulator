@@ -10,8 +10,9 @@ import { Keyboard } from '../input/Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
 import { setBundle, t } from '../l10n';
 import type { DebugRequest } from '../debug/protocol';
-import type { HostMessage, WebviewMessage, WebviewState } from '../panel/messages';
+import type { HostMessage, KickstartInfo, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
+import { Settings } from './settings';
 import { packSnapshot, unpackSnapshot } from './snapshotCodec';
 
 declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void; setState(state: WebviewState): void; getState(): WebviewState | undefined };
@@ -71,9 +72,9 @@ function loadCore(machine: MachineKind): Promise<CoreFactory> {
   return core;
 }
 
-interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation; configuration?: string; configurations?: string[]; system?: Record<string, Uint8Array> }
+interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation; configuration?: string; configurations?: string[]; system?: Record<string, Uint8Array>; unsaved?: boolean; manifest?: boolean; kickstart?: KickstartInfo }
 
-async function start(content?: Content, saved?: WebviewState, prompt: Computer = saved?.computer ?? { machine: 'c64' }, system = content?.system): Promise<void> {
+async function start(content?: Content, saved?: WebviewState, prompt: Computer = saved?.computer ?? { machine: 'c64' }, system = content?.system, kickstart = content?.kickstart): Promise<void> {
   const gen = ++generation;
   running = false;
   releaseInputs();
@@ -98,7 +99,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
       } catch (e) {
         // For example after a core update: start fresh without the saved state.
         console.warn('Saved state not loaded', e);
-        if (gen === generation) await start(content, undefined, prompt, system);
+        if (gen === generation) await start(content, undefined, prompt, system, kickstart);
         return;
       }
       if (gen !== generation) return;
@@ -117,6 +118,8 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     byId('configurationLabel').hidden = configurations.length < 2;
     configurationSelect.replaceChildren(...configurations.map((c) => new Option(c, c, false, c === content?.configuration)));
     currentConfiguration = content?.configuration;
+    trial = content?.unsaved ? content.emulation : undefined;
+    settings.update(computer, { program: content?.file?.startsWith('file:') ?? false, manifest: content?.manifest ?? false, unsaved: content?.unsaved, kickstart });
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
     const { ports } = MACHINES[machine];
@@ -148,6 +151,8 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
 let currentFile: string | undefined;
 let currentConfiguration: string | undefined;
 let currentComputer: Computer | undefined;
+/** settings that are not in the retro.json */
+let trial: Emulation | undefined;
 let lastSnapshot: string | undefined;
 let saving = false;
 let nextSave = 0;
@@ -174,7 +179,7 @@ async function saveState(): Promise<void> {
 
 function storeState(): void {
   vscode.setState({
-    file: currentFile, configuration: currentConfiguration, computer: currentFile ? undefined : currentComputer, snapshot: lastSnapshot, paused: paused || debug.stopped,
+    file: currentFile, configuration: currentConfiguration, emulation: trial, computer: currentFile ? undefined : currentComputer, snapshot: lastSnapshot, paused: paused || debug.stopped,
     speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted, columns: columnsSelect.value,
   });
 }
@@ -365,6 +370,9 @@ speedSelect.addEventListener('change', () => {
 });
 joystickSelect.addEventListener('change', () => { releaseInputs(); storeState(); canvas.focus(); });
 
+const settings = new Settings((msg) => vscode.postMessage(msg), () => canvas.focus());
+byId('settingsButton').addEventListener('click', () => settings.toggle());
+
 configurationSelect.addEventListener('change', () => { vscode.postMessage({ type: 'configure', name: configurationSelect.value }); canvas.focus(); });
 
 columnsSelect.addEventListener('change', () => {
@@ -509,10 +517,10 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
-      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation, configuration: msg.configuration, configurations: msg.configurations, system: msg.system }, msg.restore ? restored : undefined);
+      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation, configuration: msg.configuration, configurations: msg.configurations, system: msg.system, unsaved: msg.unsaved, manifest: msg.manifest, kickstart: msg.kickstart }, msg.restore ? restored : undefined);
       break;
     case 'boot':
-      void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system);
+      void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system, msg.kickstart);
       break;
     case 'restoreFailed':
       void start();

@@ -40,7 +40,9 @@ written once and every reader finds all of them. Tests run in every configuratio
 
 - F5 in any source file of the folder starts the right program on the right computer.
 - A test runs on the same computer in the test explorer, on the command line and in the debugger.
-- New machines and options need an entry in the schema and its mapping to the core
+- The settings in the tab write this file and have no storage of their own. Trying them without saving is kept in the tab,
+  until the file changes.
+- New machines and options need an entry in the schema, one in [`choices.ts`](../../src/core/libretro/choices.ts) and the mapping to the core
   ([`viceOptions.ts`](../../src/core/libretro/viceOptions.ts), [`puaeOptions.ts`](../../src/core/libretro/puaeOptions.ts)).
 - Two programs in one folder that need different computers take one configuration each, or separate folders.
 - Cost: with several configurations the tests take as many times longer.

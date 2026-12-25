@@ -3,10 +3,13 @@
 import type { Computer, Emulation } from '../core/libretro/machines';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 
+/** name: the ROM that runs, undefined: AROS */
+export interface KickstartInfo { name?: string; folder?: string }
+
 export type HostMessage =
-  | { type: 'load'; name: string; file?: string; data: Uint8Array; /** from retro.json */ emulation?: Emulation; /** variant of the retro.json, and all it has */ configuration?: string; configurations?: string[]; /** ROM files that the core does not bring along */ system?: Record<string, Uint8Array>; /** after a reload: continue the saved state */ restore?: boolean }
+  | { type: 'load'; name: string; file?: string; data: Uint8Array; /** from retro.json */ emulation?: Emulation; /** variant of the retro.json, and all it has */ configuration?: string; configurations?: string[]; /** ROM files that the core does not bring along */ system?: Record<string, Uint8Array>; kickstart?: KickstartInfo; /** the settings are not those of the retro.json */ unsaved?: boolean; /** there is a retro.json */ manifest?: boolean; /** after a reload: continue the saved state */ restore?: boolean }
   /** without a program, to the BASIC prompt */
-  | { type: 'boot'; computer: Computer; system?: Record<string, Uint8Array>; restore?: boolean }
+  | { type: 'boot'; computer: Computer; system?: Record<string, Uint8Array>; kickstart?: KickstartInfo; restore?: boolean }
   | { type: 'restoreFailed' }
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }
@@ -19,6 +22,10 @@ export type WebviewMessage =
   | { type: 'toggleFullscreen' }
   /** The user wants another variant of the retro.json. */
   | { type: 'configure'; name: string }
+  /** From the settings: start with them, or write them into the retro.json first; as: into a new variant. */
+  | { type: 'emulate'; emulation: Computer; save?: 'here' | 'as' }
+  | { type: 'kickstarts'; use: 'folder' | 'aros' }
+  | { type: 'open'; what: 'settings' | 'manifest' }
   /** In fullscreen: does the tab fill the width of the window? */
   | { type: 'fullscreenSize'; fills: boolean }
   | { type: 'debugResult'; id: number; result?: unknown; error?: string }
@@ -30,6 +37,8 @@ export interface WebviewState {
   file?: string;
   /** variant of the retro.json */
   configuration?: string;
+  /** settings that are not in the retro.json */
+  emulation?: Emulation;
   /** without a program: the computer at its prompt */
   computer?: Computer;
   /** Saved state, gzip and Base64. */

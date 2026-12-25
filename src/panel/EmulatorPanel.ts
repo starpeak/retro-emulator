@@ -1,10 +1,10 @@
 import * as path from 'path';
 import { t } from '../l10n';
-import { configurationsOf, MANIFEST, readManifest, resolveProgram } from '../manifest';
+import { configurationsOf, MANIFEST, readManifest, resolveProgram, saveManifest } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
-import { computerFor, type Computer } from '../core/libretro/machines';
-import { kickstartFor } from './kickstart';
+import { computerFor, type Computer, type Emulation } from '../core/libretro/machines';
+import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
@@ -27,7 +27,11 @@ export class EmulatorPanel {
   private static readonly configured = new vscode.EventEmitter<string>();
   /** Another variant was chosen in the tab; the file is to be started again. */
   static readonly onDidConfigure = EmulatorPanel.configured.event;
+  /** Program -> settings from the tab that are not in the retro.json, and what was there when they were made. */
+  private static readonly trials = new Map<string, { emulation: Emulation; instead: string }>();
   private file: string | undefined;
+  /** what runs, if there is no program */
+  private computer: Computer | undefined;
 
   static show(extensionUri: vscode.Uri, preserveFocus = false): EmulatorPanel {
     if (EmulatorPanel.current) {
@@ -59,7 +63,9 @@ export class EmulatorPanel {
       return;
     }
     try {
-      await restored.load(vscode.Uri.parse(state.file, true), { restore: true, configuration: state.configuration });
+      const file = vscode.Uri.parse(state.file, true);
+      if (state.emulation && file.scheme === 'file') EmulatorPanel.try(file.fsPath, state.emulation, state.configuration);
+      await restored.load(file, { restore: true, configuration: state.configuration });
     } catch {
       restored.post({ type: 'restoreFailed' });
       void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the emulator starts without a program.', state.file));
@@ -80,6 +86,16 @@ export class EmulatorPanel {
   static choiceFor(file: string): string | undefined {
     const choice = EmulatorPanel.choices.get(path.dirname(file));
     return choice !== undefined && configurationsOf(path.dirname(file)).includes(choice) ? choice : undefined;
+  }
+
+  /** Other settings for a program until it gets new ones, in the tab or in its retro.json. */
+  private static try(file: string, emulation: Emulation, configuration = EmulatorPanel.choiceFor(file)): void {
+    EmulatorPanel.trials.set(file, { emulation, instead: EmulatorPanel.savedFor(file, configuration) });
+  }
+
+  private static savedFor(file: string, configuration?: string): string {
+    const { program: _p, symbols: _s, configurations: _c, ...rest } = resolveProgram(file, configuration).manifest ?? { configurations: [] };
+    return JSON.stringify(rest);
   }
 
   static get active(): EmulatorPanel | undefined {
@@ -105,6 +121,16 @@ export class EmulatorPanel {
           break;
         case 'configure':
           this.configure(msg.name);
+          break;
+        case 'emulate':
+          void this.report(this.emulate(msg.emulation, msg.save));
+          break;
+        case 'kickstarts':
+          void this.report(this.changeKickstarts(msg.use));
+          break;
+        case 'open':
+          if (msg.what === 'settings') void vscode.commands.executeCommand('workbench.action.openSettings', 'retroEmulator');
+          else if (this.file) void vscode.window.showTextDocument(vscode.Uri.file(path.join(path.dirname(this.file), MANIFEST)), { viewColumn: vscode.ViewColumn.One });
           break;
         case 'debugEvent':
           this.debugEvents.fire(msg.event);
@@ -177,22 +203,67 @@ export class EmulatorPanel {
     const local = file.scheme === 'file';
     const found = local ? resolveProgram(file.fsPath, configuration ?? EmulatorPanel.choiceFor(file.fsPath)) : undefined;
     if (found && found.program !== file.fsPath) file = vscode.Uri.file(found.program);
-    const { program: _p, symbols: _s, configuration: chosen, configurations = [], ...emulation } = found?.manifest ?? {};
+    const { program: _p, symbols: _s, configuration: chosen, configurations = [], ...saved } = found?.manifest ?? {};
     this.file = local ? file.fsPath : undefined;
+    this.computer = undefined;
+    const trial = this.file === undefined ? undefined : EmulatorPanel.trials.get(this.file);
+    const unsaved = trial !== undefined && trial.instead === EmulatorPanel.savedFor(this.file!, chosen);
+    if (trial && !unsaved) EmulatorPanel.trials.delete(this.file!); // the retro.json is newer
+    const emulation = unsaved ? trial.emulation : saved;
     if (chosen !== undefined) EmulatorPanel.choices.set(path.dirname(file.fsPath), chosen);
     // readFile returns a Buffer, which postMessage transfers as a JSON object instead of bytes.
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
     const name = path.basename(file.path);
     const system = kickstartFor(computerFor(name, data, emulation));
-    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, restore });
+    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, kickstart: describeKickstart(system), unsaved, manifest: found?.manifest !== undefined, restore });
     this.loaded.fire();
   }
 
   /** Starts a computer without a program. */
   boot(computer: Computer, restore = false): void {
     this.file = undefined;
-    this.post({ type: 'boot', computer, system: kickstartFor(computer), restore });
+    this.computer = computer;
+    const system = kickstartFor(computer);
+    this.post({ type: 'boot', computer, system, kickstart: describeKickstart(system), restore });
     this.loaded.fire();
+  }
+
+  private async report(action: Promise<void>): Promise<void> {
+    try { await action; } catch (e) { void vscode.window.showErrorMessage(`Retro Emulator: ${(e as Error).message}`); }
+  }
+
+  /** Settings from the tab: only for now, or for good in the retro.json. */
+  private async emulate(emulation: Computer, save?: 'here' | 'as'): Promise<void> {
+    const { file } = this;
+    if (!file) { this.boot(emulation); return; }
+    const folder = path.dirname(file);
+    const from = EmulatorPanel.choiceFor(file) ?? configurationsOf(folder)[0];
+    if (!save) {
+      EmulatorPanel.try(file, emulation);
+    } else {
+      const name = save === 'here' ? from : (await vscode.window.showInputBox({
+        title: t('New configuration in the retro.json'), prompt: t('A name such as "AGA" or "NTSC". The tab offers all configurations, and tests run in every one.'),
+        validateInput: (v) => (!v.trim() ? t('A name is needed.') : configurationsOf(folder).includes(v.trim()) ? t('This name already exists.') : undefined),
+      }))?.trim();
+      if (save === 'as' && !name) return;
+      const manifest = saveManifest(folder, emulation, { configuration: name, from, program: path.basename(file) });
+      EmulatorPanel.trials.delete(file);
+      if (name) EmulatorPanel.choices.set(folder, name);
+      vscode.window.setStatusBarMessage(t('Saved in {0}', vscode.workspace.asRelativePath(manifest)), 5000);
+    }
+    this.again(file);
+  }
+
+  private async changeKickstarts(use: 'folder' | 'aros'): Promise<void> {
+    if (use === 'aros') await setFolder(undefined);
+    else if (!(await chooseKickstarts())) return;
+    if (this.file) this.again(this.file);
+    else if (this.computer) this.boot(this.computer);
+  }
+
+  /** Starts the program again in the same way, with or without debugger. own: the program of the manifest before the change. */
+  private again(file: string, own = readManifest(path.dirname(file), EmulatorPanel.choiceFor(file))?.program): void {
+    EmulatorPanel.configured.fire(own && path.relative(own, file) === '' ? path.join(path.dirname(file), MANIFEST) : file);
   }
 
   /** The same program in another variant; the variants can also name different programs. */
@@ -202,8 +273,9 @@ export class EmulatorPanel {
     const folder = path.dirname(file);
     try {
       const own = readManifest(folder, EmulatorPanel.choiceFor(file))?.program;
+      EmulatorPanel.trials.delete(file);
       EmulatorPanel.choices.set(folder, name);
-      EmulatorPanel.configured.fire(own && path.relative(own, file) === '' ? path.join(folder, MANIFEST) : file);
+      this.again(file, own);
     } catch (e) {
       void vscode.window.showErrorMessage(`Retro Emulator: ${(e as Error).message}`);
     }
@@ -280,6 +352,23 @@ export class EmulatorPanel {
     color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent);
   }
   #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  #settings { max-height: 60%; overflow: auto; padding: 8px 12px; font: 13px var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border-top: 1px solid var(--vscode-panel-border, transparent); }
+  #settings[hidden], #settings [hidden] { display: none; }
+  #settings .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
+  #settings label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  #settings label span { color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #settings select { font: inherit; height: 26px; min-width: 0; padding: 0 4px; border-radius: 2px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); }
+  #settings select.changed { border-color: var(--vscode-focusBorder); }
+  #settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+  #settings .row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #settings .note { color: var(--vscode-descriptionForeground); }
+  #settings button { font: inherit; min-height: 26px; padding: 0 10px; border: none; border-radius: 2px; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  #settings button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  #settings button[type=submit] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  #settings button[type=submit]:hover { background: var(--vscode-button-hoverBackground); }
+  #settings button.link { padding: 0; background: none; color: var(--vscode-textLink-foreground); }
+  #settings button:focus-visible, #settings select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  body.fullscreen #settings { position: absolute; left: 0; right: 0; bottom: 32px; z-index: 1; }
   /* Fullscreen: picture only; the toolbar appears on mouse movement. */
   body.fullscreen { background: #000; }
   body.fullscreen #bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--vscode-editor-background); transition: opacity .2s; }
@@ -293,6 +382,20 @@ export class EmulatorPanel {
 </head>
 <body>
 <div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
+<form id="settings" aria-label="${text(t('Settings'))}" hidden>
+  <div class="fields" id="fields"></div>
+  <div class="row" id="kickstart"><span id="rom"></span>
+    <button type="button" id="romFolder">${text(t('Choose folder with ROMs …'))}</button>
+    <button type="button" id="romNone">${text(t('Use AROS'))}</button></div>
+  <div class="row">
+    <button type="submit" title="${text(t('Starts the computer again with these settings, without writing them down.'))}">${text(t('Start'))}</button>
+    <button type="button" id="save">${text(t('Save in retro.json'))}</button>
+    <button type="button" id="saveAs">${text(t('Save as new configuration …'))}</button>
+    <span class="note" id="unsaved" hidden>${text(t('These settings are not in the retro.json.'))}</span>
+    <button type="button" class="link" id="openManifest">${text(t('Open retro.json'))}</button>
+    <button type="button" class="link" id="openSettings">${text(t('All settings of the extension'))}</button>
+  </div>
+</form>
 <div id="bar" role="toolbar" aria-label="Emulator">
   ${button('pause', 'debug-pause', t('Pause'))}
   ${button('reset', 'debug-restart', t('Reset'))}
@@ -309,6 +412,7 @@ export class EmulatorPanel {
   </select></label>
   <span id="drive" role="img" title="${text(t('Drive idle'))}" aria-label="${text(t('Drive idle'))}"><i class="codicon codicon-save"></i><i class="led"></i></span>
   <span id="status">${text(t('Loading core …'))}</span>
+  ${button('settingsButton', 'settings-gear', t('Settings: computer, memory, Kickstart'))}
   ${button('fullscreen', 'screen-full', t('Fullscreen'))}
 </div>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>

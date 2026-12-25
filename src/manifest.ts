@@ -1,7 +1,8 @@
 // retro.json in the folder of a program: which computer it needs. Schema: schemas/retro.schema.json.
 import * as fs from 'fs';
 import * as path from 'path';
-import { AMIGA_ENTRIES, MACHINES, modelOf, type Emulation } from './core/libretro/machines';
+import { canZorro3, CHOICE_KEYS } from './core/libretro/choices';
+import { AMIGA_ENTRIES, MACHINES, type Emulation } from './core/libretro/machines';
 import { isExecutableFile } from './debug/hunks';
 import { t } from './l10n';
 
@@ -27,11 +28,15 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** The manifest of this folder; undefined if there is none. configuration: one of its variants, otherwise the first one. */
 export function readManifest(folder: string, configuration?: string): Manifest | undefined {
   const file = path.join(folder, MANIFEST);
-  if (!fs.existsSync(file)) return undefined;
+  return fs.existsSync(file) ? parseManifest(file, fs.readFileSync(file, 'utf8'), configuration) : undefined;
+}
+
+function parseManifest(file: string, text: string, configuration?: string): Manifest {
+  const folder = path.dirname(file);
   const fail = (why: string) => new Error(`${file}: ${why}`);
   let data: unknown;
   try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = JSON.parse(text);
   } catch (e) { throw fail((e as Error).message); }
   checkEntries(data, fail, Object.keys(properties()));
   const { configurations: variants, ...common } = data as Entries;
@@ -50,6 +55,46 @@ export function readManifest(folder: string, configuration?: string): Manifest |
   delete (emulation as { $schema?: string }).$schema;
   const near = (f?: string) => f && path.resolve(folder, f);
   return { ...emulation, program: near(program), symbols: near(symbols), configuration: chosen, configurations: names };
+}
+
+/**
+ * The text of a manifest with other settings; everything else in it stays. configuration: the variant that gets them, a new
+ * one if there is none of this name. from: the variant whose other entries a new one takes over. program: for a new file.
+ */
+export function changeManifest(text: string | undefined, emulation: Emulation, { configuration, from, program }: { configuration?: string; from?: string; program?: string } = {}): string {
+  const { configurations: old, ...data } = (text === undefined ? {} : JSON.parse(text)) as Entries;
+  const common = data as Record<string, unknown>;
+  let variants = old as Record<string, Record<string, unknown>> | undefined;
+  if (configuration !== undefined) {
+    variants ??= { [t('Default')]: {} }; // the first one is what was there before
+    variants[configuration] ??= Object.fromEntries(Object.entries(variants[from ?? ''] ?? {}).filter(([key]) => !(CHOICE_KEYS as readonly string[]).includes(key)));
+  }
+  const own = configuration === undefined ? common : variants![configuration];
+  for (const key of CHOICE_KEYS) {
+    const value = emulation[key];
+    if (own === common) {
+      if (value === undefined) delete common[key]; else common[key] = value;
+    } else if (value === common[key]) delete own[key];
+    else if (value !== undefined) own[key] = value;
+    else {
+      // The others have it from above; this one cannot take it back, so it moves to them.
+      for (const other of Object.values(variants!)) if (other !== own && !(key in other)) other[key] = common[key];
+      delete common[key];
+      delete own[key];
+    }
+  }
+  if (text === undefined && program !== undefined) common.program = program;
+  const indent = /^([ \t]+)"/m.exec(text ?? '')?.[1] ?? '  ';
+  return `${JSON.stringify({ ...common, ...(variants && { configurations: variants }) }, null, indent)}\n`;
+}
+
+/** Writes settings into the manifest next to a program. A mistake is noticed before the file is touched. */
+export function saveManifest(folder: string, emulation: Emulation, options: Parameters<typeof changeManifest>[2]): string {
+  const file = path.join(folder, MANIFEST);
+  const text = changeManifest(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined, emulation, options);
+  parseManifest(file, text, options?.configuration);
+  fs.writeFileSync(file, text);
+  return file;
 }
 
 /** The variants of the manifest in this folder. */
@@ -82,7 +127,7 @@ function checkMachine(entries: Emulation, fail: (why: string) => Error): void {
   if (sid && !info.sid) throw wrong('sid');
   if (video && info.fixedVideo) throw wrong('video');
   if (amiga && machine !== 'amiga') throw wrong(amiga);
-  if (entries.zorro3Ram && /^680[01]0$/.test(entries.cpu ?? (/^A(500\+?|600|2000)$/.test(modelOf({ machine, model })!) ? '68000' : '68020'))) throw fail(t('"{0}" needs a CPU from 68020 on.', 'zorro3Ram'));
+  if (entries.zorro3Ram && !canZorro3({ ...entries, machine })) throw fail(t('"{0}" needs a CPU from 68020 on.', 'zorro3Ram'));
   if (joystick && !info.ports.includes(joystick)) throw wrong(`joystick: ${joystick}`);
   if (ramExpansion && !info.ram?.includes(ramExpansion)) throw wrong(`ramExpansion: ${ramExpansion}`);
 }
