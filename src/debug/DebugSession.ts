@@ -7,10 +7,11 @@ import { compileSteps, StepError } from '../test/compile';
 import { parseTestFile, type Step } from '../test/format';
 import { describeFormatError, describeState, type TestEvent } from '../test/runner';
 import type { ScriptFailure } from '../test/script';
-import { parseConditions } from './conditions';
+import { describeAccess } from './access';
+import { ACCESS_NAMES, parseConditions } from './conditions';
 import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
 import { evaluateExpression, parseExpression, type Expr } from './expression';
-import type { BreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
+import type { BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
 import { describeVic, type HardwareValue } from './vic';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
@@ -30,7 +31,7 @@ const TEST_FRAME = 1000;
 const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
-const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed') })[r];
+const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
 
@@ -62,6 +63,9 @@ export class DebugSession {
   private configured = false;
   private ended = false;
   private entry: number | undefined;
+  private programStart: number | undefined;
+  private dataRequested: DAP.DataBreakpoint[] = [];
+  private dataBreakpoints: DataBreakpointSpec[] = [];
   private readonly requested = new Map<string, DAP.SourceBreakpoint[]>();
   private readonly sourceBreakpoints = new Map<string, BreakpointSpec[]>();
   private instructionBreakpoints: BreakpointSpec[] = [];
@@ -136,6 +140,14 @@ export class DebugSession {
     }
     this.state = null;
     if (e.event === 'stopped' && e.reason === 'test') { void this.testFailed(); return; }
+    if (e.event === 'stopped' && e.access) {
+      const text = describeAccess(e.access, this.symbols);
+      const line = this.symbols.lineAt(e.access.pc);
+      // The C64 is already behind the instruction, so say where it was.
+      this.event('output', { category: 'console', output: text + '\n', ...(line && { line: line.line, source: { name: path.basename(line.file), path: line.file } }) });
+      this.event('stopped', { reason: 'data breakpoint', description: reasonText('data'), text, threadId: THREAD, allThreadsStopped: true });
+      return;
+    }
     if (e.event === 'continued') this.event('continued', { threadId: THREAD, allThreadsContinued: true });
     else this.event('stopped', { reason: e.reason, description: reasonText(e.reason), threadId: THREAD, allThreadsStopped: true });
   }
@@ -161,6 +173,8 @@ export class DebugSession {
             supportsConfigurationDoneRequest: true,
             supportsDisassembleRequest: true,
             supportsInstructionBreakpoints: true,
+            supportsDataBreakpoints: true,
+            supportsDataBreakpointBytes: true,
             supportsConditionalBreakpoints: true,
             supportsHitConditionalBreakpoints: true,
             supportsLogPoints: true,
@@ -187,6 +201,7 @@ export class DebugSession {
           this.failure = undefined;
           if (this.args.test) { this.readTest(); await this.sendTest(); }
           for (const [file, list] of this.requested) this.resolveBreakpoints(file, list);
+          this.resolveData();
           await this.run();
         }
         return;
@@ -198,6 +213,13 @@ export class DebugSession {
         return;
       case 'setBreakpoints': return { body: { breakpoints: await this.setBreakpoints(a) } };
       case 'setInstructionBreakpoints': return { body: { breakpoints: await this.setInstructionBreakpoints(a) } };
+      case 'dataBreakpointInfo': return { body: await this.dataBreakpointInfo(a) };
+      case 'setDataBreakpoints': {
+        this.dataRequested = a.breakpoints;
+        const breakpoints = this.resolveData();
+        await this.applyBreakpoints();
+        return { body: { breakpoints } };
+      }
       case 'setExceptionBreakpoints': return;
       case 'exceptionInfo': {
         const { message, expected } = this.failure ?? { message: '' };
@@ -250,8 +272,9 @@ export class DebugSession {
     if (launch) {
       if (!args.program) throw new Error(t('"program" is missing in the launch configuration.'));
       const data = await this.readFile(args.program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
+      this.programStart = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
-        this.entry = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
+        this.entry = this.programStart;
         if (this.entry === undefined && !args.test) this.log(t('No program start found (no SYS line), the C64 will not stop at entry.'));
       }
     }
@@ -306,7 +329,57 @@ export class DebugSession {
     if (!this.configured) return;
     // Same address twice: the source breakpoint wins, it may have a condition.
     const list = [...new Map([this.instructionBreakpoints, ...this.sourceBreakpoints.values()].flat().map((b) => [b.addr, b])).values()];
-    await this.target.request({ op: 'breakpoints', list, entry });
+    await this.target.request({ op: 'breakpoints', list, entry, data: this.dataBreakpoints, start: this.programStart ?? null });
+  }
+
+  /** What the user clicked: a variable, an address or an expression such as [counter] or w[$0314]. */
+  private async dataBreakpointInfo(a: DAP.DataBreakpointInfoArguments & { asAddress?: boolean; bytes?: number }): Promise<DAP.DataBreakpointInfoResponse['body']> {
+    const none = (why: string) => ({ dataId: null, description: why });
+    let name = a.name.trim();
+    let len = a.bytes ?? 1;
+    if (a.variablesReference && !a.asAddress) {
+      if (a.variablesReference === SCOPE.registers) return none(t('{0} is not in memory.', a.name));
+      if (a.variablesReference !== SCOPE.symbols) {
+        const at = (await this.variables(a.variablesReference)).find((v) => v.name === a.name)?.memoryReference;
+        if (!at) return none(t('{0} is not in memory.', a.name));
+        name = '$' + hex(Number(at), 4);
+      }
+    } else if (!this.symbols.labels.has(name) && parseNumber(name) === undefined) {
+      try {
+        const e = this.parse(name);
+        if (e.t !== 'mem') return none(t('{0} is not in memory.', a.name));
+        const regs = (await this.current()).registers;
+        const mem = await this.memory();
+        name = '$' + hex(evaluateExpression(e.at, { reg: (n) => regs[n], byte: (x) => mem[x] }), 4);
+        if (e.word) len = 2;
+      } catch (e) { return none((e as Error).message); }
+    }
+    const addr = this.dataAddress(name);
+    if (addr === undefined || addr + len > 0x10000) return none(t('Outside of memory: {0}', a.name));
+    const label = this.symbols.labels.has(name);
+    // With the label in the id, the breakpoint moves along when the program is rebuilt.
+    const id = label ? name : '$' + hex(addr, 4);
+    return { dataId: `${id}:${len}`, description: `${label ? `${name} ($${hex(addr, 4)})` : id}${len > 1 ? t(', {0} bytes', len) : ''}`, accessTypes: ['write', 'read', 'readWrite'], canPersist: true };
+  }
+
+  private dataAddress(name: string): number | undefined {
+    const addr = this.symbols.labels.get(name) ?? parseNumber(name);
+    return addr === undefined || addr < 0 || addr > 0xffff ? undefined : addr;
+  }
+
+  private resolveData(): DAP.Breakpoint[] {
+    this.dataBreakpoints = [];
+    return this.dataRequested.map((b): DAP.Breakpoint => {
+      const [, name, len] = /^(.*):(\d+)$/.exec(b.dataId) ?? [, b.dataId, '1'];
+      const addr = this.dataAddress(name!);
+      if (addr === undefined) return { verified: false, message: t('Unknown: {0}', name!) };
+      try {
+        this.dataBreakpoints.push({ addr, len: Number(len), access: b.accessType ?? 'write', ...parseConditions(b, this.symbols.labels, ACCESS_NAMES) });
+        return { verified: true };
+      } catch (e) {
+        return { verified: false, message: (e as Error).message };
+      }
+    });
   }
 
   private async setBreakpoints(a: DAP.SetBreakpointsArguments): Promise<DAP.Breakpoint[]> {

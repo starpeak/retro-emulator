@@ -77,6 +77,12 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.match(await call('disassemble', { at: 'count', count: 2 }), /^count:\n +\$081F +EE 2C 08 +INC \$082C +; counter\n/);
     await call('breakpoints', { list: [{ at: 'count', log: 'Counter {[counter]}', hit: '% 100' }] });
     assert.match(await call('run', { frames: 100 }), /No stop after 100 frames[^]*Log \(last 50 of \d+\):\n +Counter \$/);
+    assert.match(await call('breakpoints', { list: [{ at: 'counter', on: 'write' }, { at: '$0400', on: 'access', length: 40 }] }), /write to \$082C counter[^]*access to \$0400, 40 bytes/);
+    assert.match(await call('run', {}), /Stopped at data breakpoint[^]*counter \(\$082C\) written: [^]* by \$081F count \(demo\.asm:19\)/);
+    await call('breakpoints', { list: [{ at: 'counter', on: 'write', log: '{old} to {new}' }] });
+    assert.match(await call('run', {}), /No stop[^]*\$.. to \$../);
+    assert.match(await call('start', { program: fixture, breakpoints: [{ at: 'counter', on: 'write' }] }), /Stopped at data breakpoint[^]*\$00 → \$01/);
+    await fails('breakpoints', { list: [{ at: 'counter', on: 'jump' }] }, /only execute/);
     await fails('breakpoints', { list: [{ at: 'nowhere' }] }, /Unknown: nowhere/);
     await fails('breakpoints', { list: [{ at: 'other.asm:3' }] }, /Available: demo\.asm/);
     await fails('write_memory', { at: '$0400', bytes: [256] }, /0 to 255/);

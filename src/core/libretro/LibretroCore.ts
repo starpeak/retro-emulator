@@ -3,7 +3,7 @@
 // See ADR-EMU-0005.
 
 import { t } from '../../l10n';
-import type { EmulatorCore, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
+import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
 export interface CoreModule {
@@ -28,6 +28,8 @@ export interface CoreModule {
   _frontend_debug_resume?(): void;
   _frontend_debug_step?(): number;
   _frontend_debug_breakpoint?(addr: number, on: number): void;
+  _frontend_debug_watch?(addr: number, mode: number): void;
+  _frontend_debug_take_accesses?(out: number): number;
   _frontend_debug_registers?(out: number): void;
   _frontend_debug_set_register?(index: number, value: number): void;
   _frontend_debug_clock?(): number;
@@ -91,7 +93,8 @@ const MEMORY_SYSTEM_RAM = 2;
 /** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
 export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
 
-const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause'];
+const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause', 'watch'];
+const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
 const WRITABLE_REGISTERS = 6;
 const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4 };
@@ -268,6 +271,24 @@ export class LibretroCore implements EmulatorCore {
 
   clearBreakpoint(addr: number): void {
     this.debug('_frontend_debug_breakpoint')(addr, 0);
+  }
+
+  watch(addr: number, read: boolean, write: boolean): void {
+    this.debug('_frontend_debug_watch')(addr, (read ? 1 : 0) | (write ? 2 : 0));
+  }
+
+  takeAccesses(): MemoryAccess[] {
+    const { M } = this;
+    const take = this.debug('_frontend_debug_take_accesses');
+    const ptr = M._malloc(MAX_ACCESSES * 5 * 4);
+    try {
+      return Array.from({ length: take(ptr) }, (_, i) => {
+        const [addr, write, value, old, pc] = [0, 1, 2, 3, 4].map((n) => M.getValue(ptr + (i * 5 + n) * 4, 'i32'));
+        return { addr, write: write !== 0, value, old, pc };
+      });
+    } finally {
+      M._free(ptr);
+    }
   }
 
   /** C64: pc, a, x, y, sp, p, plus rasterLine and rasterCycle (read-only). */

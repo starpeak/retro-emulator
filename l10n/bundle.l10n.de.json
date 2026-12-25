@@ -131,5 +131,10 @@
   "expected: {0}": "erwartet: {0}",
   "There is no test \"{0}\".": "Es gibt keinen Test \"{0}\".",
   "This line does not belong to the running test.": "Diese Zeile gehört nicht zum laufenden Test.",
-  "Debug C64 tests": "C64-Tests debuggen"
+  "Debug C64 tests": "C64-Tests debuggen",
+  "Data breakpoint": "Daten-Breakpoint",
+  "{0} written: {1} → {2} by {3}": "{0} geschrieben: {1} → {2} durch {3}",
+  "{0} read: {1} by {2}": "{0} gelesen: {1} durch {2}",
+  "{0} is not in memory.": "{0} liegt nicht im Speicher.",
+  ", {0} bytes": ", {0} Bytes"
 }

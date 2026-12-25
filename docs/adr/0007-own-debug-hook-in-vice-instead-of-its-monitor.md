@@ -25,7 +25,8 @@ Option 2. [`wasm/patches/vice-debug.patch`](../../wasm/patches/vice-debug.patch)
 the interrupt handling and before the next instruction is fetched;
 [`wasm/frontend/vice_debug.c`](../../wasm/frontend/vice_debug.c) contains the logic.
 [`LibretroCore`](../../src/core/libretro/LibretroCore.ts) offers it through `EmulatorCore`
-(ADR-EMU-0003). On a halt `runFrame()` ends early and returns the reason.
+(ADR-EMU-0003). For watchpoints the access functions of the CPU core report reads and writes of
+watched addresses, and the hook halts before the next instruction. On a halt `runFrame()` ends early and returns the reason.
 
 ## Consequences
 
@@ -34,5 +35,7 @@ the interrupt handling and before the next instruction is fetched;
 - Without a debugger the hook costs one check per instruction; no difference measured
   (`test/debug.cjs`).
 - Cost: the patch has to fit with every update of the submodule; otherwise `wasm/build.sh` aborts.
-- Follow-up: watchpoints, conditions, messages for the core in the tab (ADR-EMU-0006), the same for
+- A watchpoint halts behind the instruction, not before it; the report contains its address. Data moved by
+  the VIC, a REU or VICE's own loading routines is not seen.
+- Follow-up: messages for the core in the tab (ADR-EMU-0006), the same for
   PUAE.

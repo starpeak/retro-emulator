@@ -36,10 +36,67 @@ index d00e6ba..1b2fbe4 100644
          opcode_t opcode;
  #if defined (DEBUG) || defined (FEATURE_CPUMEMHISTORY)
 diff --git a/vice/src/mainc64cpu.c b/vice/src/mainc64cpu.c
-index 99360d7..e8b1944 100644
+index 99360d7..1476ed9 100644
 --- a/vice/src/mainc64cpu.c
 +++ b/vice/src/mainc64cpu.c
-@@ -729,6 +729,24 @@ void maincpu_resync_limits(void)
+@@ -356,10 +356,28 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ 
+ #endif /* FEATURE_CPUMEMHISTORY */
+ 
++/* Frontend watchpoints, see wasm/frontend/vice_debug.c */
++extern int frontend_debug_watching;
++extern void frontend_debug_access(unsigned int addr, int write, uint8_t value);
++
+ inline static uint8_t mem_read_check_ba(unsigned int addr)
+ {
++    uint8_t value;
++
+     check_ba();
+-    return (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
++    value = (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 0, value);
++    }
++    return value;
++}
++
++inline static void mem_write_watched(unsigned int addr, uint8_t value)
++{
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 1, value);
++    }
++    (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), value);
+ }
+ 
+ inline static uint8_t mem_read_check_ba_dummy(unsigned int addr)
+@@ -371,7 +389,7 @@ inline static uint8_t mem_read_check_ba_dummy(unsigned int addr)
+ #ifndef STORE
+ #define STORE(addr, value) \
+     if (reu_dma_triggered == 0) { \
+-        (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), (uint8_t)(value)); \
++        mem_write_watched((addr), (uint8_t)(value)); \
+         if (addr == 0xff00) { \
+             reu_dma(-1); \
+         } \
+@@ -413,7 +431,7 @@ inline static uint8_t mem_read_check_ba_dummy(unsigned int addr)
+ 
+ #ifndef STORE_ZERO
+ #define STORE_ZERO(addr, value) \
+-    (*_mem_write_tab_ptr[0])((uint16_t)(addr), (uint8_t)(value))
++    mem_write_watched((addr) & 0xff, (uint8_t)(value))
+ #endif
+ 
+ #ifndef STORE_ZERO_DUMMY
+@@ -434,7 +452,7 @@ inline static uint8_t mem_read_check_ba_dummy(unsigned int addr)
+ /* Route stack operations through read/write handlers */
+ 
+ #ifndef PUSH
+-#define PUSH(val) (*_mem_write_tab_ptr[0x01])((uint16_t)(0x100 + (reg_sp--)), (uint8_t)(val))
++#define PUSH(val) mem_write_watched(0x100 + (reg_sp--), (uint8_t)(val))
+ #endif
+ 
+ #ifndef PULL
+@@ -729,6 +747,24 @@ void maincpu_resync_limits(void)
  }
  
  #ifdef __LIBRETRO__

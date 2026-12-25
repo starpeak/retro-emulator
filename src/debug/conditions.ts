@@ -5,8 +5,11 @@ import type { BreakpointSpec } from './protocol';
 
 export interface ConditionInput { condition?: string; hitCondition?: string; logMessage?: string }
 
-export function parseConditions(b: ConditionInput, labels: ReadonlyMap<string, number>): Omit<BreakpointSpec, 'addr'> {
-  const parse = (text: string): Expr => parseExpression(text, labels);
+/** What conditions of data breakpoints know besides the registers. */
+export const ACCESS_NAMES = ['new', 'old'];
+
+export function parseConditions(b: ConditionInput, labels: ReadonlyMap<string, number>, names: readonly string[] = []): Omit<BreakpointSpec, 'addr'> {
+  const parse = (text: string): Expr => parseExpression(text, labels, names);
   const out: Omit<BreakpointSpec, 'addr'> = {};
   if (b.condition?.trim()) out.condition = parse(b.condition);
   if (b.hitCondition?.trim()) {

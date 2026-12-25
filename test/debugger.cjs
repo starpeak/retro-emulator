@@ -315,6 +315,63 @@ test "bad"
     fs.rmSync(path.dirname(own), { recursive: true });
   });
 
+  await test('Data breakpoints: who writes, read, condition, steps, rebuilt program, info', async () => {
+    const c = new Client();
+    await c.req('initialize', {});
+    await c.req('launch', { program: file('demo.prg') });
+    await c.event('initialized');
+    const set = async (...list) => (await c.req('setDataBreakpoints', { breakpoints: list })).breakpoints.map((b) => b.verified || b.message);
+    const stopped = async () => { const e = await c.event('stopped'); return [e.reason, e.text]; };
+    // Set before the start: neither the memory test nor loading the program may stop.
+    assert.deepEqual(await set({ dataId: 'counter:1', accessType: 'write' }, { dataId: 'gone:1' }), [true, 'Unknown: gone']);
+    await c.req('configurationDone');
+    assert.deepEqual(await stopped(), ['data breakpoint', 'counter ($082C) written: $00 → $01 by $081F count (demo.asm:19)']);
+    assert.equal(await c.line(), 20); // halted behind the instruction
+    const outputs = c.events.filter((e) => e.event === 'output').map((e) => [e.body.line, e.body.output]);
+    assert.ok(outputs.some(([line, text]) => line === 19 && /written/.test(text)));
+    await set({ dataId: 'counter:1', accessType: 'write', condition: 'new == 5 && old == 4' });
+    await c.req('continue', { threadId: 1 });
+    assert.match((await stopped())[1], /\$04 → \$05/);
+    await set(); // the count belongs to the breakpoint and would go on
+    await set({ dataId: 'counter:1', accessType: 'write', hitCondition: '3' });
+    await c.req('continue', { threadId: 1 });
+    assert.match((await stopped())[1], /\$07 → \$08/);
+    // Stepping over the call that writes.
+    await set({ dataId: '$082C:1', accessType: 'write' });
+    await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: [{ line: 13 }] });
+    await c.req('continue', { threadId: 1 });
+    assert.equal((await stopped())[0], 'breakpoint');
+    assert.equal(await c.step('next'), 'data breakpoint');
+    await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: [] });
+    // Border: the read half of nothing, only writes; the program sets it once per round.
+    assert.deepEqual(await set({ dataId: '$D020:1', accessType: 'read' }), [true]);
+    await c.req('continue', { threadId: 1 });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(!c.events.some((e) => e.event === 'stopped'));
+    await set({ dataId: '$D01F:2', accessType: 'write' });
+    assert.match((await stopped())[1], /^\$D020 written: \$.. → \$05 by /);
+    // What can be watched.
+    const info = async (name, variablesReference, more = {}) => { const i = await c.req('dataBreakpointInfo', { name, variablesReference, ...more }); return [i.dataId, i.description]; };
+    assert.deepEqual(await info('counter', 2), ['counter:1', 'counter ($082C)']);
+    assert.deepEqual(await info('A', 1), [null, 'A is not in memory.']);
+    assert.deepEqual(await info('Border', 3), ['$D020:1', '$D020']);
+    assert.deepEqual(await info('0x0400', undefined, { asAddress: true, bytes: 40 }), ['$0400:40', '$0400, 40 bytes']);
+    assert.deepEqual(await info('w[$0314]'), ['$0314:2', '$0314, 2 bytes']);
+    assert.deepEqual(await info('[counter + 1]'), ['$082D:1', '$082D']);
+    assert.equal((await info('0xFFFF', undefined, { asAddress: true, bytes: 2 }))[0], null);
+    assert.match((await set({ dataId: 'counter:1', condition: 'nope' }))[0], /Unknown: nope/);
+    // Restart: off while loading, then on again.
+    await set({ dataId: 'counter:1', accessType: 'write' });
+    await c.req('restart', {});
+    c.events.length = 0;
+    assert.match((await stopped())[1], /\$00 → \$01/);
+    await set();
+    await c.req('continue', { threadId: 1 });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!c.events.some((e) => e.event === 'stopped'));
+    await c.close();
+  });
+
   await test('Pause, continue, restart, disconnect; a stop in the KERNAL reports missing source', async () => {
     const c = new Client();
     await c.launch({ program: file('demo.prg'), stopOnEntry: true }, [], file('demo.asm'));

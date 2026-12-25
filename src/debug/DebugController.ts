@@ -2,10 +2,10 @@
 // need a message per instruction. No dependency on Node, VS Code or the DOM.
 import { t } from '../l10n';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
-import type { Registers } from '../core/EmulatorCore';
+import type { MemoryAccess, Registers } from '../core/EmulatorCore';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
-import type { BreakpointSpec, CallFrame, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
+import type { BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
 
 const JSR = 0x20;
 /** Single steps per frame before the caller gets control again. */
@@ -14,6 +14,8 @@ const STEP_BUDGET = 20000;
 const LOG_LIMIT = 100;
 /** A program without a known start: frames after the autostart until the test begins. */
 const START_FRAMES = 25;
+/** Without anything to load: frames until the BASIC prompt is there. */
+const BOOT_FRAMES = 150;
 /** What an instruction does to the stack pointer; needed to detect interrupts. */
 const SP_DELTA: Record<number, number> = { 0x20: -2, 0x60: 2, 0x40: 3, 0x48: -1, 0x08: -1, 0x68: 1, 0x28: 1 };
 
@@ -30,6 +32,15 @@ const inside = (pc: number, r: [number, number]) => pc >= r[0] && pc <= r[1];
 export class DebugController {
   private core: LibretroCore | null = null;
   private readonly user = new Map<number, BreakpointSpec & { hits: number }>();
+  private data: (DataBreakpointSpec & { hits: number })[] = [];
+  /** Watched in the core: address and mode (1 read, 2 write). */
+  private watches = new Map<number, number>();
+  /** Data breakpoints take effect at this address of a newly loaded program. */
+  private start: number | undefined;
+  /** Program is loading: data breakpoints are off. */
+  private loading: { frames: number; ready: number; seen: boolean } | null = null;
+  /** The access that stops the C64. */
+  private access: MemoryAccess | undefined;
   private logged: { addr: number; text: string }[] = [];
   private dropped = 0;
   private entry: number | undefined;
@@ -55,6 +66,11 @@ export class DebugController {
       core.setBreakpoint(b.addr);
     }
     if (this.entry !== undefined) core.setBreakpoint(this.entry);
+    for (const b of this.data) b.hits = 0;
+    this.watches = new Map();
+    this.access = undefined;
+    this.loading = { frames: 0, ready: 0, seen: false };
+    if (this.start !== undefined) core.setBreakpoint(this.start);
     this.script = null;
     this.failedLine = undefined;
     this.watched = new Set();
@@ -66,16 +82,17 @@ export class DebugController {
     switch (req.op) {
       case 'attach':
         this.attached = true;
+        this.dataReady(); // whatever is running now has long been loaded
         return;
       case 'detach':
-        this.setBreakpoints([], null);
+        this.setBreakpoints([], null, [], null);
         this.setUntil(undefined);
         this.goal = null;
         this.endScript();
         this.stopped = false;
         this.attached = false;
         return;
-      case 'breakpoints': return this.setBreakpoints(req.list, req.entry);
+      case 'breakpoints': return this.setBreakpoints(req.list, req.entry, req.data, req.start);
       case 'continue': return this.resume();
       case 'pause': return this.pause();
       case 'step': return this.step(req);
@@ -123,6 +140,7 @@ export class DebugController {
       }
       if (!core.runFrame()) return this.frameDone();
       const { pc, sp } = core.readRegisters();
+      this.checkData();
       if (this.checkBreakpoint(pc)) return true;
       const until = this.goal?.until;
       if (until && pc === until.pc && sp === until.sp) {
@@ -135,6 +153,13 @@ export class DebugController {
 
   /** Returns true if the C64 is halted afterwards. */
   private frameDone(): boolean {
+    if (this.loading) {
+      const l = this.loading;
+      const busy = this.core!.autostartBusy;
+      l.seen ||= busy;
+      l.ready = ++l.frames > (l.seen ? 20 : BOOT_FRAMES) && !busy ? l.ready + 1 : 0;
+      if (l.ready > START_FRAMES) this.dataReady();
+    }
     this.script?.frame();
     if (this.pending && this.entry === undefined) {
       const p = this.pending;
@@ -238,6 +263,7 @@ export class DebugController {
       }
       core.step();
       const after = core.readRegisters();
+      this.checkData();
       if (this.checkBreakpoint(after.pc)) return;
       const back = this.interrupted(op, before, after);
       if (back) { this.setUntil(back); return; }
@@ -261,6 +287,7 @@ export class DebugController {
   }
 
   private checkBreakpoint(pc: number): boolean {
+    if (this.loading && pc === this.start) this.dataReady();
     if (pc === this.entry) {
       this.entry = undefined;
       if (!this.user.has(pc)) this.core!.clearBreakpoint(pc);
@@ -270,20 +297,53 @@ export class DebugController {
       if (this.stopped || this.script?.callSp !== undefined || this.core!.readRegisters().pc !== pc) return this.stopped;
     } else if (this.script?.arrives(pc, this.core!.readRegisters().sp)) {
       const b = this.user.get(pc);
-      this.script.arrived(b !== undefined && this.hits(b));
+      const own = b !== undefined && this.hits(b);
+      this.script.arrived(own || this.access !== undefined);
+      this.access = undefined; // the return of a call goes on
       return this.stopped;
     }
     const b = this.user.get(pc);
-    if (!b || !this.hits(b)) return false;
+    const own = b !== undefined && this.hits(b);
+    if (!own && !this.access) return false;
     this.stop('breakpoint');
     return true;
   }
 
+  /** Accesses of the last instruction; remembers the first one that is to stop the C64. */
+  private checkData(): void {
+    if (!this.watches.size) return;
+    for (const a of this.core!.takeAccesses()) {
+      for (const b of this.data) {
+        if (a.addr < b.addr || a.addr >= b.addr + b.len || b.access === (a.write ? 'read' : 'write')) continue;
+        if (this.hits(b, a)) this.access ??= a;
+      }
+    }
+  }
+
+  private dataReady(): void {
+    this.loading = null;
+    if (this.core && this.start !== undefined && !this.wanted(this.start)) this.core.clearBreakpoint(this.start);
+    this.watchData();
+  }
+
+  private watchData(): void {
+    const next = new Map<number, number>();
+    if (!this.loading) {
+      for (const b of this.data) {
+        for (let a = b.addr; a < Math.min(b.addr + b.len, 0x10000); a++) next.set(a, (next.get(a) ?? 0) | (b.access === 'read' ? 1 : b.access === 'write' ? 2 : 3));
+      }
+    }
+    if (!this.core) return;
+    for (const a of this.watches.keys()) if (!next.has(a)) this.core.watch(a, false, false);
+    for (const [a, mode] of next) this.core.watch(a, Boolean(mode & 1), Boolean(mode & 2));
+    this.watches = next;
+  }
+
   /** Checks condition and counter; logpoints write and never stop. */
-  private hits(b: BreakpointSpec & { hits: number }): boolean {
+  private hits(b: BreakpointSpec & { hits: number }, access?: MemoryAccess): boolean {
     if (!b.condition && !b.hit && !b.log) return true;
     const core = this.core!;
-    const regs = core.readRegisters();
+    const regs: Registers = { ...core.readRegisters(), ...(access && { new: access.value, old: access.old }) };
     const value = (e: Expr) => evaluateExpression(e, { reg: (n) => regs[n], byte: (a) => core.readMemory(a, 1)[0] });
     if (b.condition && !value(b.condition)) return false;
     b.hits++;
@@ -293,7 +353,7 @@ export class DebugController {
     if (this.logged.length >= LOG_LIMIT) this.dropped++;
     else {
       const show = (v: number) => (v < 0 ? String(v) : `$${v.toString(16).toUpperCase().padStart(v > 0xff ? 4 : 2, '0')}`);
-      this.logged.push({ addr: b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
+      this.logged.push({ addr: access?.pc ?? b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
     }
     return false;
   }
@@ -310,19 +370,28 @@ export class DebugController {
     this.goal = null;
     this.flushLog();
     this.stopped = true;
-    this.emit({ event: 'stopped', reason });
+    const { access } = this;
+    this.access = undefined;
+    this.emit(access && reason === 'breakpoint' ? { event: 'stopped', reason: 'data', access } : { event: 'stopped', reason });
   }
 
-  private setBreakpoints(list: BreakpointSpec[], entry?: number | null): void {
-    const old = [...this.user.keys(), ...(this.entry === undefined ? [] : [this.entry])];
+  private setBreakpoints(list: BreakpointSpec[], entry?: number | null, data?: DataBreakpointSpec[], start?: number | null): void {
+    const old = [...this.user.keys(), this.entry, this.start].filter((a) => a !== undefined);
     const hits = new Map([...this.user].map(([a, b]) => [a, b.hits]));
     this.user.clear();
     for (const b of list) this.user.set(b.addr, { ...b, hits: hits.get(b.addr) ?? 0 });
     if (entry !== undefined) this.entry = entry ?? undefined;
+    if (start !== undefined) this.start = start ?? undefined;
+    if (data) {
+      const same = (a: DataBreakpointSpec, b: DataBreakpointSpec) => a.addr === b.addr && a.len === b.len && a.access === b.access;
+      this.data = data.map((b) => ({ ...b, hits: this.data.find((o) => same(o, b))?.hits ?? 0 }));
+      this.watchData();
+    }
     if (!this.core) return; // setCore catches up
     for (const a of old) if (!this.wanted(a)) this.core.clearBreakpoint(a);
     for (const a of this.user.keys()) this.core.setBreakpoint(a);
     if (this.entry !== undefined) this.core.setBreakpoint(this.entry);
+    if (this.loading && this.start !== undefined) this.core.setBreakpoint(this.start);
   }
 
   private setUntil(until: Goal['until']): void {
@@ -333,7 +402,7 @@ export class DebugController {
   }
 
   private wanted(addr: number): boolean {
-    return this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr || this.watched.has(addr);
+    return this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr || this.watched.has(addr) || (this.loading !== null && this.start === addr);
   }
 
   private state(): DebugState {

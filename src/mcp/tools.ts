@@ -4,9 +4,10 @@ import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
 import type { CoreFactory } from '../core/libretro/LibretroCore';
 import { disassembleRange, flags, hex } from '../debug/disasm6502';
-import type { BreakpointSpec, StepMode } from '../debug/protocol';
+import { describeAccess } from '../debug/access';
+import type { DataAccess, StepMode } from '../debug/protocol';
 import { readVic, screenRows } from '../debug/screen';
-import { Machine, type RunResult } from '../headless/Machine';
+import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
 import { DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
 import { runTestFile } from '../test/runner';
@@ -34,7 +35,9 @@ const BREAKPOINTS: Property = {
     required: ['at'],
     properties: {
       at: { type: 'string', description: AT },
-      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word; a label alone is its address.' },
+      on: { type: 'string', enum: ['execute', 'write', 'read', 'access'], description: 'Default execute. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
+      length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
+      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word; a label alone is its address. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
       log: { type: 'string', description: 'Logpoint: does not stop, writes this text. {expression} is replaced by its value.' },
     },
@@ -60,10 +63,21 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
     return machine;
   };
 
-  const breakpoints = (list: Args[], on: Machine = m()): BreakpointSpec[] => list.flatMap((b) => {
-    if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
-    return on.breakpoint(b.at, { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log });
-  });
+  const ACCESS: Record<string, DataAccess> = { write: 'write', read: 'read', access: 'readWrite' };
+  const breakpoints = (list: Args[], on: Machine = m()): Breakpoints => {
+    const out: Breakpoints = { list: [], data: [] };
+    for (const b of list) {
+      if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
+      const conditions = { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log };
+      const kind = b.on ?? 'execute';
+      if (kind === 'execute') { out.list.push(...on.breakpoint(b.at, conditions)); continue; }
+      if (!Object.hasOwn(ACCESS, kind)) throw new Error(`on: only execute, ${Object.keys(ACCESS).join(', ')}.`);
+      const length = b.length ?? 1;
+      if (!Number.isInteger(length) || length < 1) throw new Error('length: only integers from 1 on.');
+      out.data.push(on.dataBreakpoint(b.at, ACCESS[kind], length, conditions));
+    }
+    return out;
+  };
 
   // --- Texts
 
@@ -100,11 +114,12 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
     ].join('\n');
   }
 
-  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed' };
+  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint' };
   function report(r: RunResult): string {
     const log = r.log.slice(-50);
     return [
       `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / FPS).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
+      ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
       '',
       state(),
@@ -149,13 +164,17 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       run: (a) => report(m().run(a.frames ?? 50)),
     },
     breakpoints: {
-      description: 'Sets breakpoints and logpoints.',
+      description: 'Sets breakpoints, data breakpoints (who writes to this address?) and logpoints.',
       properties: { list: BREAKPOINTS },
       required: ['list'],
       run(a) {
-        const list = breakpoints(a.list);
-        m().setBreakpoints(list);
-        return list.length ? `Set:\n${list.map((b) => `  ${place(b.addr)}`).join('\n')}` : 'No breakpoints left.';
+        const all = breakpoints(a.list);
+        m().setBreakpoints(all);
+        const lines = [
+          ...all.list.map((b) => `  ${place(b.addr)}`),
+          ...all.data.map((b) => `  ${{ write: 'write to', read: 'read from', readWrite: 'access to' }[b.access]} ${place(b.addr)}${b.len > 1 ? `, ${b.len} bytes` : ''}`),
+        ];
+        return lines.length ? `Set:\n${lines.join('\n')}` : 'No breakpoints left.';
       },
     },
     step: {

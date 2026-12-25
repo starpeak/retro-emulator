@@ -1,5 +1,5 @@
 // Between debug adapter (extension host) and DebugController (next to the core).
-import type { MemoryBank, Registers } from '../core/EmulatorCore';
+import type { MemoryAccess, MemoryBank, Registers } from '../core/EmulatorCore';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 import type { Expr } from './expression';
 
@@ -14,12 +14,23 @@ export interface BreakpointSpec {
   log?: (string | Expr)[];
 }
 
+/** Stops after an access to addr to addr + len - 1. Conditions also know `new` and `old`. */
+export interface DataBreakpointSpec extends BreakpointSpec {
+  len: number;
+  access: DataAccess;
+}
+export type DataAccess = 'read' | 'write' | 'readWrite';
+
 export type DebugRequest =
   | { op: 'attach' }
   /** Removes breakpoints, the C64 keeps running. */
   | { op: 'detach' }
-  /** entry: one-time stop at the program start; null clears it, omitted keeps it. */
-  | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null }
+  /**
+   * entry: one-time stop at the program start; null clears it, omitted keeps it.
+   * data: omitted keeps them. start: they take effect once a newly loaded program gets there, because
+   * the memory test of the KERNAL writes everywhere; null: a while after loading.
+   */
+  | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null }
   | { op: 'continue' }
   | { op: 'pause' }
   /**
@@ -39,12 +50,12 @@ export type DebugRequest =
   | { op: 'write'; addr: number; data: Uint8Array }
   | { op: 'register'; name: string; value: number };
 
-export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test';
+export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'data';
 
 export type DebugEvent =
   /** The test is over; after a failure the C64 is halted, reason 'test'. */
   | { event: 'script'; failure?: ScriptFailure }
-  | { event: 'stopped'; reason: StopCause } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
+  | { event: 'stopped'; reason: StopCause; access?: MemoryAccess } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
 
 /** Call site of a subroutine, found on the stack. */
 export interface CallFrame {

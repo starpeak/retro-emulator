@@ -15,7 +15,7 @@
 #include "mos6510.h"
 #include "viciitypes.h"
 
-enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE };
+enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH };
 
 int frontend_debug_active = 0; /* 0: the hook costs only this check */
 int frontend_debug_halted = STOP_NONE;
@@ -29,9 +29,20 @@ static uint8_t breakpoints[0x10000];
 static unsigned int stop_pc = ~0u;
 static CLOCK stop_clk = 0;
 
+/* Watchpoints: the CPU core reports every access while there are any. The access has already happened,
+   so the CPU halts before the next instruction. */
+int frontend_debug_watching = 0; /* number of watched addresses; 0: accesses cost only this check */
+static uint8_t watched[0x10000]; /* 1 read, 2 write */
+static unsigned int current_pc = 0;
+
+#define MAX_ACCESSES 16
+typedef struct { int32_t addr, write, value, old, pc; } access_t;
+static access_t accesses[MAX_ACCESSES]; /* since the last frontend_debug_take_accesses() */
+static int access_count = 0;
+
 static void update_active(void)
 {
-   frontend_debug_active = frontend_debug_halted || stepping || breakpoint_count || frontend_debug_import;
+   frontend_debug_active = frontend_debug_halted || stepping || frontend_debug_watching || breakpoint_count || frontend_debug_import;
 }
 
 /* Called from the CPU loop. Returns 1 to halt before the instruction at pc. */
@@ -39,19 +50,71 @@ int frontend_debug_hook(unsigned int pc)
 {
    pc &= 0xffff;
    if (!frontend_debug_halted) {
-      if (pc == stop_pc && maincpu_clk == stop_clk)
+      if (access_count)
+         frontend_debug_halted = STOP_WATCH;
+      else if (pc == stop_pc && maincpu_clk == stop_clk) {
+         current_pc = pc;
          return 0;
-      if (breakpoints[pc])
+      } else if (breakpoints[pc])
          frontend_debug_halted = STOP_BREAKPOINT;
       else if (stepping)
          frontend_debug_halted = STOP_STEP;
-      else
+      else {
+         current_pc = pc;
          return 0;
+      }
    }
    stop_pc = pc;
    stop_clk = maincpu_clk;
    update_active();
    return 1;
+}
+
+/* Called by the CPU core, for a write before it happens. */
+void frontend_debug_access(unsigned int addr, int write, uint8_t value)
+{
+   access_t *a = accesses;
+   addr &= 0xffff;
+   if (!(watched[addr] & (write ? 2 : 1)))
+      return;
+   /* The core fetches some instructions through the same function. */
+   if (!write && ((addr - current_pc) & 0xffff) < 3)
+      return;
+   /* INC and the like read, write the old value and then the new one: one access. */
+   while (a < accesses + access_count && !(a->addr == (int32_t)addr && a->pc == (int32_t)current_pc))
+      a++;
+   if (a == accesses + access_count) {
+      if (access_count == MAX_ACCESSES)
+         return;
+      access_count++;
+      a->addr = addr;
+      a->pc = current_pc;
+      /* RAM below the ROM; only I/O and the CPU port are read as the CPU sees them. */
+      a->old = write ? mem_bank_peek(addr < 2 || (addr >> 12) == 0xd ? 0 : 1, (uint16_t)addr, NULL) : value;
+   }
+   a->write = write;
+   a->value = value;
+}
+
+/* mode: 0 off, 1 read, 2 write, 3 both */
+void frontend_debug_watch(unsigned int addr, int mode)
+{
+   addr &= 0xffff;
+   frontend_debug_watching += (mode != 0) - (watched[addr] != 0);
+   watched[addr] = (uint8_t)mode;
+   if (!frontend_debug_watching)
+      access_count = 0;
+   update_active();
+}
+
+/* addr, write, value, value before, pc of the instruction; five numbers each. Returns how many (up to
+   16) and forgets them. */
+int frontend_debug_take_accesses(int32_t *out)
+{
+   int n = access_count;
+   memcpy(out, accesses, n * sizeof(access_t));
+   access_count = 0;
+   return n;
 }
 
 int frontend_debug_state(void) { return frontend_debug_halted; }

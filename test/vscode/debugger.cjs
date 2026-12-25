@@ -197,6 +197,19 @@ exports.run = async () => {
       }
     });
 
+    await test('Data breakpoint through VS Code', async () => {
+      events.length = 0;
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64', program: path.join(demo, 'demo.prg') }));
+      const id = await session().customRequest('dataBreakpointInfo', { variablesReference: 2, name: 'half' });
+      await session().customRequest('setDataBreakpoints', { breakpoints: [{ dataId: id.dataId, accessType: 'write' }] });
+      const stopped = await event('stopped');
+      assert.equal(stopped.reason, 'data breakpoint');
+      assert.match(stopped.text, /^half \(\$[0-9A-F]{4}\) .*demo\.asm:\d+\)$/);
+      await until('the source is shown', () => vscode.window.activeTextEditor?.document.uri.fsPath === asm.fsPath);
+      await vscode.commands.executeCommand('workbench.action.debug.stop');
+      await until('ended', () => !session());
+    });
+
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;

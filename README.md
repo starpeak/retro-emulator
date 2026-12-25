@@ -76,7 +76,11 @@ given with `symbols`:
   `a == $05 && [counter] > 3`. A label is its address, `[counter]` the byte there, `w[$0314]` the word.
   Hit count: `5` from the fifth time on, `% 50` every fiftieth time.
 - The call list is estimated: the 6502 has no stack frames, so return addresses are searched.
-- Not yet: watchpoints.
+- **Data breakpoints** answer "who writes to this address?": right-click a symbol or VIC register in the variables view
+  and choose "Break on Value Change" (every write counts, even of the same value), "… Read" or "… Access"; or add an
+  address with the button in the breakpoints view. The C64 halts behind the instruction; the debug console names it,
+  with the old and the new value. Conditions also know `new` and `old`: `new != old`. They are off while a program is
+  loading, because the memory test of the KERNAL writes everywhere. Only the CPU is watched, not the VIC.
 
 To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
 configuration "C64: Debug demo".

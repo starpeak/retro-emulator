@@ -5,9 +5,10 @@ import * as path from 'path';
 import { LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
 import { viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
-import { parseConditions, type ConditionInput } from '../debug/conditions';
+import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
-import type { BreakpointSpec, DebugState, StepMode, StopCause } from '../debug/protocol';
+import type { MemoryAccess } from '../core/EmulatorCore';
+import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression } from '../debug/expression';
 import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { C64Keyboard } from '../input/C64Keyboard';
@@ -24,17 +25,22 @@ export interface RunResult {
   frames: number;
   /** missing if the requested time passed without a stop */
   stop?: StopCause;
+  /** reason 'data': the access that stopped it */
+  access?: MemoryAccess;
   log: string[];
   /** loudest sample, 0 to 1 */
   peak: number;
 }
 
+export interface Breakpoints { list: BreakpointSpec[]; data: DataBreakpointSpec[] }
+
 export class Machine {
   private stop: StopCause | undefined;
+  private access: MemoryAccess | undefined;
   private log: string[] = [];
   private scriptEnd: { failure?: ScriptFailure } | undefined;
   private readonly controller = new DebugController((e) => {
-    if (e.event === 'stopped') this.stop = e.reason;
+    if (e.event === 'stopped') { this.stop = e.reason; this.access = e.access; }
     else if (e.event === 'script') this.scriptEnd = { failure: e.failure };
     else if (e.event === 'log') {
       this.log.push(...e.lines.map((l) => l.text));
@@ -53,7 +59,7 @@ export class Machine {
    * Starts and runs to the BASIC prompt, until the program is loaded or to the first stop.
    * breakpoints is called once the symbols are loaded.
    */
-  static async start(factory: CoreFactory, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => BreakpointSpec[] }): Promise<{ machine: Machine; result: RunResult }> {
+  static async start(factory: CoreFactory, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
     const name = opts.program && path.basename(opts.program);
     const data = opts.program ? new Uint8Array(await fs.readFile(opts.program)) : undefined;
     const core = await LibretroCore.create(factory, { ...viceOptions(name), content: name && data ? { name, data } : undefined });
@@ -62,13 +68,14 @@ export class Machine {
     m.symbolFile = opts.symbols ?? (opts.program && findSymbolFile(opts.program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
     m.keyboard = new C64Keyboard((k, down) => core.key(k, down));
+    const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
-      entry = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
+      entry = programStart;
       if (entry === undefined && opts.entry !== 'try') throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code.');
     }
     m.controller.setCore(core);
-    m.controller.handle({ op: 'breakpoints', list: opts.breakpoints?.(m) ?? [], entry: entry ?? null });
+    m.controller.handle({ op: 'breakpoints', ...(opts.breakpoints?.(m) ?? { list: [], data: [] }), entry: entry ?? null, start: programStart ?? null });
     let started = false;
     let ready = 0;
     const result = m.advance(data ? LOAD_LIMIT : BOOT_FRAMES, (frame) => {
@@ -89,7 +96,7 @@ export class Machine {
 
   /** Runs for a number of frames, until done or to a stop; the C64 is always halted afterwards. */
   private advance(frames: number, done: (frame: number) => boolean = () => false): RunResult {
-    this.stop = undefined;
+    this.stop = this.access = undefined;
     this.log = [];
     let n = 0;
     while (n < frames && !this.controller.runFrame()) {
@@ -97,23 +104,23 @@ export class Machine {
       n++;
       if (done(n)) break;
     }
-    const stop = this.stop;
+    const { stop, access } = this;
     if (!this.controller.stopped) this.controller.pause();
     let peak = 0;
     for (const v of this.core.takeAudio()) peak = Math.max(peak, Math.abs(v));
-    return { frames: n, stop, log: this.log, peak: peak / 32768 };
+    return { frames: n, stop, access, log: this.log, peak: peak / 32768 };
   }
 
   step(mode: StepMode, instruction: boolean): RunResult {
     const line = instruction ? undefined : this.symbols.lineAt(this.state().registers.pc);
-    this.stop = undefined;
+    this.stop = this.access = undefined;
     this.controller.handle({ op: 'step', mode, range: line && [line.start, line.end], code: line && this.symbols.code() });
-    if (this.controller.stopped) return { frames: 0, stop: this.stop, log: [], peak: 0 };
+    if (this.controller.stopped) return { frames: 0, stop: this.stop, access: this.access, log: [], peak: 0 };
     return this.advance(STEP_LIMIT);
   }
 
-  setBreakpoints(list: BreakpointSpec[]): void {
-    this.controller.handle({ op: 'breakpoints', list });
+  setBreakpoints(b: Breakpoints): void {
+    this.controller.handle({ op: 'breakpoints', ...b });
   }
 
   state(): DebugState {
@@ -121,7 +128,7 @@ export class Machine {
   }
 
   evaluate(text: string): number {
-    const regs = this.state().registers;
+    const regs = this.core.readRegisters(); // also before the first stop, for breakpoints at the start
     return evaluateExpression(parseExpression(text, this.symbols.labels), { reg: (n) => regs[n], byte: (a) => this.core.readMemory(a, 1)[0] });
   }
 
@@ -137,6 +144,12 @@ export class Machine {
   breakpoint(at: string, conditions: ConditionInput = {}): BreakpointSpec[] {
     const extra = parseConditions(conditions, this.symbols.labels);
     return this.address(at).map((addr) => ({ addr, ...extra }));
+  }
+
+  dataBreakpoint(at: string, access: DataAccess, len: number, conditions: ConditionInput = {}): DataBreakpointSpec {
+    const [addr] = this.address(at);
+    if (addr + len > 0x10000) throw new Error(t('Outside of memory: {0}', at));
+    return { addr, len, access, ...parseConditions(conditions, this.symbols.labels, ACCESS_NAMES) };
   }
 
   /** Plays the steps of a test; returns the failure, if any. */

@@ -115,6 +115,41 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.throws(() => core.readMemory(0xffff, 2), RangeError);
   });
 
+  await test('Watch addresses: write, read, INC, zero page, stack, RAM below ROM, instruction fetch', async () => {
+    const core = await boot();
+    const run = (code, watches) => {
+      jump(core, [0x78, ...code, 0x4c, 0x01 + code.length, 0xc0]); // SEI; code; JMP *
+      for (const [addr, read, write] of watches) core.watch(addr, read, write);
+      const r = core.runFrame();
+      const hits = core.takeAccesses().map((a) => [a.addr, a.write, a.old, a.value, a.pc]);
+      const { pc } = core.readRegisters();
+      for (const [addr] of watches) core.watch(addr, false, false);
+      return [r, pc, hits];
+    };
+    core.writeMemory(0x2000, Uint8Array.of(7));
+    core.writeMemory(0xfb, Uint8Array.of(1));
+    core.writeMemory(0xa000, Uint8Array.of(3));
+    assert.deepEqual(run([0xa9, 0x09, 0x8d, 0x00, 0x20], [[0x2000, false, true]]), ['watch', 0xc006, [[0x2000, true, 7, 9, 0xc003]]]);
+    assert.deepEqual(run([0xad, 0x00, 0x20], [[0x2000, true, false]]), ['watch', 0xc004, [[0x2000, false, 9, 9, 0xc001]]]);
+    assert.deepEqual(run([0xad, 0x00, 0x20], [[0x2000, false, true]])[0], null); // reading is not writing
+    assert.deepEqual(run([0xee, 0x00, 0x20], [[0x2000, true, true]])[2], [[0x2000, true, 9, 10, 0xc001]]); // INC: one access
+    assert.deepEqual(run([0xa2, 0x80, 0xa9, 0x05, 0x95, 0x7b], [[0xfb, false, true]])[2], [[0xfb, true, 1, 5, 0xc005]]); // STA $7B,X
+    assert.deepEqual(run([0xa9, 0x06, 0x8d, 0x00, 0xa0], [[0xa000, false, true]])[2], [[0xa000, true, 3, 6, 0xc003]]);
+    const { sp } = core.readRegisters();
+    assert.deepEqual(run([0xa9, 0x44, 0x48], [[0x100 + sp, false, true]])[2].map((h) => h[3]), [0x44]); // PHA
+    assert.equal(run([0xea, 0xea], [[0xc001, true, false], [0xc002, true, false], [0xc005, true, false]])[0], null); // fetching is not reading
+    // Accesses that were not fetched halt the CPU again, the program does not run on.
+    jump(core, [0x78, 0xee, 0x00, 0x20, 0x4c, 0x01, 0xc0]);
+    core.watch(0x2000, false, true);
+    assert.equal(core.runFrame(), 'watch');
+    const clk = core.cycles();
+    assert.equal(core.runFrame(), 'watch');
+    assert.equal(core.cycles(), clk);
+    assert.equal(core.takeAccesses().length, 1);
+    assert.equal(core.runFrame(), 'watch');
+    assert.equal(core.readRegisters().pc, 0xc004);
+  });
+
   await test('Speed: hook off and with a breakpoint', async () => {
     const core = await boot();
     const time = () => { const t = performance.now(); for (let i = 0; i < 300; i++) core.runFrame(); return performance.now() - t; };
@@ -122,6 +157,8 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     const off = time();
     core.setBreakpoint(0xc000);
     const on = time();
-    console.log(`    300 frames: ${off.toFixed(0)} ms without, ${on.toFixed(0)} ms with breakpoint`);
+    core.watch(0xc000, true, true);
+    const watching = time();
+    console.log(`    300 frames: ${off.toFixed(0)} ms without, ${on.toFixed(0)} ms with breakpoint, ${watching.toFixed(0)} ms with a watched address`);
   });
 })().catch((e) => { console.error(e); process.exit(1); });
