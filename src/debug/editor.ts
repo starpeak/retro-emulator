@@ -44,9 +44,21 @@ function chooseLanguage(document: vscode.TextDocument): void {
   } catch { /* a mistake in the retro.json is reported when the program starts */ }
 }
 
+/** For the button to debug a C file: most of them have nothing to do with us. */
+function lookForProgram(editor: vscode.TextEditor | undefined): void {
+  if (!editor) return; // the emulator tab has the focus, for example
+  let program: string | undefined;
+  try {
+    if (editor.document.uri.scheme === 'file') program = readManifest(path.dirname(editor.document.uri.fsPath))?.program;
+  } catch { /* see above */ }
+  void vscode.commands.executeCommand('setContext', 'retroEmulator.hasProgram', program !== undefined);
+}
+
 export function registerEditorSupport(type: string): vscode.Disposable[] {
   vscode.workspace.textDocuments.forEach(chooseLanguage);
+  lookForProgram(vscode.window.activeTextEditor);
   return [
+    vscode.window.onDidChangeActiveTextEditor(lookForProgram),
     vscode.workspace.onDidOpenTextDocument(chooseLanguage),
     vscode.languages.registerInlineValuesProvider(LANGUAGES, {
       async provideInlineValues(document, viewPort, context) {

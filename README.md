@@ -171,7 +171,8 @@ given with `symbols`:
 | ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
 | asm68k (Amiga) | `node scripts/asm68k.mjs demo.asm` | `.dbg` | yes |
 | vasm (Amiga) | `vasmm68k_mot -Fhunkexe -linedebug -o demo demo.asm` | the program | yes |
-| gcc, vlink and others (Amiga) | executable with HUNK_SYMBOL | the program | no, names only |
+| gcc (Amiga) | `m68k-amigaos-gcc -mcrt=nix13 -g -o demo demo.c` | the program | yes |
+| vlink and others (Amiga) | executable with HUNK_SYMBOL | the program | no, names only |
 
 - Steps skip interrupts and subroutines without source (KERNAL). A breakpoint in an interrupt routine
   does stop.
@@ -207,13 +208,13 @@ given with `symbols`:
 - Executables start without a disk: the emulator puts them on one that boots and runs them from the shell, at most about
   850 KB. Unless `ramExpansion` says otherwise, they get 8 MB of fast memory with AROS, which leaves little room on an
   A500. The extension `.exe` appears in the menus; F5 in a source file also finds a program without extension.
-- Labels and lines of executables are read from the program itself (HUNK_SYMBOL, HUNK_DEBUG in the format LINE). The reader
-  follows the description of the format and has not been tried with output of vasm yet.
+- Labels and lines of executables are read from the program itself: HUNK_SYMBOL, HUNK_DEBUG in the format LINE (vasm) and
+  DWARF (gcc). C programs stop in `main()`; functions, global and static variables have the names of the source.
 - **Assembler and C compiler:** "Retro Emulator: Install Amiga Tools" downloads vasm, vlink and gcc from
   [AmigaPorts](https://github.com/AmigaPorts/m68k-amigaos-gcc) (macOS on Apple silicon, Linux x86-64; on Windows it opens
   the page with the installer), checks the checksum and adds the programs to the `PATH` of the terminals in VS Code. They are
-  in the global storage folder of the extension.
-- Not covered: source lines of gcc (stabs, DWARF), overlays, and programs started from Workbench.
+  in `~/.retro-emulator`.
+- Not covered: local variables of C, stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
 To try it, open a source file and press F5:
 
@@ -229,6 +230,8 @@ To try it, open a source file and press F5:
 | [examples/pet/demo-asm](examples/pet/demo-asm/demo.asm) | CBM 8032: plasma in 80 columns, melody on the CB2 line; with tests |
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
 | [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
+| [examples/amiga/demo-vasm](examples/amiga/demo-vasm/demo.asm) | program for the shell, by vasm: 14 balls by the blitter, sky and moving reflection by the copper, three voices |
+| [examples/amiga/demo-c](examples/amiga/demo-c/demo.c) | the same in C, by gcc: 180 points turn and change from torus to sphere to cube, copper bars, music in an interrupt |
 
 ## Testing programs
 
@@ -307,6 +310,7 @@ absolute path to this repo:
     npm run compile
     npm test
     npm run build:amiga-demo   # assembles examples/amiga with scripts/asm68k.mjs, a small 68000 assembler; also demo.dbg
+    npm run build:amiga-programs   # demo-vasm and demo-c; needs vasm and gcc in the PATH (command "Install Amiga Tools")
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`

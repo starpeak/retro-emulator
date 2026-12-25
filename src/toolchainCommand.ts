@@ -1,13 +1,12 @@
 // "Install Amiga Tools": asks, installs and puts the programs into the PATH of the terminals.
 import * as vscode from 'vscode';
 import { t } from './l10n';
-import { HOMEPAGE, install, installedBin, PACKAGES, RELEASE_PAGE, VERSION } from './toolchain';
+import { HOMEPAGE, install, installedBin, PACKAGES, RELEASE_PAGE, STORAGE, VERSION } from './toolchain';
 
 export function registerToolchain(context: vscode.ExtensionContext): void {
-  const storage = context.globalStorageUri.fsPath;
   const setPath = () => {
     const variables = context.environmentVariableCollection;
-    const bin = installedBin(storage);
+    const bin = installedBin(STORAGE);
     variables.clear();
     if (!bin) return;
     variables.description = t('Assembler and C compiler for the Amiga');
@@ -26,7 +25,7 @@ export function registerToolchain(context: vscode.ExtensionContext): void {
       if (await vscode.window.showInformationMessage(message, page) === page) await vscode.env.openExternal(vscode.Uri.parse(RELEASE_PAGE));
       return;
     }
-    const again = installedBin(storage) !== undefined;
+    const again = installedBin(STORAGE) !== undefined;
     const go = again ? t('Install Again') : t('Install');
     const answer = await vscode.window.showInformationMessage(
       again ? t('The Amiga tools {0} are already installed.', VERSION) : t('Install assembler and C compiler for the Amiga?'),
@@ -41,7 +40,7 @@ export function registerToolchain(context: vscode.ExtensionContext): void {
         const abort = new AbortController();
         token.onCancellationRequested(() => abort.abort());
         let shown = 0;
-        await install(storage, pack, abort.signal, (part) => {
+        await install(STORAGE, pack, abort.signal, (part) => {
           const percent = Math.floor(part * 100);
           if (percent === shown) return;
           progress.report({ increment: percent - shown, message: percent < 100 ? `${percent} %` : t('unpacking') });

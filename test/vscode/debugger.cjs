@@ -349,6 +349,24 @@ exports.run = async () => {
       vscode.debug.removeBreakpoints([breakpoint]);
     });
 
+    await test('Amiga in C: F5 on the source, breakpoint in a function, static variable, call list', async () => {
+      const uri = vscode.Uri.file(path.join(examples, 'amiga/demo-c/demo.c'));
+      const editor = await vscode.window.showTextDocument(uri, vscode.ViewColumn.One);
+      assert.equal(editor.document.languageId, 'c');
+      const line = editor.document.getText().split('\n').findIndex((l) => l.includes('rotation(&m, time'));
+      const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line, 0)));
+      vscode.debug.addBreakpoints([breakpoint]);
+      events.length = 0;
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Amiga' }));
+      assert.equal((await event('stopped', 40000)).reason, 'breakpoint');
+      const frames = await top();
+      assert.deepEqual([frames[0].name, frames[0].line, frames[0].source.path], ['drawShape', line + 1, uri.fsPath]);
+      assert.ok(frames.some((f) => f.name === 'run') && frames.some((f) => f.name === 'main'), frames.map((f) => f.name).join());
+      assert.match((await session().customRequest('evaluate', { expression: 'w[frames]' })).result, /^\$/);
+      await stop();
+      vscode.debug.removeBreakpoints([breakpoint]);
+    });
+
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const launch = async (expected) => {

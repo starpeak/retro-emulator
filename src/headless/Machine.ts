@@ -137,7 +137,7 @@ export class Machine {
       }
     }
     const begin = loading !== undefined && (loading.entry === 'try' ? complete : loading.entry && index === 0);
-    if (loading && (loading.breakpoints || begin)) this.controller.handle({ op: 'breakpoints', ...set, ...(begin && { entry: entries[0]! }) });
+    if (loading && (loading.breakpoints || begin)) this.controller.handle({ op: 'breakpoints', ...set, ...(begin && { entry: this.symbols.main ?? entries[0]! }) });
     if (complete && !loading?.error) this.loading = undefined;
     this.controller.handle({ op: 'located' });
   }

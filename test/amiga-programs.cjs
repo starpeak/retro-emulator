@@ -106,6 +106,53 @@ const build = async (name, padding) => fs.writeFileSync(at(name), await executab
       assert.deepEqual(entries.slice(2), ['first', 'sum'].map((l) => m.symbols.labels.get(l)));
     });
   }
+  const examples = path.join(__dirname, '..', 'examples', 'amiga');
+  await test('DWARF 4 and 5: lines, functions, static variables with their size', async () => {
+    const placed = (file) => { const s = loadSymbols(file); let a = 0; return s.located(0, s.sections.map((x) => { const at = a; a += x.size; return at; })); };
+    // Two files with -Og; the addresses are those of gdb.
+    const old = placed(path.join(__dirname, 'fixtures', 'amiga-dwarf4'));
+    assert.deepEqual(['main', 'twice', 'hits', 'wave'].map((l) => [old.labels.get(l), old.sizeOf(l)]), [[0xd8, 0], [0x110, 0], [0x764, 4], [0x794, 2]]);
+    assert.equal(old.main, 0xd8);
+    assert.match(old.place(0x110), /twice \(two\.c:5\)/);
+    // The head of the loop is in two places, a breakpoint belongs to the first one.
+    assert.equal(old.ranges.filter((r) => r.line === 7 && r.file.endsWith('one.c')).length, 2);
+    assert.deepEqual(old.sourceLine('one.c:7'), [0xda]);
+    const file = path.join(examples, 'demo-c', 'demo.c');
+    const source = fs.readFileSync(file, 'utf8').split('\n');
+    const now = placed(path.join(examples, 'demo-c', 'demo'));
+    for (const name of ['main', 'run', 'drawShape', 'makeCopper']) assert.match(source[now.lineAt(now.labels.get(name)).line - 1] + source[now.lineAt(now.labels.get(name)).line - 2], new RegExp(`\\b${name}\\(`), 'npm run build:amiga-programs');
+    // A copy of the project belongs to its own source.
+    fs.copyFileSync(path.join(examples, 'demo-c', 'demo'), at('demo'));
+    fs.writeFileSync(at('demo.c'), '');
+    assert.ok(loadSymbols(at('demo')).expects(at('demo.c'), 100));
+  });
+
+  for (const configuration of ['OCS (A500)', 'AGA (A1200)']) {
+    await test(`Examples of vasm and gcc, ${configuration}: entry, sound, a breakpoint in the source, back to the system`, async () => {
+      for (const [name, start, at50, line, variable] of [['demo-vasm', 'start', 45, 'bsr     drawBalls', 'time'], ['demo-c', 'main', 15, 'drawShape(next->planes', 'frames']]) {
+        const folder = path.join(examples, name);
+        const { machine: m, result } = await Machine.start(nodeCores, { program: path.join(folder, 'retro.json'), configuration, entry: true });
+        assert.equal(result.stop, 'entry');
+        assert.equal(m.symbols.nearest(m.state().registers.pc), start);
+        assert.ok(m.run(120).peak > 0.2);
+        const [file] = fs.readdirSync(folder).filter((f) => /\.(asm|c)$/.test(f));
+        const n = fs.readFileSync(path.join(folder, file), 'utf8').split('\n').findIndex((l) => l.includes(line)) + 1;
+        const before = m.evaluate(`w[${variable}]`);
+        m.setBreakpoints({ list: [{ addr: m.symbols.sourceLine(`${file}:${n}`)[0] }], data: [] });
+        let pictures = 0;
+        for (let frames = 0; frames < 50; pictures++) { const r = m.run(10); assert.equal(r.stop, 'breakpoint'); frames = m.evaluate(`w[${variable}]`) - before; }
+        assert.ok(pictures >= at50, `${name}: ${pictures} pictures in a second`);
+        m.setBreakpoints({ list: [], data: [] });
+        m.mouse(0, 0, 1);
+        m.run(10);
+        m.mouse(0, 0, 0);
+        m.run(100);
+        const last = m.evaluate(`w[${variable}]`);
+        m.run(20);
+        assert.equal(m.evaluate(`w[${variable}]`), last, `${name} has ended`);
+      }
+    });
+  }
   fs.rmSync(dir, { recursive: true });
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

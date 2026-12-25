@@ -3,6 +3,7 @@
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { t } from './l10n';
 
@@ -25,6 +26,8 @@ export const PACKAGES: Readonly<Record<string, Package>> = {
 };
 const REQUIRED = ['vasmm68k_mot', 'm68k-amigaos-gcc'];
 
+/** Not the storage folder of the extension: on macOS its path has a space, and gcc cannot link then. */
+export const STORAGE = path.join(os.homedir(), '.retro-emulator');
 const homeOf = (storage: string) => path.join(storage, 'amiga-tools');
 
 /** The folder with the programs if this version is installed. */

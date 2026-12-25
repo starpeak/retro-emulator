@@ -21,13 +21,15 @@ unmodified copies only and forbids use for training AI, so it does not fit into 
 
 ## Decision
 
-Option 4, on request only: a command asks, downloads a fixed version with a fixed checksum and unpacks it into the global
-storage of the extension ([`toolchain.ts`](../../src/toolchain.ts)). The programs are appended to the `PATH` of VS Code's
+Option 4, on request only: a command asks, downloads a fixed version with a fixed checksum and unpacks it into
+`~/.retro-emulator` ([`toolchain.ts`](../../src/toolchain.ts)), because gcc cannot link if there is a space in its path, as in
+the global storage of the extension on macOS. The programs are appended to the `PATH` of VS Code's
 terminals, so tools that the user already has win. On Windows and where there is no archive, the web page opens.
 
 ## Consequences
 
-- One command instead of a build. Nothing outside of VS Code is changed.
+- One command instead of a build. Outside of VS Code there is only the folder `~/.retro-emulator`;
+  uninstalling the extension leaves it behind.
 - A new version of the tools needs a new version of the extension, because the checksum is part of it.
 - If the release is withdrawn, the command fails until the address is updated.
-- Follow-up: building with F5, source lines of gcc.
+- Follow-up: building with F5.

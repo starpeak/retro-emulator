@@ -315,7 +315,7 @@ export class DebugSession {
       const { test, stopOnEntry } = this.args;
       const begin = test ? this.symbols.complete : stopOnEntry && index === 0;
       if (test && begin) await this.sendTest();
-      await this.applyBreakpoints(begin ? entries[0]! : undefined);
+      await this.applyBreakpoints(begin ? this.symbols.main ?? entries[0]! : undefined);
     } catch (e) { // a label that does not exist in a test
       this.log((e as Error).message);
       this.terminate();

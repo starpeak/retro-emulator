@@ -57,8 +57,9 @@ verified.
   32 bytes, without those that the loader relocates; the others, which may never be executed, are found through the segment
   list in front of it. Labels and lines come from HUNK_SYMBOL and HUNK_DEBUG LINE. PUAE only starts media, so
   [`amigaDisk.ts`](../../src/core/libretro/amigaDisk.ts) writes a bootable disk around the program.
-- Not covered: the line tables of gcc (stabs, DWARF). No output of vasm or gcc was available when this was written; the
-  tests build their programs from the description of the format.
+- gcc 16 for m68k-amigaos appends a debug hunk with 14 DWARF sections in a fixed order, each with its length.
+  [`dwarf.ts`](../../src/debug/dwarf.ts) reads lines, functions and variables with a fixed address, compared with gdb.
+- Not covered: local variables of C (they need call frames and location lists) and stabs of older versions of gcc.
 - The hook sees only the CPU, not blitter, copper or disk. The call list is estimated from the stack.
 - Cost: a second patch that has to fit with every update of the submodule.
-- Follow-up: source lines of gcc, a view of the copper list, the 65816 of the SuperCPU.
+- Follow-up: local variables of C, a view of the copper list, the 65816 of the SuperCPU.

@@ -1,6 +1,7 @@
 // Amiga executables ("hunks"): the parts that AmigaDOS loads, and what assemblers and linkers write into them for a debugger:
 //   HUNK_SYMBOL         labels (vasm, vlink, gcc, SAS/C)
 //   HUNK_DEBUG "LINE"   lines (vasm -linedebug, SAS/C)
+//   HUNK_DEBUG          DWARF (gcc -g, see dwarf.ts)
 import * as fs from 'fs';
 import { isExecutable } from '../core/libretro/amigaDisk';
 import { t } from '../l10n';
@@ -15,6 +16,8 @@ export interface Hunk {
   labels: [name: string, offset: number][];
   /** one entry per source file */
   sources: { file: string; lines: { line: number; offset: number }[] }[];
+  /** debug information in other formats */
+  debug: Uint8Array[];
 }
 
 const HEADER = 0x3f3;
@@ -55,12 +58,12 @@ export function readHunks(file: Uint8Array): Hunk[] {
   const hunks = Array.from({ length: count }, (): Hunk => {
     const size = long();
     if (size >>> 30 === 3) long(); // any other kind of memory
-    return { kind: 'bss', size: (size & VALUE) * 4, bytes: new Uint8Array(), relocations: [], labels: [], sources: [] };
+    return { kind: 'bss', size: (size & VALUE) * 4, bytes: new Uint8Array(), relocations: [], labels: [], sources: [], debug: [] };
   });
 
   let i = 0;
-  while (i < count && at + 4 <= file.length) {
-    const hunk = hunks[i];
+  while (at + 4 <= file.length) {
+    const hunk = hunks[Math.min(i, count - 1)]; // gcc puts its debug hunk behind the last one
     const type = long() & VALUE;
     switch (type) {
       case BLOCK.name: take(long()); break;
@@ -106,14 +109,16 @@ export function readHunks(file: Uint8Array): Hunk[] {
             source.lines.push({ line, offset: base + long() });
           }
           hunk.sources.push(source);
-        }
+        } else hunk.debug.push(file.subarray(end - length * 4, end));
         at = end;
         break;
       }
       case BLOCK.end: i++; break;
       case BLOCK.overlay:
       case BLOCK.break: return hunks; // what follows is loaded later by the program itself
-      default: throw new Error(t('Unknown part ${0} in the Amiga program.', type.toString(16).toUpperCase()));
+      default:
+        if (i >= count) return hunks; // the system does not read on either
+        throw new Error(t('Unknown part ${0} in the Amiga program.', type.toString(16).toUpperCase()));
     }
   }
   return hunks;

@@ -4,11 +4,12 @@
 //   VICE labels    .vs .lbl .labels             labels only (ld65 -Ln, ACME --vicelabels, 64tass)
 //   KickAssembler  -symbolfile  .sym            labels only
 //   scripts/asm68k.mjs          .dbg (JSON)     Amiga: lines, labels and constants, for each part of the program
-//   vasm, vlink, gcc, SAS/C     the program     Amiga: labels, and lines if the format is LINE (hunks.ts)
+//   vasm, vlink, gcc, SAS/C     the program     Amiga: labels, and lines in the formats LINE (hunks.ts) and DWARF (dwarf.ts)
 import * as fs from 'fs';
 import * as path from 'path';
 import { t } from '../l10n';
 import { M68000, MOS6502, type Cpu, type Size } from './cpu';
+import { dwarfSections, readDwarf } from './dwarf';
 import { isExecutable, isExecutableFile, readHunks } from './hunks';
 import type { Entries, Signature } from './protocol';
 
@@ -18,6 +19,8 @@ export interface LineRange {
   start: number;
   /** last address, inclusive */
   end: number;
+  /** no place for a breakpoint, because the line begins somewhere else */
+  rest?: boolean;
 }
 
 /**
@@ -95,6 +98,9 @@ export class SymbolTable {
   /** The line with code for a breakpoint, even if its part of the program is not in memory yet. */
   expects(_file: string, _line: number): number | undefined { return undefined; }
 
+  /** Where the source begins if that is not where the program begins: main() behind the startup code of C. */
+  get main(): number | undefined { return undefined; }
+
   /** The bytes that a label is about: 0 for code of the 68000, always 1 on the 6502. */
   sizeOf(label: string): Size | 0 {
     return this.sizes.get(label) ?? 1;
@@ -133,10 +139,10 @@ export class SymbolTable {
   /** Addresses for a breakpoint: the line itself, otherwise the next one with code. */
   addressesFor(file: string, line: number): { line: number; addrs: number[] } | undefined {
     const ranges = this.byFile.get(samePath(file)) ?? [];
-    const target = Math.min(...ranges.filter((r) => r.line >= line).map((r) => r.line));
+    const target = Math.min(...ranges.filter((r) => r.line >= line && !r.rest).map((r) => r.line));
     if (!Number.isFinite(target)) return undefined;
     // One line can produce code several times (macro, assembler loop).
-    return { line: target, addrs: [...new Set(ranges.filter((r) => r.line === target).map((r) => r.start))] };
+    return { line: target, addrs: [...new Set(ranges.filter((r) => r.line === target && !r.rest).map((r) => r.start))] };
   }
 
   /** Address with label and source line, as far as known. */
@@ -170,7 +176,7 @@ export class SymbolTable {
   }
 }
 
-interface Image { labels: [string, number, Size | 0][]; constants: [string, number][]; ranges: LineRange[]; sections: Section[] }
+interface Image { labels: [string, number, Size | 0][]; constants: [string, number][]; ranges: LineRange[]; sections: Section[]; main?: string }
 
 /** A program in parts that the operating system loads somewhere. bases: where the entry of each section is, if known. */
 class RelocatableTable extends SymbolTable {
@@ -198,6 +204,8 @@ class RelocatableTable extends SymbolTable {
 
   override get sections(): readonly Section[] { return this.image.sections; }
 
+  override get main(): number | undefined { return this.image.main === undefined ? undefined : this.labels.get(this.image.main); }
+
   override get complete(): boolean { return this.sections.every((s, i) => !s.size || typeof this.bases[i] === 'number'); }
 
   override located(index: number, entries: Entries): SymbolTable {
@@ -205,7 +213,7 @@ class RelocatableTable extends SymbolTable {
   }
 
   override expects(file: string, line: number): number | undefined {
-    const lines = this.image.ranges.filter((r) => samePath(r.file) === samePath(file) && r.line >= line).map((r) => r.line);
+    const lines = this.image.ranges.filter((r) => samePath(r.file) === samePath(file) && r.line >= line && !r.rest).map((r) => r.line);
     return lines.length ? Math.min(...lines) : undefined;
   }
 }
@@ -220,7 +228,7 @@ export function findSymbolFile(program: string): string | undefined {
 export function loadSymbols(file: string): SymbolTable {
   const data = fs.readFileSync(file);
   const resolve = resolver(path.dirname(path.resolve(file)));
-  if (isExecutable(data)) return fromHunks(data, resolve);
+  if (isExecutable(data)) return fromHunks(data, resolver(path.dirname(path.resolve(file)), true));
   const text = data.toString('utf8');
   if (text.includes('<C64debugger')) return parseKickAss(text, resolve);
   if (/^version\tmajor=/.test(text)) return parseCc65(text, resolve);
@@ -229,10 +237,11 @@ export function loadSymbols(file: string): SymbolTable {
 }
 
 /** Paths in debug files refer to the machine and the directory of the assembler. */
-function resolver(dir: string): (name: string) => string {
+function resolver(dir: string, moved = false): (name: string) => string {
   return (name) => {
     const parts = name.split(/[/\\]/);
     const candidates = [path.resolve(dir, name), ...parts.map((_, i) => path.join(dir, ...parts.slice(i)))];
+    if (moved) candidates.push(candidates.shift()!); // a copy of the project has its own sources
     // cc65 writes paths relative to the working directory, the file is often in build/.
     for (let d = path.dirname(dir), n = 0; n < 4 && d !== path.dirname(d); d = path.dirname(d), n++) candidates.push(path.resolve(d, name));
     return candidates.find((c) => fs.existsSync(c)) ?? candidates[0];
@@ -315,6 +324,15 @@ const SIGNATURE = 32;
 function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolTable {
   const hunks = readHunks(data);
   const image: Image = { labels: [], constants: [], ranges: [], sections: [] };
+  /** gcc counts through all hunks, without gaps. */
+  const place = (addr: number, end = addr): number | undefined => {
+    let from = 0;
+    for (const [i, { size }] of hunks.entries()) {
+      if (addr >= from && addr < from + size && end <= from + size) return addr - from + image.sections[i].start;
+      from += size;
+    }
+    return undefined;
+  };
   let start = 0;
   hunks.forEach((hunk, i) => {
     const { kind, size, relocations } = hunk;
@@ -340,6 +358,23 @@ function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolT
     });
     start += size + 16; // apart, so that the end of one is not the beginning of the next
   });
+  for (const block of hunks.flatMap((h) => h.debug)) {
+    const sections = dwarfSections(block);
+    if (!sections) continue;
+    const { lines, functions, variables } = readDwarf(sections);
+    for (const l of lines) {
+      const at = place(l.start, l.end);
+      if (at !== undefined) image.ranges.push({ file: resolve(l.file), line: l.line, start: at, end: at + l.end - l.start - 1, ...(!l.stop && { rest: true }) });
+    }
+    const names = [...functions.map(({ name, start: addr }) => ({ name, addr, size: 0 })), ...variables].flatMap(({ name, addr, size }): Image['labels'] => {
+      const at = place(addr);
+      return at === undefined ? [] : [[name, at, size === 0 ? 0 : size >= 4 ? 4 : size >= 2 ? 2 : 1]];
+    });
+    // The linker knows them as _name.
+    const known = new Set(names.map(([name, at]) => `_${name} ${at}`));
+    image.labels = [...names, ...image.labels.filter(([name, at]) => !known.has(`${name} ${at}`))];
+    if (functions.some((f) => f.name === 'main')) image.main = 'main';
+  }
   return new RelocatableTable(image);
 }
 

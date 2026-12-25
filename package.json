@@ -81,7 +81,7 @@
       "editor/title/run": [
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(asm|s|a65|m68k|68k)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(asm|s|a65|m68k|68k)$/i || resourceFilename == 'retro.json' || (retroEmulator.hasProgram && resourceExtname =~ /^\\.(c|cpp|cc|h)$/i)",
           "group": "navigation@1"
         },
         {
@@ -159,6 +159,12 @@
         "language": "assembly"
       },
       {
+        "language": "c"
+      },
+      {
+        "language": "cpp"
+      },
+      {
         "language": "c64test"
       }
     ],
@@ -174,7 +180,9 @@
           "ca65",
           "acme",
           "asm",
-          "assembly"
+          "assembly",
+          "c",
+          "cpp"
         ],
         "configurationAttributes": {
           "launch": {
@@ -282,7 +290,8 @@
     "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/amiga-debugger.cjs && node test/amiga-programs.cjs && node test/hardware.cjs && node test/toolchain.cjs && node test/manifest.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh",
-    "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm"
+    "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm",
+    "build:amiga-programs": "(cd examples/amiga/demo-vasm && vasmm68k_mot -quiet -Fhunkexe -linedebug -o demo demo.asm) && cd examples/amiga/demo-c && m68k-amigaos-gcc -mcrt=nix13 -O2 -fno-inline -g -Wall -o demo demo.c"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
