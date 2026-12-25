@@ -1,7 +1,8 @@
 // "Install Amiga Tools": asks, installs and puts the programs into the PATH of the terminals.
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { t } from './l10n';
-import { HOMEPAGE, install, installedBin, PACKAGES, RELEASE_PAGE, STORAGE, VERSION } from './toolchain';
+import { HOMEPAGE, install, installAutodocs, installedAutodocs, installedBin, NDK, PACKAGES, RELEASE_PAGE, STORAGE, VERSION } from './toolchain';
 
 export function registerToolchain(context: vscode.ExtensionContext): void {
   const setPath = () => {
@@ -12,6 +13,8 @@ export function registerToolchain(context: vscode.ExtensionContext): void {
     variables.description = t('Assembler and C compiler for the Amiga');
     // Behind what the user has installed. With shell integration once more, because login shells build PATH anew.
     variables.append('PATH', `:${bin}`, { applyAtProcessCreation: true, applyAtShellIntegration: true });
+    // For vasm, which has no folder of its own: vasmm68k_mot -I$AMIGA_INCLUDE
+    variables.replace('AMIGA_INCLUDE', path.join(bin, '..', 'm68k-amigaos', 'ndk-include'));
   };
   setPath();
   let running = false;
@@ -25,11 +28,13 @@ export function registerToolchain(context: vscode.ExtensionContext): void {
       if (await vscode.window.showInformationMessage(message, page) === page) await vscode.env.openExternal(vscode.Uri.parse(RELEASE_PAGE));
       return;
     }
-    const again = installedBin(STORAGE) !== undefined;
+    const tools = installedBin(STORAGE) !== undefined;
+    const again = tools && installedAutodocs(STORAGE) !== undefined;
+    const onlyDocs = tools && !again;
     const go = again ? t('Install Again') : t('Install');
     const answer = await vscode.window.showInformationMessage(
-      again ? t('The Amiga tools {0} are already installed.', VERSION) : t('Install assembler and C compiler for the Amiga?'),
-      { modal: true, detail: t('vasm, vlink and gcc {0} from {1}, download {2} MB. They are only available in the terminals of VS Code. Each program has its own license; vasm must not be used for training AI.', VERSION, HOMEPAGE, Math.round(pack.size / 1e6)) },
+      again ? t('The Amiga tools {0} are already installed.', VERSION) : onlyDocs ? t('Install the documentation of the Amiga system?') : t('Install assembler, C compiler and documentation for the Amiga?'),
+      { modal: true, detail: onlyDocs ? t('Autodocs from the NDK 3.2 by Hyperion Entertainment, download {0} MB from Aminet. They appear when you point at a system function.', Math.round(NDK.size / 1e6)) : t('vasm, vlink and gcc {0} from {1}, download {2} MB. They are only available in the terminals of VS Code. Each program has its own license; vasm must not be used for training AI. Also the autodocs from the NDK 3.2 by Hyperion Entertainment, {3} MB from Aminet.', VERSION, HOMEPAGE, Math.round(pack.size / 1e6), Math.round(NDK.size / 1e6)) },
       go, page
     );
     if (answer === page) await vscode.env.openExternal(vscode.Uri.parse(RELEASE_PAGE));
@@ -39,15 +44,24 @@ export function registerToolchain(context: vscode.ExtensionContext): void {
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Installing the Amiga tools'), cancellable: true }, async (progress, token) => {
         const abort = new AbortController();
         token.onCancellationRequested(() => abort.abort());
-        let shown = 0;
-        await install(STORAGE, pack, abort.signal, (part) => {
-          const percent = Math.floor(part * 100);
-          if (percent === shown) return;
-          progress.report({ increment: percent - shown, message: percent < 100 ? `${percent} %` : t('unpacking') });
-          shown = percent;
-        }).catch((e) => { if (!abort.signal.aborted) throw e; });
-        if (abort.signal.aborted) return;
-        setPath();
+        /** One download after the other, each from 0 to 100 %. */
+        const counter = (what: string) => {
+          let shown = -1;
+          return (part: number) => {
+            const percent = Math.floor(part * 100);
+            if (percent !== shown) progress.report({ message: `${what}, ${percent < 100 ? `${percent} %` : t('unpacking')}` });
+            shown = percent;
+          };
+        };
+        try {
+          if (!onlyDocs) await install(STORAGE, pack, abort.signal, counter('vasm, gcc'));
+          setPath();
+          await installAutodocs(STORAGE, NDK, abort.signal, counter('Autodocs'));
+        } catch (e) {
+          if (abort.signal.aborted) return;
+          throw e;
+        }
+        if (onlyDocs) return void vscode.window.showInformationMessage(t('The documentation is installed. Point at a system function such as OpenLibrary to see it.'));
         const terminal = t('New Terminal');
         void vscode.window.showInformationMessage(t('The Amiga tools are installed. New terminals know vasmm68k_mot and m68k-amigaos-gcc.'), terminal)
           .then((x) => { if (x === terminal) vscode.window.createTerminal().show(); });

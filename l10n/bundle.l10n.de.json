@@ -233,8 +233,6 @@
   "Install Again": "Neu installieren",
   "Install": "Installieren",
   "The Amiga tools {0} are already installed.": "Die Amiga-Werkzeuge {0} sind schon installiert.",
-  "Install assembler and C compiler for the Amiga?": "Assembler und C-Compiler für den Amiga installieren?",
-  "vasm, vlink and gcc {0} from {1}, download {2} MB. They are only available in the terminals of VS Code. Each program has its own license; vasm must not be used for training AI.": "vasm, vlink und gcc {0} von {1}, Download {2} MB. Sie stehen nur in den Terminals von VS Code bereit. Jedes Programm hat seine eigene Lizenz; vasm darf nicht zum Training von KI verwendet werden.",
   "Installing the Amiga tools": "Amiga-Werkzeuge werden installiert",
   "unpacking": "wird entpackt",
   "New Terminal": "Neues Terminal",
@@ -242,5 +240,14 @@
   "The program is too big for a disk ({0} KB).": "Das Programm ist zu groß für eine Diskette ({0} KB).",
   "The Amiga program is damaged: it ends too early.": "Das Amiga-Programm ist beschädigt: Es endet zu früh.",
   "This is not an Amiga program.": "Das ist kein Amiga-Programm.",
-  "Unknown part ${0} in the Amiga program.": "Unbekannter Teil ${0} im Amiga-Programm."
+  "Unknown part ${0} in the Amiga program.": "Unbekannter Teil ${0} im Amiga-Programm.",
+  "The package does not contain the expected files.": "Das Paket enthält nicht die erwarteten Dateien.",
+  "Install the documentation of the Amiga system?": "Die Dokumentation des Amiga-Systems installieren?",
+  "Install assembler, C compiler and documentation for the Amiga?": "Assembler, C-Compiler und Dokumentation für den Amiga installieren?",
+  "Autodocs from the NDK 3.2 by Hyperion Entertainment, download {0} MB from Aminet. They appear when you point at a system function.": "Autodocs aus dem NDK 3.2 von Hyperion Entertainment, Download {0} MB von Aminet. Sie erscheinen, wenn du auf eine Systemfunktion zeigst.",
+  "vasm, vlink and gcc {0} from {1}, download {2} MB. They are only available in the terminals of VS Code. Each program has its own license; vasm must not be used for training AI. Also the autodocs from the NDK 3.2 by Hyperion Entertainment, {3} MB from Aminet.": "vasm, vlink und gcc {0} von {1}, Download {2} MB. Sie stehen nur in den Terminals von VS Code bereit. Jedes Programm hat seine eigene Lizenz; vasm darf nicht zum Training von KI verwendet werden. Dazu die Autodocs aus dem NDK 3.2 von Hyperion Entertainment, {3} MB von Aminet.",
+  "The documentation is installed. Point at a system function such as OpenLibrary to see it.": "Die Dokumentation ist installiert. Zeige auf eine Systemfunktion wie OpenLibrary, um sie zu sehen.",
+  "Set Up": "Einrichten",
+  "No": "Nein",
+  "Use the includes of the Amiga for C in the folder \"{0}\"? This sets m68k-amigaos-gcc as compiler of the C/C++ extension, in the settings of the folder.": "Die Includes des Amiga für C im Ordner „{0}“ verwenden? Das trägt m68k-amigaos-gcc als Compiler der C/C++-Erweiterung in die Einstellungen des Ordners ein."
 }

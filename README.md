@@ -213,7 +213,13 @@ given with `symbols`:
 - **Assembler and C compiler:** "Retro Emulator: Install Amiga Tools" downloads vasm, vlink and gcc from
   [AmigaPorts](https://github.com/AmigaPorts/m68k-amigaos-gcc) (macOS on Apple silicon, Linux x86-64; on Windows it opens
   the page with the installer), checks the checksum and adds the programs to the `PATH` of the terminals in VS Code. They are
-  in `~/.retro-emulator`.
+  in `~/.retro-emulator`. The autodocs come from the [NDK 3.2](https://aminet.net/package/dev/misc/NDK3.2) that Hyperion
+  publishes.
+- **System functions:** pointing at one (`OpenLibrary`, `_LVOWaitTOF`) shows prototype, registers, offset and its autodoc, in
+  assembler and, next to a `retro.json` for the Amiga, in C. Other autodocs: setting `retroEmulator.autodocFolder`.
+- **Includes:** gcc finds them by itself; for vasm `$AMIGA_INCLUDE` names the folder in the terminals:
+  `vasmm68k_mot -I$AMIGA_INCLUDE …`, then `include "lvo/exec_lib.i"`. For the C/C++ extension of Microsoft we offer to enter
+  m68k-amigaos-gcc as compiler, so that it knows the includes, too.
 - Not covered: local variables of C, stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
 To try it, open a source file and press F5:

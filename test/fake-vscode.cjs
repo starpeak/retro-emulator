@@ -16,4 +16,4 @@ exports.workspace = {
   createFileSystemWatcher: () => ({ onDidCreate: nothing, onDidChange: nothing, onDidDelete: nothing, dispose() {} }),
 };
 exports.debug = { onDidStartDebugSession: nothing, onDidTerminateDebugSession: nothing, registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
-exports.languages = { registerInlineValuesProvider: nothing, registerEvaluatableExpressionProvider: nothing };
+exports.languages = { registerInlineValuesProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };

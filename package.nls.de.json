@@ -13,5 +13,6 @@
   "debug.snippet.launch": "Retro Emulator: Programm starten",
   "debug.snippet.attach": "Retro Emulator: An laufenden Tab anhängen",
   "setting.kickstartFolder": "Ordner mit Kickstart-ROMs für den Amiga. Die Dateien werden am Inhalt erkannt, egal wie sie heißen. Ohne Angabe startet der freie Ersatz AROS, mit dem viele Spiele nicht laufen.",
+  "setting.autodocFolder": "Ordner mit den Autodocs des Amiga-Systems (exec.doc, graphics.doc …), zum Beispiel `Autodocs` aus dem NDK 3.2. Beim Zeigen auf eine Systemfunktion erscheint dann ihre Beschreibung. Prototyp und Register erscheinen immer, sobald die Amiga-Werkzeuge installiert sind.",
   "debug.configuration": "Welche der `configurations` aus der retro.json. Ohne Angabe: die im Tab gewählte, sonst die erste."
 }

@@ -26,6 +26,10 @@ Option 4, on request only: a command asks, downloads a fixed version with a fixe
 the global storage of the extension on macOS. The programs are appended to the `PATH` of VS Code's
 terminals, so tools that the user already has win. On Windows and where there is no archive, the web page opens.
 
+The same command fetches the autodocs. They belong to Hyperion Entertainment, which offers the NDK 3.2 for download on Aminet;
+we do not pass them on either. Prototypes, registers and offsets come from the `.sfd` files in the package
+([`amigaDocs.ts`](../../src/amigaDocs.ts)), so the help on hover works without autodocs, only shorter.
+
 ## Consequences
 
 - One command instead of a build. Outside of VS Code there is only the folder `~/.retro-emulator`;

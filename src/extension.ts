@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { registerAmigaHover } from './amigaHover';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { EmulatorPanel } from './panel/EmulatorPanel';
@@ -16,6 +17,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerDebugger(context);
   registerTests(context);
   registerToolchain(context);
+  context.subscriptions.push(...registerAmigaHover(context));
   context.subscriptions.push(
     vscode.window.registerWebviewPanelSerializer(EmulatorPanel.viewType, {
       deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),

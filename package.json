@@ -16,7 +16,8 @@
   "main": "./out/extension.js",
   "activationEvents": [
     "onWebviewPanel:retroEmulator",
-    "workspaceContains:**/*.c64test"
+    "workspaceContains:**/*.c64test",
+    "workspaceContains:**/retro.json"
   ],
   "contributes": {
     "commands": [
@@ -276,6 +277,12 @@
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "%setting.kickstartFolder%"
+        },
+        "retroEmulator.autodocFolder": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "%setting.autodocFolder%"
         }
       }
     }

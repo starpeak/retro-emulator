@@ -39,7 +39,7 @@ function makePanel() {
 
 (async () => {
   assert.ok(require('../package.json').activationEvents.includes('onWebviewPanel:retroEmulator'));
-  require('../out/extension').activate({ environmentVariableCollection: { clear() {}, append() {} }, extensionUri: new Uri('/ext'), subscriptions: [] });
+  require('../out/extension').activate({ environmentVariableCollection: { clear() {}, append() {}, replace() {} }, extensionUri: new Uri('/ext'), subscriptions: [] });
 
   const a = makePanel();
   await serializer.deserializeWebviewPanel(a, undefined);

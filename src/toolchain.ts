@@ -1,4 +1,5 @@
-// Assembler and C compiler for the Amiga, installed on request: the packages of AmigaPorts, which contain vasm, vlink and gcc.
+// Assembler, C compiler and documentation for the Amiga, installed on request: the packages of AmigaPorts, which contain vasm,
+// vlink and gcc, and the autodocs from the NDK that Hyperion publishes on Aminet.
 // We do not ship them; vasm in particular may only be passed on unmodified and is not free software.
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
@@ -24,6 +25,8 @@ export const PACKAGES: Readonly<Record<string, Package>> = {
   'darwin-arm64': { url: download('arm64-darwin'), sha256: '039065066f0ed646ae932e73e2efdee85d568e487a1f1198e4578e3b61b36348', size: 55_210_160 },
   'linux-x64': { url: download('x86_64-linux'), sha256: '2aebb27d4f31ce25b6cbbc2dd82a1184b69898cfa18ea1bce807bd7e352003ea', size: 68_950_260 },
 };
+/** Native Developer Kit 3.2 R4. Only its autodocs are kept, the includes are in the packages above. */
+export const NDK: Package = { url: 'https://aminet.net/dev/misc/NDK3.2.lha', sha256: '96cabd4ad683dced632e147bf86dee0f50dcb1254386216c25c362916a6409bb', size: 8_448_365 };
 const REQUIRED = ['vasmm68k_mot', 'm68k-amigaos-gcc'];
 
 /** Not the storage folder of the extension: on macOS its path has a space, and gcc cannot link then. */
@@ -36,16 +39,47 @@ export function installedBin(storage: string): string | undefined {
   return REQUIRED.every((name) => fs.existsSync(path.join(bin, name))) ? bin : undefined;
 }
 
-/** Returns the folder with the programs. progress: part of the download, 0 to 1. */
-export async function install(storage: string, pack: Package, signal: AbortSignal, progress: (part: number) => void): Promise<string> {
+/** The folder with the autodocs of the system if they are installed. */
+export function installedAutodocs(storage: string): string | undefined {
+  const folder = path.join(homeOf(storage), 'ndk-3.2', 'Autodocs');
+  return fs.existsSync(path.join(folder, 'exec.doc')) ? folder : undefined;
+}
+
+type Progress = (part: number) => void;
+
+/** Downloads an archive and calls use with it and an empty folder; nothing of both is left afterwards. */
+async function withArchive<T>(storage: string, pack: Package, signal: AbortSignal, progress: Progress, use: (archive: string, unpacked: string, home: string) => Promise<T>): Promise<T> {
   const home = homeOf(storage);
   await fs.promises.mkdir(home, { recursive: true });
   const work = await fs.promises.mkdtemp(path.join(home, 'new-'));
   try {
-    const archive = path.join(work, 'package.tar.xz');
+    const archive = path.join(work, 'package');
     await fetchTo(archive, pack, signal, progress);
     const unpacked = path.join(work, 'unpacked');
     await fs.promises.mkdir(unpacked);
+    return await use(archive, unpacked, home);
+  } finally {
+    await fs.promises.rm(work, { recursive: true, force: true });
+  }
+}
+
+/** Needs the tools, because they contain the program to unpack it. */
+export function installAutodocs(storage: string, pack: Package, signal: AbortSignal, progress: Progress): Promise<string> {
+  return withArchive(storage, pack, signal, progress, async (archive, unpacked, home) => {
+    const bin = installedBin(storage);
+    if (!bin) throw new Error(t('The package does not contain the expected programs.'));
+    await run(path.join(bin, 'lha'), [`xqw=${unpacked}`, archive, 'Autodocs/*.doc'], signal);
+    if (!fs.existsSync(path.join(unpacked, 'Autodocs', 'exec.doc'))) throw new Error(t('The package does not contain the expected files.'));
+    const target = path.join(home, 'ndk-3.2');
+    await fs.promises.rm(target, { recursive: true, force: true });
+    await fs.promises.rename(unpacked, target);
+    return path.join(target, 'Autodocs');
+  });
+}
+
+/** Returns the folder with the programs. progress: part of the download, 0 to 1. */
+export function install(storage: string, pack: Package, signal: AbortSignal, progress: Progress): Promise<string> {
+  return withArchive(storage, pack, signal, progress, async (archive, unpacked, home) => {
     await run('tar', ['-xf', archive, '-C', unpacked], signal);
     const [top, ...others] = await fs.promises.readdir(unpacked);
     const complete = top && !others.length && REQUIRED.every((name) => fs.existsSync(path.join(unpacked, top, 'bin', name)));
@@ -54,12 +88,10 @@ export async function install(storage: string, pack: Package, signal: AbortSigna
     await fs.promises.rm(target, { recursive: true, force: true }); // an incomplete one, see installedBin
     await fs.promises.rename(path.join(unpacked, top), target);
     return path.join(target, 'bin');
-  } finally {
-    await fs.promises.rm(work, { recursive: true, force: true });
-  }
+  });
 }
 
-async function fetchTo(file: string, { url, sha256, size }: Package, signal: AbortSignal, progress: (part: number) => void): Promise<void> {
+async function fetchTo(file: string, { url, sha256, size }: Package, signal: AbortSignal, progress: Progress): Promise<void> {
   const failed = (why: string) => new Error(t('Download failed: {0}', why));
   const hash = createHash('sha256');
   const out = await fs.promises.open(file, 'w');
