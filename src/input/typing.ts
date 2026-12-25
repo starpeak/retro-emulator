@@ -1,10 +1,10 @@
 // Text to key presses, for tests and the MCP server.
 import { t } from '../l10n';
-import type { KeyInput } from './C64Keyboard';
+import type { KeyInput } from './Keyboard';
 
 /** Special keys as browser key codes, see keymap.ts. */
 const KEYS: Record<string, string> = {
-  RETURN: 'Enter', RUNSTOP: 'Escape', RESTORE: 'PageUp', HOME: 'Home', DEL: 'Backspace', SPACE: 'Space', CTRL: 'Tab', CBM: 'ControlLeft',
+  RETURN: 'Enter', RUNSTOP: 'Escape', RESTORE: 'PageUp', HOME: 'Home', DEL: 'Backspace', SPACE: 'Space', CTRL: 'Tab', CBM: 'ControlLeft', ESC: 'End', HELP: 'Help',
   UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`F${n}`, `F${n}`])),
 };
@@ -21,9 +21,9 @@ export function parseKeys(text: string): KeyInput[] {
       return { code, key: code };
     }
     if (m[0].endsWith('\n')) return { code: 'Enter', key: 'Enter' };
-    const key = m[0].toLowerCase(); // upper case is the normal case on the C64
+    const key = m[0].toLowerCase(); // upper case is the normal case on these machines
     return { code: `char ${key}`, key };
   });
 }
 
-export const unknownCharacter = (key: string, typed: number) => new Error(t('The C64 has no character "{0}" ({1} keys typed).', key, typed));
+export const unknownCharacter = (key: string, typed: number) => new Error(t('This computer has no character "{0}" ({1} keys typed).', key, typed));

@@ -18,8 +18,14 @@
 #include "vdctypes.h"
 #include "video.h"
 #include "videoarch.h"
-#else
+#elif defined(__X64SC__)
 #include "viciitypes.h"
+#elif defined(__XPET__)
+#include "crtctypes.h"
+#elif defined(__XVIC__)
+#include "victypes.h"
+#elif defined(__XPLUS4__)
+#include "tedtypes.h"
 #endif
 
 enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH };
@@ -77,23 +83,34 @@ int frontend_debug_hook(unsigned int pc)
    return 1;
 }
 
-/* 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O are the same everywhere, the others have names. */
+/* The numbers of the banks depend on the machine, the names do not. What a machine lacks is seen as by the CPU; the
+   VIC 20 has only that view. */
 static int bank_number(int bank)
 {
-   static const char *const names[] = { "cart", "vdc" };
-   int n = bank < 4 ? bank : bank < 6 ? mem_bank_from_name(names[bank - 4]) : 0;
+   static const char *const names[] = { "cpu", "ram", "rom", "io", "cart", "vdc" };
+   int n = bank >= 0 && bank < 6 ? mem_bank_from_name(names[bank]) : 0;
    return n < 0 ? 0 : n;
 }
 
-/* The byte that a write is about to replace: RAM below the ROM, but I/O and CPU port as the CPU sees them. */
+/* I/O registers and CPU port */
+static int is_io(unsigned int addr)
+{
+#if defined(__XPET__)
+   return addr >= 0xe800 && addr < 0xf000;
+#elif defined(__XPLUS4__)
+   return addr < 2 || (addr >= 0xfd00 && addr < 0xff40);
+#else
+   return addr < 2 || (addr >> 12) == 0xd;
+#endif
+}
+
+/* The byte that a write is about to replace: RAM below the ROM, but I/O as the CPU sees it. */
 static int before_write(unsigned int addr)
 {
-   int bank = 1;
-   if (addr < 2 || (addr >> 12) == 0xd)
-      bank = 0;
+   int bank = bank_number(is_io(addr) ? 0 : 1);
 #ifdef __X128__
    /* RAM bank from the configuration register of the MMU; the first KB is common to both. */
-   else if (addr >= 0x400 && (mem_bank_peek(0, 0xff00, NULL) & 0x40))
+   if (!is_io(addr) && addr >= 0x400 && (mem_bank_peek(0, 0xff00, NULL) & 0x40))
       bank = mem_bank_from_name("ram01");
 #endif
    return mem_bank_peek(bank, (uint16_t)addr, NULL);
@@ -192,7 +209,19 @@ void frontend_debug_registers(int32_t *out)
    out[3] = MOS6510_REGS_GET_Y(&maincpu_regs);
    out[4] = MOS6510_REGS_GET_SP(&maincpu_regs);
    out[5] = MOS6510_REGS_GET_STATUS(&maincpu_regs);
-#ifdef __X128__
+#if defined(__X64SC__)
+   out[6] = vicii.raster_line;
+   out[7] = vicii.raster_cycle;
+#elif defined(__XPET__)
+   out[6] = crtc.current_line;
+   out[7] = (int32_t)(maincpu_clk - crtc.rl_start);
+#elif defined(__XVIC__)
+   out[6] = vic.raster_line;
+   out[7] = vic.raster_cycle;
+#elif defined(__XPLUS4__)
+   out[6] = TED_RASTER_Y(maincpu_clk);
+   out[7] = TED_RASTER_CYCLE(maincpu_clk);
+#else
    {
       unsigned int line, cycle;
       int half;
@@ -200,9 +229,6 @@ void frontend_debug_registers(int32_t *out)
       out[6] = line;
       out[7] = cycle;
    }
-#else
-   out[6] = vicii.raster_line;
-   out[7] = vicii.raster_cycle;
 #endif
 }
 
@@ -226,15 +252,24 @@ void frontend_debug_set_register(int index, int value)
 
 double frontend_debug_clock(void) { return (double)maincpu_clk; }
 
-/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128), 6 = its
-   registers. No side effects. */
+/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128), 6 = the
+   registers of the video chip that the CPU cannot read: VDC (C128), CRTC (PET). No side effects. */
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
-#ifdef __X128__
+#if defined(__X128__) || defined(__XPET__)
    if (bank == 6) {
+#ifdef __XPET__
+      const uint8_t *regs = crtc.regs;
+#else
+      const uint8_t *regs = vdc.regs;
+#endif
       for (i = 0; i < len; i++)
-         out[i] = vdc.regs[(addr + i) & 63];
+         out[i] = regs[(addr + i) & 63];
+#ifdef __XPET__
+      if (addr <= 32 && addr + len > 32)
+         out[32 - addr] = (uint8_t)crtc.hw_cols; /* not a register: characters per cycle */
+#endif
       return;
    }
 #endif

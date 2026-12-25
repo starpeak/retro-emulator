@@ -26,6 +26,11 @@
         "category": "Retro Emulator"
       },
       {
+        "command": "retroEmulator.boot",
+        "title": "%command.boot%",
+        "category": "Retro Emulator"
+      },
+      {
         "command": "retroEmulator.run",
         "title": "%command.run%",
         "category": "Retro Emulator",
@@ -141,7 +146,7 @@
     "debuggers": [
       {
         "type": "c64",
-        "label": "C64 (Retro Emulator)",
+        "label": "Retro Emulator",
         "languages": [
           "asm6502",
           "kickassembler",
@@ -182,7 +187,7 @@
           {
             "type": "c64",
             "request": "launch",
-            "name": "C64: Debug the open file"
+            "name": "Debug the open file"
           }
         ],
         "configurationSnippets": [
@@ -231,10 +236,10 @@
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
     "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap && node scripts/copy-codicons.mjs",
     "watch": "tsc -w -p .",
-    "build:cores": "wasm/build.sh vice puae",
+    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/manifest.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/manifest.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh"
   },

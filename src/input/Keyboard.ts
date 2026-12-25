@@ -1,29 +1,85 @@
-// Translates key events of the host into C64 keys, without DOM.
+// Translates key events of the host into keys of the emulated computer, without DOM.
 //
 // The typed character counts, not the position: Shift+Plus on a German keyboard gives "*", which is
 // a key of its own without Shift on the C64. So Shift is set or suppressed to match the character.
-// The RETROK codes refer to VICE's positional mapping
+// The RETROK codes refer to VICE's positional mapping of the machine
 // (vice_keyboard_keymap=positional, retrodep/arch_keymap.c).
 
 import { retroKey } from '../core/libretro/keymap';
+import { DEFAULT_PET, type Computer } from '../core/libretro/machines';
 
 const SHIFT_LEFT = 304;
 const SHIFT_RIGHT = 303;
+const CTRL_LEFT = 306;
+const CTRL_RIGHT = 305;
 const DEL = 8;
+const TAB = 9;
+const ESC = 27;
 
 /** shift: true = with Shift, false = without, null = as pressed on the host. */
 interface Target { k: number; shift: boolean | null }
 
-const CHARS = new Map<string, Target>();
-const define = (chars: string, codes: number[], shift: boolean | null) =>
-  [...chars].forEach((c, i) => CHARS.set(c, { k: codes[i], shift }));
+interface Layout {
+  chars: Map<string, Target>;
+  /** host keys that mean another key than the one in their place; null: there is no such key */
+  keys: Record<string, number | Target | null>;
+}
+
+function layout(keys: Layout['keys'], ...groups: [chars: string, codes: number[], shift: boolean | null][]): Layout {
+  const chars = new Map<string, Target>([[' ', { k: 32, shift: null }]]);
+  for (const [text, codes, shift] of groups) [...text].forEach((c, i) => chars.set(c, { k: codes[i], shift }));
+  return { chars, keys };
+}
+
 const DIGITS = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57];
-define('0123456789', DIGITS, false);
-define('!"#$%&\'()', DIGITS.slice(1), true);
-//      +   -   @   *   £    ^    _   :   ;   =   ,   .   /     (^ = up arrow, _ = left arrow)
-define('+-@*£^_:;=,./', [45, 61, 91, 93, 277, 127, 96, 59, 39, 92, 44, 46, 47], false);
-define('<>?[]', [44, 46, 47, 59, 39], true);
-CHARS.set(' ', { k: 32, shift: null });
+const NUMPAD = DIGITS.map((k) => k + 208);
+// ^ is the up arrow, _ the left arrow. End is ESC where there is such a key, because Esc is RUN/STOP everywhere.
+
+/** C64, VIC-20, C128 */
+const C64 = layout({},
+  ['0123456789', DIGITS, false],
+  ['!"#$%&\'()', DIGITS.slice(1), true],
+  ['+-@*£^_:;=,./', [45, 61, 91, 93, 277, 127, 96, 59, 39, 92, 44, 46, 47], false],
+  ['<>?[]', [44, 46, 47, 59, 39], true]);
+
+/** VICE puts the keys that the C64 lacks on F1 to F8 and the function keys on F9 to F12. */
+const C128: Layout = {
+  chars: C64.chars,
+  keys: {
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`F${n}`, { k: 290 + ((n - 1) >> 1), shift: n % 2 === 0 }])),
+    End: 282, Help: 286,
+  },
+};
+
+/** C16, C116, Plus/4 */
+const TED = layout({ End: 96, Help: 289 },
+  ['0123456789', DIGITS, false],
+  ['!"#$%&\'()', DIGITS.slice(1), true],
+  ['+-@*£:;=,./', [45, 61, 91, 93, 277, 59, 39, 92, 44, 46, 47], false],
+  ['<>?[]^_', [44, 46, 47, 59, 39, 48, 92], true]);
+
+/** PET with graphics keyboard: digits only in the number block, every other character on a key of its own */
+const PET_GRAPHICS = layout({ Home: 127, Tab: CTRL_LEFT, End: null, PageUp: null, PageDown: null },
+  ['0123456789', NUMPAD, false],
+  ['!"#$%\'&\\()', [...DIGITS.slice(1), 48], false],
+  ['_^:;?@[]<>,', [45, 91, 59, 46, 47, 277, 278, 280, 279, 281, 44], false],
+  ['./*-+=', [266, 267, 268, 269, 270, 271], false]);
+
+/** PET with business keyboard: 8032 and the B models */
+const PET_BUSINESS = layout({ Escape: CTRL_RIGHT, End: ESC, PageUp: null, PageDown: null },
+  ['0123456789', DIGITS, false],
+  ['!"#$%&\'()', DIGITS.slice(1), true],
+  [':-^_[];@\\,./', [45, 61, 127, 96, 91, 93, 59, 39, 92, 44, 46, 47], false],
+  ['*=+<>?', [45, 61, 59, 44, 46, 47], true]);
+
+function layoutOf({ machine, model }: Computer): Layout {
+  switch (machine) {
+    case 'c16': case 'c116': case 'plus4': return TED;
+    case 'pet': return /^8|B$/.test(model ?? DEFAULT_PET) ? PET_BUSINESS : PET_GRAPHICS;
+    case 'c128': return C128;
+    default: return C64;
+  }
+}
 
 export interface KeyInput {
   code: string;
@@ -31,29 +87,30 @@ export interface KeyInput {
   altKey?: boolean;
 }
 
-function translate(e: KeyInput): Target | null {
+function translate(e: KeyInput, { chars, keys }: Layout): Target | null {
   if (/^[a-z]$/i.test(e.key)) return { k: e.key.toLowerCase().charCodeAt(0), shift: null };
-  const char = CHARS.get(e.key);
+  const char = chars.get(e.key);
   if (char) return char;
   // On German keyboards ^ is a dead key and reports no character.
-  if (e.key === 'Dead') return /^(Backquote|IntlBackslash)$/.test(e.code) && !e.altKey ? CHARS.get('^')! : null;
-  if (e.key.length === 1) return null; // character unknown to the C64 (ä, €, …)
+  if (e.key === 'Dead') return /^(Backquote|IntlBackslash)$/.test(e.code) && !e.altKey ? chars.get('^')! : null;
+  if (e.key.length === 1) return null; // character unknown to the machine (ä, €, …)
   if (e.key === 'Delete') return { k: DEL, shift: false };
   if (e.key === 'Insert') return { k: DEL, shift: true };
   if (e.key === 'Enter') return { k: 13, shift: null };
   if (/^(Alt|Meta|CapsLock|Shift)/.test(e.code)) return null;
-  const k = retroKey(e.code);
-  return k === undefined ? null : { k, shift: null };
+  const k = Object.hasOwn(keys, e.code) ? keys[e.code] : retroKey(e.code);
+  if (k === undefined || k === null) return null;
+  return typeof k === 'number' ? { k, shift: null } : k;
 }
 
-// The C64 scans the keyboard 60 times per second; keys pressed for less would be lost.
+// The machines scan the keyboard 60 times per second; keys pressed for less would be lost.
 const MIN_FRAMES = 3;
 // VICE delays every key event randomly by up to one frame (KEYBOARD_RAND in keyboard.c).
 // When Shift changes, the new keys have to follow this many frames later, otherwise the C64 reads
 // them with the old Shift.
 const SHIFT_LEAD = 2;
 
-export class C64Keyboard {
+export class Keyboard {
   private readonly held = new Map<string, Target & { since: number; released: boolean }>();
   private readonly hostShift = new Set<number>();
   private down = new Set<number>();
@@ -61,20 +118,24 @@ export class C64Keyboard {
   private shiftChangedAt = -Infinity;
   private deferred = false; // keys are waiting for a changed Shift
 
-  constructor(private readonly send: (retrok: number, down: boolean) => void, private readonly shiftLead = SHIFT_LEAD) {}
+  private readonly layout: Layout;
 
-  /** Returns true if the key has a counterpart on the C64. */
+  constructor(private readonly send: (retrok: number, down: boolean) => void, computer: Computer = { machine: 'c64' }, private readonly shiftLead = SHIFT_LEAD) {
+    this.layout = layoutOf(computer);
+  }
+
+  /** Returns true if the key has a counterpart on the machine. */
   press(e: KeyInput): boolean {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       this.hostShift.add(e.code === 'ShiftLeft' ? SHIFT_LEFT : SHIFT_RIGHT);
       this.apply();
       return true;
     }
-    const t = translate(e);
+    const t = translate(e, this.layout);
     if (!t) return false;
     // A key still held with another Shift state would change its character: release it.
     for (const [code, h] of this.held) {
-      if (h.shift !== t.shift && (h.shift !== null || t.shift !== null) && h.k !== 9 && h.k !== 306) this.held.delete(code);
+      if (h.shift !== t.shift && (h.shift !== null || t.shift !== null) && h.k !== TAB && h.k !== CTRL_LEFT) this.held.delete(code);
     }
     this.held.set(e.code, { ...t, since: this.frameNo, released: false });
     this.apply();

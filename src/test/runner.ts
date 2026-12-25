@@ -72,7 +72,7 @@ export async function runTestFile(cores: Cores, file: string, names: readonly st
   }
 }
 
-/** Where the C64 is, for a failed test. */
+/** Where the computer is, for a failed test. */
 export function describeState(r: Registers, symbols: SymbolTable): string {
   return `PC ${symbols.place(r.pc)}  A $${hex(r.a, 2)}  X $${hex(r.x, 2)}  Y $${hex(r.y, 2)}  SP $${hex(r.sp, 2)}  ${flags(r.p)}`;
 }

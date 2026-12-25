@@ -5,7 +5,7 @@ const assert = require('assert/strict');
 const path = require('path');
 const { LibretroCore, JOY, LED } = require('../out/core/libretro/LibretroCore');
 const { viceOptions } = require('../out/core/libretro/viceOptions');
-const { C64Keyboard } = require('../out/input/C64Keyboard');
+const { Keyboard } = require('../out/input/Keyboard');
 const { retroKey } = require('../out/core/libretro/keymap');
 
 const createCore = require(path.join(__dirname, '../media/cores/vice_x64sc.js'));
@@ -130,8 +130,8 @@ async function test(name, fn) {
   });
 
   await test('Special characters: every character arrives on the C64, with the right shift', async () => {
-    const core = await LibretroCore.create(createCore, viceOptions());
-    const kb = new C64Keyboard((k, d) => core.key(k, d));
+    const core = await LibretroCore.create(createCore, viceOptions({ machine: 'c64' }));
+    const kb = new Keyboard((k, d) => core.key(k, d));
     const step = (n) => { for (let i = 0; i < n; i++) { core.runFrame(); kb.frame(); } };
     step(150);
     // Host Shift pressed for the characters that need Shift on a German keyboard.
@@ -156,7 +156,7 @@ async function test(name, fn) {
   await test('Joystick: ports 1 and 2 separate, directions and fire', async () => {
     for (const name of ['joy.prg', 'joy_j1.prg']) {
       const prg = basic([[10, 'GOTO10']]);
-      const core = await LibretroCore.create(createCore, { ...viceOptions(name), content: { name, data: prg } });
+      const core = await LibretroCore.create(createCore, viceOptions({ machine: 'c64' }, { name, data: prg }));
       run(core, 300);
       // Machine code at $C000: DDRs to input, copy the ports to $C100/$C101; through the IRQ vector.
       const code = [0xa9, 0xff, 0x8d, 0x00, 0xdc, 0xad, 0x01, 0xdc, 0x8d, 0x00, 0xc1, 0xad, 0x00, 0xdc, 0x8d, 0x01, 0xc1, 0x4c, 0x31, 0xea];
@@ -180,7 +180,7 @@ async function test(name, fn) {
     const leds = [];
     // Empty, unformatted D64: LOAD fails, but the drive still spins up.
     const core = await LibretroCore.create(createCore, {
-      ...viceOptions(), content: { name: 'leer.d64', data: new Uint8Array(174848) },
+      ...viceOptions({ machine: 'c64' }), content: { name: 'leer.d64', data: new Uint8Array(174848) },
       onLed: (n, state) => leds.push([n, state]),
     });
     run(core, 600);

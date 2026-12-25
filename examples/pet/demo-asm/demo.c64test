@@ -1,0 +1,25 @@
+// Tests for the demo on a PET 8032 (retro.json), with 80 columns.
+program demo.prg
+
+test "init writes the title and starts the shift register"
+  call init
+  expect [$8003] == 131             // reversed C
+  expect [$e84b] == $10
+
+test "the plasma draws around the logo"
+  call init
+  call plasma
+  expect [$8000 + 9 * 80 + 12] == $a0
+  expect cycles < 50000
+
+test "the scroller appears"
+  run until [frames] == 200 within 400 frames
+  expect screen contains "HELLO FROM THE PET"
+
+test "the melody plays one note every eight pictures"
+  run to music within 100 frames
+  set [step] = 0
+  set [ticks] = 1
+  call music
+  expect [step] == 1
+  expect [ticks] == 8

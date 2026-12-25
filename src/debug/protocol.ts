@@ -1,5 +1,6 @@
 // Between debug adapter (extension host) and DebugController (next to the core).
 import type { MemoryAccess, MemoryBank, Registers } from '../core/EmulatorCore';
+import type { VideoChip } from '../core/libretro/machines';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 import type { Expr } from './expression';
 
@@ -23,7 +24,7 @@ export type DataAccess = 'read' | 'write' | 'readWrite';
 
 export type DebugRequest =
   | { op: 'attach' }
-  /** Removes breakpoints, the C64 keeps running. */
+  /** Removes breakpoints, the computer keeps running. */
   | { op: 'detach' }
   /**
    * entry: one-time stop at the program start; null clears it, omitted keeps it.
@@ -53,7 +54,7 @@ export type DebugRequest =
 export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'data';
 
 export type DebugEvent =
-  /** The test is over; after a failure the C64 is halted, reason 'test'. */
+  /** The test is over; after a failure the computer is halted, reason 'test'. */
   | { event: 'script'; failure?: ScriptFailure }
   | { event: 'stopped'; reason: StopCause; access?: MemoryAccess } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
 
@@ -71,8 +72,8 @@ export interface DebugState {
   registers: Registers;
   cycles: number;
   calls: CallFrame[];
-  /** C128: there is a second video chip. */
-  vdc: boolean;
+  /** Video chips of the computer. */
+  chips: VideoChip[];
   /**
    * Running test: its current step. before: halted in front of it (or at the failure), not in the program.
    * callSp: stack pointer after the return of a running `call`; what lies above was there before the test.

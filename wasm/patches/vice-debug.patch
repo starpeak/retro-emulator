@@ -20,6 +20,49 @@ index 48b5338..6afffc9 100644
        maincpu_mainloop();
     retro_renderloop = 1;
     retro_now += 1000000 / retro_refresh;
+diff --git a/retrodep/arch_keymap.c b/retrodep/arch_keymap.c
+index 7aec95a..aabf842 100644
+--- a/retrodep/arch_keymap.c
++++ b/retrodep/arch_keymap.c
+@@ -286,7 +286,7 @@ static void libretro_keyboard()
+             keyboard_parse_set_pos_row(RETROK_DOWN,         1, 6, 8);   /*         Down -> CRSR DOWN    */
+             keyboard_parse_set_pos_row(RETROK_LEFT,         0, 7, 1);   /*         Left -> CRSR LEFT    */
+             keyboard_parse_set_pos_row(RETROK_RIGHT,        0, 7, 8);   /*        Right -> CRSR RIGHT   */
+-            keyboard_parse_set_pos_row(RETROK_BACKSPACE,    1, 8, 8);   /*    Backspace -> DEL          */
++            keyboard_parse_set_pos_row(RETROK_BACKSPACE,    1, 7, 8);   /*    Backspace -> DEL          */
+ 
+             keyboard_parse_set_pos_row(RETROK_KP7,          2, 6, 8);   /*     Numpad 7 -> 7            */
+             keyboard_parse_set_pos_row(RETROK_KP8,          3, 6, 8);   /*     Numpad 8 -> 8            */
+@@ -504,8 +504,9 @@ static void libretro_keyboard()
+     kbd_lshiftcol   = 7;
+     kbd_rshiftrow   = 1;
+     kbd_rshiftcol   = 7;
+-    key_ctrl_vshift = KEY_LSHIFT;
+-    key_ctrl_shiftl = KEY_LSHIFT;
++    /* There is only one shift key in the matrix, and keyboard.c checks the right one last. */
++    key_ctrl_vshift = KEY_RSHIFT;
++    key_ctrl_shiftl = KEY_RSHIFT;
+ #if 0
+     kbd_lcbmrow     = 7;
+     kbd_lcbmcol     = 5;
+@@ -581,7 +582,7 @@ static void libretro_keyboard()
+             keyboard_parse_set_pos_row(RETROK_RETURN,       0, 1, 8);   /*       Return -> Return       */
+ 
+             keyboard_parse_set_pos_row(RETROK_TAB,          7, 5, 8);   /*          Tab -> C=           */
+-            keyboard_parse_set_pos_row(RETROK_LSHIFT,       1, 7, 2);   /*   Left Shift -> Left Shift   */
++            keyboard_parse_set_pos_row(RETROK_LSHIFT,       1, 7, 4);   /*   Left Shift -> Left Shift   */
+             keyboard_parse_set_pos_row(RETROK_z,            1, 4, 8);   /*            Z -> Z            */
+             keyboard_parse_set_pos_row(RETROK_x,            2, 7, 8);   /*            X -> X            */
+             keyboard_parse_set_pos_row(RETROK_c,            2, 4, 8);   /*            C -> C            */
+@@ -663,7 +664,7 @@ static void libretro_keyboard()
+             keyboard_parse_set_pos_row(RETROK_RETURN,       0, 1, 8);   /*       Return -> Return       */
+ 
+             keyboard_parse_set_pos_row(RETROK_LCTRL,        7, 5, 8);   /*    Left Ctrl -> C=           */
+-            keyboard_parse_set_pos_row(RETROK_LSHIFT,       1, 7, 2);   /*   Left Shift -> Left Shift   */
++            keyboard_parse_set_pos_row(RETROK_LSHIFT,       1, 7, 4);   /*   Left Shift -> Left Shift   */
+             keyboard_parse_set_pos_row(RETROK_z,            1, 4, 8);   /*            Z -> Z            */
+             keyboard_parse_set_pos_row(RETROK_x,            2, 7, 8);   /*            X -> X            */
+             keyboard_parse_set_pos_row(RETROK_c,            2, 4, 8);   /*            C -> C            */
 diff --git a/retrodep/snapshot_stream.c b/retrodep/snapshot_stream.c
 index a0b3325..2874706 100644
 --- a/retrodep/snapshot_stream.c
@@ -133,7 +176,7 @@ index a0b3325..2874706 100644
          || event_snapshot_read_module(s, event_mode) < 0
          || keyboard_snapshot_read_module(s) < 0
 diff --git a/retrodep/video.c b/retrodep/video.c
-index 0b41c43..31ec3e0 100644
+index 0b41c43..7ba7a64 100644
 --- a/retrodep/video.c
 +++ b/retrodep/video.c
 @@ -27,6 +27,10 @@ extern void update_geometry(int mode);
@@ -158,7 +201,14 @@ index 0b41c43..31ec3e0 100644
  #endif
  #if defined(__XCBM2__) || defined(__XPET__)
     /* Update whole rectangle (required for CRTC) */
-@@ -368,6 +375,9 @@ void video_canvas_refresh(struct video_canvas_s *canvas,
+@@ -365,9 +372,16 @@ void video_canvas_refresh(struct video_canvas_s *canvas,
+    if (!w || !h)
+       return;
+ 
++   /* Programs can ask the CRTC for more lines than there is room for. */
++   if (h > sizeof(retro_bmp) / (w * pix_bytes))
++      h = sizeof(retro_bmp) / (w * pix_bytes);
++
     /* Save rectangle size */
     retrow = w;
     retroh = h;
@@ -214,6 +264,38 @@ index 833c0ce..2c993d2 100644
  #endif
      return 0;
  }
+diff --git a/vice/src/crtc/crtc-snapshot.c b/vice/src/crtc/crtc-snapshot.c
+index 846738e..75cc22d 100644
+--- a/vice/src/crtc/crtc-snapshot.c
++++ b/vice/src/crtc/crtc-snapshot.c
+@@ -182,6 +182,7 @@ int crtc_snapshot_write_module(snapshot_t * s)
+ int crtc_snapshot_read_module(snapshot_t * s)
+ {
+     int i, ef = 0;
++    int framelines = crtc.framelines;
+     snapshot_module_t *m;
+     uint16_t w;
+     uint8_t b;
+@@ -299,7 +300,7 @@ int crtc_snapshot_read_module(snapshot_t * s)
+     }
+ 
+     if ((!ef) && !(ef = SMR_W(m, &w))) {
+-        crtc.framelines = w;
++        crtc.framelines = framelines = w;
+     }
+     if ((!ef) && !(ef = SMR_W(m, &w))) {
+         crtc.current_line = w;
+@@ -366,7 +367,10 @@ int crtc_snapshot_read_module(snapshot_t * s)
+         ef = -1;
+     }
+ 
++    /* framelines counts the whole frame now, the window only needs the visible part. */
++    crtc.framelines = crtc.regs[CRTC_REG_VDISP] * (crtc.regs[CRTC_REG_SCANLINE] + 1);
+     crtc_update_window();
++    crtc.framelines = framelines;
+ 
+     if (ef) {
+         log_error(crtc.log, "Failed to load snapshot module %s",
 diff --git a/vice/src/mainc64cpu.c b/vice/src/mainc64cpu.c
 index 99360d7..1476ed9 100644
 --- a/vice/src/mainc64cpu.c
@@ -361,6 +443,109 @@ index 14cf0b1..6ceeb5a 100644
  
  #define LOAD_ADDR(addr) \
 @@ -524,6 +551,24 @@ void maincpu_resync_limits(void)
+ }
+ 
+ #ifdef __LIBRETRO__
++/* Frontend debugger, see wasm/frontend/vice_debug.c */
++extern int frontend_debug_active;
++extern int frontend_debug_import;
++extern int frontend_debug_hook(unsigned int pc);
++#define FRONTEND_DEBUG_HOOK()                   \
++    do {                                        \
++        if (frontend_debug_active) {            \
++            if (frontend_debug_import) {        \
++                frontend_debug_import = 0;      \
++                IMPORT_REGISTERS();             \
++            }                                   \
++            if (frontend_debug_hook(reg_pc)) {  \
++                EXPORT_REGISTERS();             \
++                return;                         \
++            }                                   \
++        }                                       \
++    } while (0)
++
+ void maincpu_mainloop(void)
+ {
+ #define ORIGIN_MEMSPACE (e_comp_space)
+diff --git a/vice/src/mainviccpu.c b/vice/src/mainviccpu.c
+index b30e057..0b1c0ad 100644
+--- a/vice/src/mainviccpu.c
++++ b/vice/src/mainviccpu.c
+@@ -207,9 +207,36 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ 
+ #endif /* FEATURE_CPUMEMHISTORY */
+ 
++#ifdef __LIBRETRO__
++/* Frontend watchpoints, see wasm/frontend/vice_debug.c */
++extern int frontend_debug_watching;
++extern void frontend_debug_access(unsigned int addr, int write, uint8_t value);
++
++inline static uint8_t mem_read_watched(unsigned int addr)
++{
++    uint8_t value = (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
++
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 0, value);
++    }
++    return value;
++}
++
++inline static void mem_write_watched(unsigned int addr, uint8_t value)
++{
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 1, value);
++    }
++    (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), value);
++}
++#else
++#define mem_read_watched(addr) (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr))
++#define mem_write_watched(addr, value) (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), (value))
++#endif
++
+ #ifndef STORE
+ #define STORE(addr, value) \
+-    (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), (uint8_t)(value))
++    mem_write_watched((addr), (uint8_t)(value))
+ #endif
+ 
+ #ifndef STORE_DUMMY
+@@ -219,7 +246,7 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ 
+ #ifndef LOAD
+ #define LOAD(addr) \
+-    (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr))
++    mem_read_watched(addr)
+ #endif
+ 
+ #ifndef LOAD_DUMMY
+@@ -230,7 +257,7 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ /* FIXME: vic20 does not really need BA */
+ #ifndef LOAD_CHECK_BA_LOW
+ #define LOAD_CHECK_BA_LOW(addr) \
+-    (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr))
++    mem_read_watched(addr)
+ #endif
+ 
+ /* FIXME: vic20 does not really need BA */
+@@ -241,7 +268,7 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ 
+ #ifndef STORE_ZERO
+ #define STORE_ZERO(addr, value) \
+-    (*_mem_write_tab_ptr[0])((uint16_t)(addr), (uint8_t)(value))
++    mem_write_watched((addr) & 0xff, (uint8_t)(value))
+ #endif
+ 
+ #ifndef STORE_ZERO_DUMMY
+@@ -251,7 +278,7 @@ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ 
+ #ifndef LOAD_ZERO
+ #define LOAD_ZERO(addr) \
+-    (*_mem_read_tab_ptr[0])((uint16_t)(addr))
++    mem_read_watched((addr) & 0xff)
+ #endif
+ 
+ #ifndef LOAD_ZERO_DUMMY
+@@ -556,6 +583,24 @@ void maincpu_resync_limits(void)
  }
  
  #ifdef __LIBRETRO__

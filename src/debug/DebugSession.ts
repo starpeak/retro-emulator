@@ -1,4 +1,5 @@
-// Debug Adapter Protocol for the C64. No dependency on VS Code: also runs in tests.
+// Debug Adapter Protocol for the 6502 machines. No dependency on VS Code: also runs in tests.
+import { isBasicStart } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
 import * as fs from 'fs';
@@ -13,8 +14,8 @@ import { ACCESS_NAMES, parseConditions } from './conditions';
 import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
 import { evaluateExpression, parseExpression, type Expr } from './expression';
 import type { BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
-import { describeVdc } from './vdc';
-import { describeVic, type HardwareValue } from './vic';
+import type { HardwareValue } from './vic';
+import { banksOf, CHIP_NAMES, describeVideo } from './video';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
 export interface LaunchArguments {
@@ -31,7 +32,7 @@ export const TEST_EVENT = 'retroEmulator.test';
 const TEST_FRAME = 1000;
 
 const THREAD = 1;
-const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4, vdc: 5 };
+const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
 const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
@@ -50,7 +51,7 @@ export function parseNumber(text: string): number | undefined {
 export function entryPoint(prg: Uint8Array): number | undefined {
   if (prg.length < 3) return undefined;
   const start = prg[0] | (prg[1] << 8);
-  if (start !== 0x0801 && start !== 0x1c01) return start; // machine code without a BASIC part: usually starts at the beginning
+  if (!isBasicStart(start)) return start; // machine code without a BASIC part: usually starts at the beginning
   const sys = prg.indexOf(0x9e, 6);
   if (sys < 0 || sys > 40) return undefined;
   const digits = /^[\s(]*(\d+)/.exec(String.fromCharCode(...prg.subarray(sys + 1, sys + 12)));
@@ -145,7 +146,7 @@ export class DebugSession {
     if (e.event === 'stopped' && e.access) {
       const text = describeAccess(e.access, this.symbols);
       const line = this.symbols.lineAt(e.access.pc);
-      // The C64 is already behind the instruction, so say where it was.
+      // The computer is already behind the instruction, so say where it was.
       this.event('output', { category: 'console', output: text + '\n', ...(line && { line: line.line, source: { name: path.basename(line.file), path: line.file } }) });
       this.event('stopped', { reason: 'data breakpoint', description: reasonText('data'), text, threadId: THREAD, allThreadsStopped: true });
       return;
@@ -227,17 +228,16 @@ export class DebugSession {
         const { message, expected } = this.failure ?? { message: '' };
         return { body: { exceptionId: t('Test failed'), description: expected === undefined ? message : `${message}\n${t('expected: {0}', expected)}`, breakMode: 'always' } };
       }
-      case 'threads': return { body: { threads: [{ id: THREAD, name: '6510' }] } };
+      case 'threads': return { body: { threads: [{ id: THREAD, name: '6502' }] } };
       case 'stackTrace': return this.stackTrace(a);
       case 'scopes': {
-        const { vdc } = await this.current();
+        const { chips } = await this.current();
         return {
           body: {
             scopes: [
               { name: t('Registers'), presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
               ...(this.symbols.labels.size ? [{ name: t('Symbols'), variablesReference: SCOPE.symbols, expensive: false }] : []),
-              { name: 'VIC-II', variablesReference: SCOPE.vic, expensive: false },
-              ...(vdc ? [{ name: 'VDC', variablesReference: SCOPE.vdc, expensive: false }] : []),
+              ...chips.map((chip, i) => ({ name: CHIP_NAMES[chip], variablesReference: i ? SCOPE.video2 : SCOPE.video, expensive: false })),
             ],
           },
         };
@@ -283,7 +283,7 @@ export class DebugSession {
       this.programStart = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
         this.entry = this.programStart;
-        if (this.entry === undefined && !args.test) this.log(t('No program start found (no SYS line), the C64 will not stop at entry.'));
+        if (this.entry === undefined && !args.test) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
       }
     }
     this.readSymbols();
@@ -541,18 +541,16 @@ export class DebugSession {
   private async variables(scope: number): Promise<DAP.Variable[]> {
     if (scope === SCOPE.registers) return this.registers();
     if (scope === SCOPE.symbols) return this.symbolValues();
-    if (scope === SCOPE.vdc) {
-      const { general } = describeVdc((await this.target.request({ op: 'read', addr: 0, len: 64, bank: 'vdcregs' })) as Uint8Array);
-      return general.map((v) => ({ name: v.name, value: v.value, type: v.register, variablesReference: 0, presentationHint: { attributes: ['readOnly'] } }));
-    }
-    const io = (await this.target.request({ op: 'read', addr: 0xd000, len: 0x1000, bank: 'io' })) as Uint8Array;
-    const ram = (await this.target.request({ op: 'read', addr: 0, len: 0x10000, bank: 'ram' })) as Uint8Array;
-    const vic = describeVic(io, ram);
+    const { chips } = await this.current();
+    const chip = scope === SCOPE.video2 ? chips[1] : chips[0];
+    const banks = await Promise.all(banksOf(chip).map((bank) => this.target.request({ op: 'read', addr: 0, len: 0x10000, bank }) as Promise<Uint8Array>));
+    const video = describeVideo(chip, banks);
     const show = (v: HardwareValue): DAP.Variable => ({
-      name: v.name, value: v.value, type: '$' + hex(v.addr!, 4), variablesReference: 0, memoryReference: ref(v.addr!), presentationHint: { attributes: ['readOnly'] },
+      name: v.name, value: v.value, variablesReference: 0, presentationHint: { attributes: ['readOnly'] },
+      ...(v.addr === undefined ? { type: v.register } : { type: '$' + hex(v.addr, 4), memoryReference: ref(v.addr) }),
     });
-    if (scope === SCOPE.sprites) return vic.sprites.map(show);
-    return [...vic.general.map(show), { name: 'Sprites', value: t('{0} on', vic.spritesOn), variablesReference: SCOPE.sprites }];
+    if (scope === SCOPE.sprites) return video.sprites!.map(show);
+    return [...video.general.map(show), ...(video.sprites ? [{ name: 'Sprites', value: t('{0} on', video.spritesOn!), variablesReference: SCOPE.sprites }] : [])];
   }
 
   /** For the values at the end of the line: registers and the byte at each label. */

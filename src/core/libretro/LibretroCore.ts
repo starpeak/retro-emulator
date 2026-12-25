@@ -3,6 +3,7 @@
 // See ADR-EMU-0005.
 
 import { t } from '../../l10n';
+import { MACHINES, type Computer, type VideoChip } from './machines';
 import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
@@ -54,6 +55,8 @@ export interface LibretroOptions {
   content?: { name: string; data: Uint8Array };
   /** Files in the system directory of the core, such as Kickstart ROMs under their expected name. */
   system?: Record<string, Uint8Array>;
+  /** What this core emulates, for its video chip and its texts. */
+  computer?: Computer;
   /** Which device port is connected to the first and second libretro port. VICE: [2, 1]. */
   joystickPorts?: [1 | 2, 1 | 2];
   /** LEDs of the core, see {@link LED}. */
@@ -99,7 +102,7 @@ const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause'
 const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
 const WRITABLE_REGISTERS = 6;
-const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, vdcregs: 6 };
+const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6 };
 
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
@@ -107,7 +110,7 @@ export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
 /** Video chip of the C128 by its columns: VIC-II (40) or VDC (80). */
 export type Columns = 40 | 80;
 
-/** The 80-column picture of the C128 has pixels twice as tall as wide: every line twice. */
+/** The picture of the PET and the 80-column one of the C128 have pixels twice as tall as wide: every line twice. */
 const rowScale = (f: Frame): 1 | 2 => (f.w > 2 * f.h ? 2 : 1);
 
 interface Frame { ptr: number; w: number; h: number; pitch: number }
@@ -125,6 +128,7 @@ export class LibretroCore implements EmulatorCore {
   private readonly joy = [0, 0]; // by libretro port
   private readonly joystickPorts: [1 | 2, 1 | 2];
   readonly av: AvInfo;
+  readonly computer: Computer;
 
   static async create(factory: CoreFactory, opts: LibretroOptions = {}): Promise<LibretroCore> {
     const log = opts.log ?? (() => {});
@@ -134,6 +138,7 @@ export class LibretroCore implements EmulatorCore {
 
   private constructor(private readonly M: CoreModule, opts: LibretroOptions) {
     const { FS } = M;
+    this.computer = opts.computer ?? { machine: 'c64' };
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
     for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
@@ -303,7 +308,7 @@ export class LibretroCore implements EmulatorCore {
     }
   }
 
-  /** C64: pc, a, x, y, sp, p, plus rasterLine and rasterCycle (read-only). */
+  /** pc, a, x, y, sp, p, plus rasterLine and rasterCycle (read-only). */
   readRegisters(): Registers {
     const { M } = this;
     const read = this.debug('_frontend_debug_registers');
@@ -330,14 +335,14 @@ export class LibretroCore implements EmulatorCore {
     return this.debug('_frontend_debug_clock')();
   }
 
-  /** C128: whose picture is shown, VIC-II (40) or VDC (80). The C64 always has 40. */
+  /** C128: whose picture is shown, VIC-II (40) or VDC (80). The others always have 40. */
   columns(show?: Columns): Columns {
     return (this.M._frontend_columns?.(show ?? 0) || 40) as Columns;
   }
 
   /** C128: which pictures are wanted. 'both' leaves the 40/80 key of the C128 as it is. */
   show(what: Columns | 'both'): void {
-    this.both = what === 'both' && this.hasVdc;
+    this.both = what === 'both' && this.chips.includes('vdc');
     if (what !== 'both') this.columns(what);
   }
 
@@ -361,9 +366,9 @@ export class LibretroCore implements EmulatorCore {
     return { width: frame.w, height: frame.h * rowScale(frame), data: this.convert(frame, of) };
   }
 
-  /** C128: there is a second video chip. */
-  get hasVdc(): boolean {
-    return Boolean(this.M._frontend_columns?.(0));
+  /** The video chips; the second one is that of the C128. */
+  get chips(): VideoChip[] {
+    return MACHINES[this.computer.machine].chips;
   }
 
   /** Autostart is still running; a snapshot would lose the typed LOAD and RUN. */

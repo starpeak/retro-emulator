@@ -2,10 +2,10 @@
 // Messages from the extension host: see HostMessage in ../panel/messages.ts.
 
 import { LED, LibretroCore, type Columns, type CoreFactory } from '../core/libretro/LibretroCore';
-import { CORE_FILES, machineFor, type Emulation, type MachineKind } from '../core/libretro/machines';
+import { computerFor, machineName, MACHINES, type Computer, type Emulation, type MachineKind } from '../core/libretro/machines';
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
-import { C64Keyboard } from '../input/C64Keyboard';
+import { Keyboard } from '../input/Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
 import { setBundle, t } from '../l10n';
 import type { DebugRequest } from '../debug/protocol';
@@ -38,7 +38,7 @@ let generation = 0;
 let title = '';
 
 const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMessage({ type: 'error', message }));
-// When the debugger stops, the C64 stands still as with pause; the two states are separate.
+// When the debugger stops, the computer stands still as with pause; the two states are separate.
 const debug = new DebugController((event) => {
   vscode.postMessage({ type: 'debugEvent', event });
   if (event.event === 'log' || event.event === 'script') return;
@@ -49,38 +49,40 @@ const debug = new DebugController((event) => {
   draw(core);
   void saveState();
 });
-const keyboard = new C64Keyboard((k, down) => core?.key(k, down));
+let keyboard = new Keyboard(() => {});
 
 /** Every core script defines createCore; load the one for this machine once. */
-const cores = new Map<MachineKind, Promise<CoreFactory>>();
+const cores = new Map<string, Promise<CoreFactory>>();
 function loadCore(machine: MachineKind): Promise<CoreFactory> {
-  let core = cores.get(machine);
+  const file = MACHINES[machine].core;
+  let core = cores.get(file);
   if (!core) {
     core = new Promise<CoreFactory>((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = `${coresBase}${CORE_FILES[machine]}.js`;
+      script.src = `${coresBase}${file}.js`;
       script.onload = () => resolve((globalThis as unknown as { createCore: CoreFactory }).createCore);
-      script.onerror = () => { cores.delete(machine); reject(new Error(t('Core not found: {0}', CORE_FILES[machine]))); };
+      script.onerror = () => { cores.delete(file); reject(new Error(t('Core not found: {0}', file))); };
       document.head.append(script);
     });
-    cores.set(machine, core);
+    cores.set(file, core);
   }
   return core;
 }
 
 interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation }
 
-async function start(content?: Content, saved?: WebviewState): Promise<void> {
+async function start(content?: Content, saved?: WebviewState, prompt: Computer = saved?.computer ?? { machine: 'c64' }): Promise<void> {
   const gen = ++generation;
   running = false;
   releaseInputs();
   setDriveLed(false);
-  const machine = machineFor(content?.name, content?.data, content?.emulation);
-  status.textContent = t('Starting {0} …', content?.name ?? 'C64');
+  const computer = content ? computerFor(content.name, content.data, content.emulation) : prompt;
+  const { machine } = computer;
+  const name = content ? `${content.name} (${machineName(computer)})` : machineName(computer);
+  status.textContent = t('Starting {0} …', name);
   try {
     const next = await LibretroCore.create(await loadCore(machine), {
-      ...viceOptions(content?.name, machine, content?.emulation),
-      content,
+      ...viceOptions(computer, content),
       locateFile: (p) => coresBase + p,
       log: (line) => { if (/\[(WARN|ERROR)\]/.test(line)) console.warn(line); },
       onLed: (led, state) => { if (gen === generation && led === LED.DRIVE) setDriveLed(state !== 0); },
@@ -93,7 +95,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
       } catch (e) {
         // For example after a core update: start fresh without the saved state.
         console.warn('Saved state not loaded', e);
-        if (gen === generation) await start(content);
+        if (gen === generation) await start(content, undefined, prompt);
         return;
       }
       if (gen !== generation) return;
@@ -101,14 +103,19 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
       next.takeAudio();
     }
     byId('columnsLabel').hidden = machine !== 'c128';
-    columnsSelect.value = saved?.columns ?? String(content?.emulation?.columns ?? (content?.file === currentFile ? columnsSelect.value : 40));
+    columnsSelect.value = saved?.columns ?? String(computer.columns ?? (content?.file === currentFile ? columnsSelect.value : 40));
     if (machine === 'c128') next.show(wantedPicture());
     core = next;
+    keyboard = new Keyboard((k, down) => next.key(k, down), computer);
+    currentComputer = computer;
     debug.setCore(next);
     currentFile = content?.file;
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
-    joystickSelect.value = content ? String(content.emulation?.joystick ?? preferredPort(content.name)) : '0';
+    const { ports } = MACHINES[machine];
+    byId('joystickLabel').hidden = !ports.length;
+    for (const o of Array.from(joystickSelect.options)) o.hidden = o.disabled = o.value !== '0' && !ports.includes(Number(o.value) as 1 | 2);
+    joystickSelect.value = content && ports.length ? String(computer.joystick ?? preferredPort(content.name, computer)) : '0';
     if (saved) {
       joystickSelect.value = saved.joystick ?? joystickSelect.value;
       speedSelect.value = saved.speed ?? '1';
@@ -120,7 +127,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
     running = true;
     draw(core);
     void saveState();
-    title = content ? content.name : 'C64';
+    title = name;
     status.textContent = title;
     canvas.focus();
   } catch (e) {
@@ -132,6 +139,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
 // --- Saved state: kept in the webview state, which VS Code carries across a window reload.
 // There is no reliable "about to reload" event, hence at regular intervals.
 let currentFile: string | undefined;
+let currentComputer: Computer | undefined;
 let lastSnapshot: string | undefined;
 let saving = false;
 
@@ -154,7 +162,7 @@ async function saveState(): Promise<void> {
 
 function storeState(): void {
   vscode.setState({
-    file: currentFile, snapshot: lastSnapshot, paused: paused || debug.stopped,
+    file: currentFile, computer: currentFile ? undefined : currentComputer, snapshot: lastSnapshot, paused: paused || debug.stopped,
     speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted, columns: columnsSelect.value,
   });
 }
@@ -180,7 +188,7 @@ function tick(now: number): void {
   advance(now);
 }
 
-// When the source covers the tab, requestAnimationFrame rests. While debugging the C64 must run on.
+// When the source covers the tab, requestAnimationFrame rests. While debugging the program must run on.
 // Chromium then throttles timers to one call per second, so catch up with the whole gap.
 setInterval(() => {
   const now = performance.now();
@@ -224,6 +232,8 @@ function draw(c: LibretroCore): void {
   shown.forEach((of, i) => paint(c, of, i ? second : canvas, shown.length > 1));
 }
 
+/** Width by height of half a pixel: the PAL VIC draws 4.43 million pixels per second, where 7.375 million would be square. */
+const VIC_PIXEL = 0.83;
 const images = new WeakMap<HTMLCanvasElement, ImageData>();
 /**
  * The VDC picture has more border than the one of the VIC-II. Next to each other only as much of it is shown that both
@@ -238,6 +248,9 @@ function paint(c: LibretroCore, of: Columns, to: HTMLCanvasElement, sameSize: bo
   const crop = sameSize && of === 80 && width === 856;
   const w = crop ? 768 : width;
   const h = crop ? (height > 500 ? 544 : 494) : height;
+  // The pixels of the VIC-20 are wide, and VICE draws two for each.
+  to.classList.toggle('shaped', c.chips[0] === 'vic');
+  if (c.chips[0] === 'vic') to.style.setProperty('--ratio', String((w / h) * VIC_PIXEL));
   if (to.width !== w || to.height !== h) {
     to.width = w;
     to.height = h;
@@ -246,7 +259,7 @@ function paint(c: LibretroCore, of: Columns, to: HTMLCanvasElement, sameSize: bo
   if (!image || image.width !== width || image.height !== height) images.set(to, image = ctx.createImageData(width, height));
   image.data.set(data);
   ctx.putImageData(image, crop ? -48 : 0, crop ? (height > 500 ? -8 : 8) : 0);
-  if (debug.stopped && of === 40 && c.av.fps < 55) drawRaster(c, ctx); // not for the VDC; NTSC pictures start at another line
+  if (debug.stopped && of === 40 && c.chips[0] === 'vicii' && c.av.fps < 55) drawRaster(c, ctx); // only the VIC-II; NTSC pictures start at another line
 }
 
 /** While stopped in the debugger: where the raster beam is. The picture starts at raster line 16. */
@@ -290,7 +303,7 @@ function updateSoundButton(): void {
 }
 updateSoundButton();
 
-// --- Toolbar. After every use back to the picture so that the keyboard reaches the C64.
+// --- Toolbar. After every use back to the picture so that the keyboard reaches the emulator.
 /** Icon buttons as in VS Code: the name is in the tooltip and for screen readers. */
 function setButton(button: HTMLButtonElement, icon: string, label: string): void {
   button.firstElementChild!.className = `codicon codicon-${icon}`;
@@ -395,7 +408,7 @@ canvas.addEventListener('keydown', (e) => {
     if (!e.repeat) vscode.postMessage({ type: 'toggleFullscreen' });
     return;
   }
-  // While debugging, continue, pause and step belong to VS Code even if the C64 has the focus.
+  // While debugging, continue, pause and step belong to VS Code even if the emulator has the focus.
   if (debug.attached && DEBUG_KEYS.has(e.code)) return;
   if (e.metaKey || (e.ctrlKey && e.shiftKey)) { releaseInputs(); return; }
   const joy = joystickPort() ? joystickKey(e.code) : undefined;
@@ -453,6 +466,9 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
     case 'load':
       void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation }, msg.restore ? restored : undefined);
       break;
+    case 'boot':
+      void start(undefined, undefined, msg.computer);
+      break;
     case 'restoreFailed':
       void start();
       break;
@@ -475,7 +491,7 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
 function handleDebug(id: number, request: DebugRequest): void {
   try {
     const result = debug.handle(request);
-    // The debugger takes over a manual pause, otherwise the C64 would be halted twice.
+    // The debugger takes over a manual pause, otherwise it would be halted twice.
     if (request.op === 'attach' && paused) {
       setPaused(false);
       if (core) debug.pause();

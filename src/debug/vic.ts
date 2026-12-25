@@ -1,6 +1,7 @@
 // VIC-II registers made readable, for the variables view and the MCP server.
 import { t } from '../l10n';
 import { hex } from './disasm6502';
+import type { VideoState } from './video';
 
 const color = (v: number) => `${v & 15} ${[
   t('Black'), t('White'), t('Red'), t('Cyan'), t('Purple'), t('Green'), t('Blue'), t('Yellow'),
@@ -9,22 +10,10 @@ const color = (v: number) => `${v & 15} ${[
 
 export interface HardwareValue { name: string; value: string; /** in the memory of the CPU */ addr?: number; /** otherwise, e.g. R12 */ register?: string }
 
-export interface VicState {
-  general: HardwareValue[];
-  sprites: HardwareValue[];
-  spritesOn: number;
-  bitmap: boolean;
-  /** address of the screen */
-  screen: number;
-  /** address of the character set, romChars: the VIC sees the character ROM there */
-  chars: number;
-  romChars: boolean;
-}
-
-/** io: $D000 to $DFFF, ram: whole RAM, for the sprite pointers behind the screen. */
-export function describeVic(io: Uint8Array, ram: Uint8Array): VicState {
-  const r = (n: number) => io[n];
-  const bank = (3 - (io[0xd00] & 3)) * 0x4000;
+/** ram: for the sprite pointers behind the screen. */
+export function describeVic(io: Uint8Array, ram: Uint8Array): VideoState {
+  const r = (n: number) => io[0xd000 + n];
+  const bank = (3 - (io[0xdd00] & 3)) * 0x4000;
   const screen = bank + (r(0x18) >> 4) * 0x400;
   const bitmap = Boolean(r(0x11) & 0x20);
   const mode = [bitmap ? t('Bitmap') : t('Text'), r(0x16) & 0x10 && t('multicolor'), r(0x11) & 0x40 && t('extended colors'), !(r(0x11) & 0x10) && t('display off')].filter(Boolean).join(', ');
@@ -50,6 +39,9 @@ export function describeVic(io: Uint8Array, ram: Uint8Array): VicState {
         + flag(0x1c, t('multicolor')) + flag(0x1d, t('double width')) + flag(0x17, t('double height')) + flag(0x1b, t('behind text')), i * 2);
     }),
     spritesOn: Array.from({ length: 8 }, (_, i) => (r(0x15) >> i) & 1).reduce((a, b) => a + b, 0),
-    bitmap, screen, chars, romChars,
+    // 38 columns and 24 rows only hide the edge.
+    bitmap, screen, columns: 40, rows: 25,
+    lower: (chars & 0xfff) === 0x800,
+    ownChars: romChars ? undefined : chars,
   };
 }

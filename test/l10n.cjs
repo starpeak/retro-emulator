@@ -50,7 +50,7 @@ test('Source texts are English', () => {
 test('Translation is applied, English without a bundle', () => {
   const { setBundle, t } = require('../out/l10n');
   const { describeVic } = require('../out/debug/vic');
-  const border = () => describeVic(new Uint8Array(0x1000), new Uint8Array(0x10000)).general[0];
+  const border = () => describeVic(new Uint8Array(0x10000), new Uint8Array(0x10000)).general[0];
   assert.deepEqual([border().name, border().value], ['Border', '0 Black']);
   setBundle(json('l10n/bundle.l10n.de.json'));
   assert.deepEqual([border().name, border().value], ['Rahmen', '0 Schwarz']);

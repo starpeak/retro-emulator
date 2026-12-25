@@ -3,6 +3,7 @@ import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
+import type { Computer } from '../core/libretro/machines';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
@@ -50,7 +51,7 @@ export class EmulatorPanel {
       await restored.load(vscode.Uri.parse(state.file, true), true);
     } catch {
       restored.post({ type: 'restoreFailed' });
-      void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the C64 starts without a program.', state.file));
+      void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the emulator starts without a program.', state.file));
     }
   }
 
@@ -162,6 +163,12 @@ export class EmulatorPanel {
     this.loaded.fire();
   }
 
+  /** Starts a computer without a program. */
+  boot(computer: Computer): void {
+    this.post({ type: 'boot', computer });
+    this.loaded.fire();
+  }
+
   /** Request to the DebugController in the webview. */
   debug(request: DebugRequest): Promise<unknown> {
     return new Promise((resolve, reject) => {
@@ -206,6 +213,8 @@ export class EmulatorPanel {
   #screens { display: flex; width: 100%; height: 100%; gap: 6px; }
   #screens canvas { flex: 1 1 0; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; outline: none; }
   #screens canvas[hidden] { display: none; }
+  /* Pixels that are not square: --ratio is width by height of the whole picture. */
+  #screens canvas.shaped { flex: none; margin: auto; object-fit: fill; width: min(100cqw, 100cqh * var(--ratio)); height: min(100cqh, 100cqw / var(--ratio)); }
   /* Two pictures: next to each other with the same size, or one above the other where that makes them larger. */
   #screens #screen:has(+ #screen2:not([hidden])) { object-position: right; }
   #screens #screen2 { object-position: left; }
@@ -246,12 +255,12 @@ export class EmulatorPanel {
 <div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
 <div id="bar" role="toolbar" aria-label="Emulator">
   ${button('pause', 'debug-pause', t('Pause'))}
-  ${button('reset', 'debug-restart', t('Reset C64'))}
+  ${button('reset', 'debug-restart', t('Reset'))}
   ${button('sound', 'mute', t('Turn sound on'))}
   <label title="${text(t('Speed'))}"><i class="codicon codicon-dashboard"></i><select id="speed" aria-label="${text(t('Speed'))}">
     <option value="0.5">50 %</option><option value="1" selected>100 %</option><option value="2">200 %</option><option value="0">${text(t('Maximum'))}</option>
   </select></label>
-  <label title="${text(t('What the cursor keys control. Alt/Option is fire. Gamepads always work.'))}"><i class="codicon codicon-game"></i><select id="joystick" aria-label="${text(t('Cursor keys'))}">
+  <label id="joystickLabel" title="${text(t('What the cursor keys control. Alt/Option is fire. Gamepads always work.'))}"><i class="codicon codicon-game"></i><select id="joystick" aria-label="${text(t('Cursor keys'))}">
     <option value="0">${text(t('Cursor'))}</option><option value="2">Joystick 2</option><option value="1">Joystick 1</option>
   </select></label>
   <label id="columnsLabel" title="${text(t('Picture of the C128: both video chips run all the time.'))}" hidden><i class="codicon codicon-vm"></i><select id="columns" aria-label="${text(t('Picture'))}">

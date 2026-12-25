@@ -1,10 +1,12 @@
 // Messages between extension host and emulator webview.
 
-import type { Emulation } from '../core/libretro/machines';
+import type { Computer, Emulation } from '../core/libretro/machines';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 
 export type HostMessage =
   | { type: 'load'; name: string; file?: string; data: Uint8Array; /** from retro.json */ emulation?: Emulation; /** after a reload: continue the saved state */ restore?: boolean }
+  /** without a program, to the BASIC prompt */
+  | { type: 'boot'; computer: Computer }
   | { type: 'restoreFailed' }
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }
@@ -24,6 +26,8 @@ export type WebviewMessage =
 export interface WebviewState {
   /** URI of the last started program. */
   file?: string;
+  /** without a program: the computer at its prompt */
+  computer?: Computer;
   /** Saved state, gzip and Base64. */
   snapshot?: string;
   paused?: boolean;

@@ -1,9 +1,9 @@
-// A C64 without a window that only runs when told to. Between calls it is halted, so results do not
+// A computer without a window that only runs when told to. Between calls it is halted, so results do not
 // depend on the clock.
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { LibretroCore } from '../core/libretro/LibretroCore';
-import { machineFor, type Cores, type MachineKind } from '../core/libretro/machines';
+import { computerFor, type Computer, type Cores, type Emulation } from '../core/libretro/machines';
 import { viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
@@ -12,13 +12,13 @@ import type { MemoryAccess } from '../core/EmulatorCore';
 import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression } from '../debug/expression';
 import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
-import { C64Keyboard } from '../input/C64Keyboard';
+import { Keyboard } from '../input/Keyboard';
 import { KEY_FRAMES, parseKeys, unknownCharacter } from '../input/typing';
 import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 
-const BOOT_FRAMES = 150;
+const BOOT_FRAMES = { c128: 300, other: 150 }; // the C128 also looks for a boot disk
 const LOAD_LIMIT = 5000; // frames; a big program from a real drive takes a while
 const START_FRAMES = 25;
 const STEP_LIMIT = 1000;
@@ -49,30 +49,32 @@ export class Machine {
       if (e.dropped) this.log.push(`… ${e.dropped} more in this frame`);
     }
   });
-  private keyboard = new C64Keyboard(() => {});
+  private keyboard = new Keyboard(() => {});
   private readonly snapshots = new Map<string, Uint8Array>();
   symbols = new SymbolTable();
   symbolFile: string | undefined;
   program: string | undefined;
 
-  private constructor(readonly core: LibretroCore, readonly kind: MachineKind) {}
+  private constructor(readonly core: LibretroCore) {}
+
+  get computer(): Computer { return this.core.computer; }
 
   /**
    * Starts and runs to the BASIC prompt, until the program is loaded or to the first stop.
    * breakpoints is called once the symbols are loaded.
    */
-  static async start(cores: Cores, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
+  static async start(cores: Cores, opts: { program?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
     const { program, manifest } = opts.program ? resolveProgram(opts.program) : { program: undefined, manifest: undefined };
     const name = program && path.basename(program);
     const data = program ? new Uint8Array(await fs.readFile(program)) : undefined;
-    const kind = machineFor(name, data, manifest);
-    const core = await LibretroCore.create(await cores(kind), { ...viceOptions(name, kind, manifest), content: name && data ? { name, data } : undefined });
-    const m = new Machine(core, kind);
-    if (manifest?.columns) core.show(manifest.columns);
+    const computer = computerFor(name, data, { ...manifest, ...opts.emulation });
+    const core = await LibretroCore.create(await cores(computer.machine), viceOptions(computer, name && data ? { name, data } : undefined));
+    const m = new Machine(core);
+    if (computer.columns) core.show(computer.columns);
     m.program = program;
     m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
-    m.keyboard = new C64Keyboard((k, down) => core.key(k, down));
+    m.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
     const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
@@ -83,7 +85,7 @@ export class Machine {
     m.controller.handle({ op: 'breakpoints', ...(opts.breakpoints?.(m) ?? { list: [], data: [] }), entry: entry ?? null, start: programStart ?? null });
     let started = false;
     let ready = 0;
-    const result = m.advance(data ? LOAD_LIMIT : BOOT_FRAMES, (frame) => {
+    const result = m.advance(data ? LOAD_LIMIT : computer.machine === 'c128' ? BOOT_FRAMES.c128 : BOOT_FRAMES.other, (frame) => {
       if (!data) return false;
       started ||= core.autostartBusy;
       // Wait for the autostart to begin and to end, then give the program a moment to start.
@@ -99,7 +101,7 @@ export class Machine {
     return this.advance(frames);
   }
 
-  /** Runs for a number of frames, until done or to a stop; the C64 is always halted afterwards. */
+  /** Runs for a number of frames, until done or to a stop; the computer is always halted afterwards. */
   private advance(frames: number, done: (frame: number) => boolean = () => false): RunResult {
     this.stop = this.access = undefined;
     this.log = [];

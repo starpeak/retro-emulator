@@ -16,7 +16,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
 
 (async () => {
   const core = await LibretroCore.create(require('../media/cores/vice_x64sc.js'), {
-    ...viceOptions('demo.prg'), content: { name: 'demo.prg', data: fs.readFileSync(path.join(dir, 'demo.prg')) },
+    ...viceOptions({ machine: 'c64' }), content: { name: 'demo.prg', data: fs.readFileSync(path.join(dir, 'demo.prg')) },
   });
   let stops = [];
   const c = new DebugController((e) => stops.push(e.reason ?? e.event));

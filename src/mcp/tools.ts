@@ -2,13 +2,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
-import type { Cores } from '../core/libretro/machines';
+import { DEFAULT_PET, machineName, MACHINES, PET_MODELS, type Cores, type Emulation } from '../core/libretro/machines';
 import { disassembleRange, flags, hex } from '../debug/disasm6502';
 import { describeAccess } from '../debug/access';
 import type { DataAccess, StepMode } from '../debug/protocol';
 import type { Columns } from '../core/libretro/LibretroCore';
-import { readVic, screenRows } from '../debug/screen';
-import { describeVdc } from '../debug/vdc';
+import { chipOf, readVideo, screenRows } from '../debug/screen';
+import { CHIP_NAMES } from '../debug/video';
 import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
 import { DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
@@ -17,7 +17,7 @@ import { encodePng } from './png';
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 type Args = Record<string, any>; // validated by check()
-interface Property { /** missing: enum decides */ type?: string; description?: string; enum?: (string | number)[]; items?: object; default?: unknown; minimum?: number; maximum?: number }
+interface Property { /** missing: enum decides */ type?: string; description?: string; enum?: readonly (string | number)[]; items?: object; default?: unknown; minimum?: number; maximum?: number }
 interface Tool {
   description: string;
   properties: Record<string, Property>;
@@ -26,9 +26,9 @@ interface Tool {
   run(a: Args): Promise<string | Content[]> | string | Content[];
 }
 
-const MAX_FRAMES = 15000; // five minutes of C64 time
+const MAX_FRAMES = 15000; // five minutes of emulated time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
-const MANIFEST_FORMAT = '{"machine": "c64"|"c128", "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": 512, "columns": 40|80|"both", "joystick": 0|1|2}, all optional.';
+const MANIFEST_FORMAT = '{"machine": "c64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet", "model": "8032" (PET), "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2}, all optional.';
 const BREAKPOINTS: Property = {
   type: 'array',
   description: 'Complete list, replaces all previous ones. An empty list deletes all.',
@@ -61,7 +61,7 @@ Every test starts with the program loaded, before its first instruction.`;
 export function createTools(cores: Cores): Record<string, Tool> {
   let machine: Machine | undefined;
   const m = (): Machine => {
-    if (!machine) throw new Error('No C64 is running. Call start first.');
+    if (!machine) throw new Error('No computer is running. Call start first.');
     return machine;
   };
 
@@ -133,11 +133,11 @@ export function createTools(cores: Cores): Record<string, Tool> {
     const rows = screenRows(m().core, of);
     const edge = '+' + '-'.repeat(rows[0].length) + '+';
     const text = [edge, ...rows.map((r) => `|${r}|`), edge];
-    if (of === 80) return text.join('\n');
-    const vic = readVic(m().core);
+    const chip = chipOf(m().core, of);
+    const video = readVideo(m().core, chip);
     const notes = [
-      ...(vic.bitmap ? ['Note: the VIC is showing a bitmap right now, the text is not visible.'] : []),
-      ...(vic.romChars ? [] : [`Custom character set at $${hex(vic.chars, 4)}, the characters may look different.`]),
+      ...(video.bitmap ? [`Note: the ${CHIP_NAMES[chip]} is showing a bitmap right now, the text is not visible.`] : []),
+      ...(video.ownChars === undefined ? [] : [`Custom character set at $${hex(video.ownChars, 4)}, the characters may look different.`]),
     ];
     return [...notes, ...text].join('\n');
   }
@@ -146,10 +146,12 @@ export function createTools(cores: Cores): Record<string, Tool> {
 
   return {
     start: {
-      description: 'Starts a C64 (a C128 for a PRG that loads to $1C01 or a file named *_c128.*) without a window, with a program or at the BASIC prompt, and replaces the previous one. Returns once the program is running or stopped. The C64 is halted between calls; time only passes in run, type, joystick and step.',
+      description: 'Starts a C64, C128, VIC-20, C16, C116, Plus/4 or PET without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg), then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick and step.',
       properties: {
         program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler or cc65, VICE labels). If omitted, it is looked up next to the program.' },
+        machine: { type: 'string', enum: Object.keys(MACHINES) },
+        model: { type: 'string', enum: PET_MODELS, description: `PET only, default ${DEFAULT_PET}` },
         columns: { enum: [40, 80, 'both'], description: 'C128: picture of the VIC-II (40, default), the VDC (80) or both for screenshot and screen_text' },
         stop_at_entry: { type: 'boolean', description: 'Stop at the first instruction of the program' },
         breakpoints: BREAKPOINTS,
@@ -158,17 +160,18 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const { machine: next, result } = await Machine.start(cores, {
           program: a.program && path.resolve(a.program),
           symbols: a.symbols && path.resolve(a.symbols),
+          emulation: { ...(a.machine && { machine: a.machine }), ...(a.model && { machine: 'pet', model: a.model }) } as Emulation,
           entry: a.stop_at_entry,
           breakpoints: (on) => breakpoints(a.breakpoints ?? [], on),
         });
         if (a.columns) next.core.show(a.columns);
         machine = next;
         const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : 'No symbol file';
-        return `${next.program ? path.basename(next.program) : 'BASIC'} started on a ${next.kind.toUpperCase()}. ${symbols}.\n${report(result)}`;
+        return `${next.program ? path.basename(next.program) : 'BASIC'} started on a ${machineName(next.computer)}. ${symbols}.\n${report(result)}`;
       },
     },
     run: {
-      description: 'Runs the C64 for at most this many frames (50 per second), stops earlier at a breakpoint. Returns the reason for the stop, logpoint output, registers and source.',
+      description: 'Runs the computer for at most this many frames (50 per second), stops earlier at a breakpoint. Returns the reason for the stop, logpoint output, registers and source.',
       properties: { frames: { ...frames, description: 'frames, default 50', default: 50 } },
       run: (a) => report(m().run(a.frames ?? 50)),
     },
@@ -212,7 +215,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     run_tests: {
-      description: 'Runs a test file (*.c64test) on a C64 of its own; the one from start is not touched. ' + TEST_FORMAT,
+      description: 'Runs a test file (*.c64test) on a computer of its own; the one from start is not touched. ' + TEST_FORMAT,
       properties: { file: { type: 'string', description: 'Path to the .c64test file' }, names: { type: 'array', items: { type: 'string' }, description: 'only these tests' } },
       required: ['file'],
       async run(a) {
@@ -239,9 +242,9 @@ export function createTools(cores: Cores): Record<string, Tool> {
         return pictures.map((p) => ({ type: 'image', data: encodePng(p.data, p.width, p.height, a.scale ?? 2).toString('base64'), mimeType: 'image/png' }));
       },
     },
-    screen_text: { description: 'The text screen as 40 × 25 characters, on the C128 with columns: 80 as 80 × 25, with both one after the other.', properties: {}, readOnly: true, run: screenText },
+    screen_text: { description: 'The text screen as characters, 40 × 25 on most machines, 80 × 25 on the big PETs, 22 × 23 on the VIC-20. C128: the picture chosen with columns, with both one after the other.', properties: {}, readOnly: true, run: screenText },
     type: {
-      description: `Types on the keyboard of the C64 while it runs. A line break is RETURN. Special keys: ${KEY_NAMES.map((k) => `{${k}}`).join(' ')}`,
+      description: `Types on the keyboard while it runs. A line break is RETURN. Special keys: ${KEY_NAMES.map((k) => `{${k}}`).join(' ')}`,
       properties: { text: { type: 'string' }, frames: { ...frames, description: 'frames to run afterwards, default 25' } },
       required: ['text'],
       run(a) {
@@ -252,16 +255,18 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     joystick: {
-      description: 'Presses the joystick while the C64 runs, then releases it.',
+      description: 'Presses the joystick while the computer runs, then releases it. The PET has none.',
       properties: {
         press: { type: 'array', items: { type: 'string', enum: Object.keys(DIRECTIONS) }, description: 'directions and fire, at the same time' },
-        port: { type: 'integer', minimum: 1, maximum: 2, description: 'default 2' },
+        port: { type: 'integer', minimum: 1, maximum: 2, description: 'default 2, on the VIC-20 1' },
         frames: { ...frames, description: 'frames to hold it, default 10' },
         hold: { type: 'boolean', description: 'do not release until the next call for this port' },
       },
       required: ['press'],
       run(a) {
-        const port = (a.port ?? 2) as 1 | 2;
+        const { ports } = MACHINES[m().computer.machine];
+        const port = (a.port ?? ports[0]) as 1 | 2;
+        if (!ports.includes(port)) throw new Error(`The ${machineName(m().computer)} has ${ports.length ? `only joystick port ${ports.join(', ')}` : 'no joystick port'}.`);
         let bits = 0;
         for (const d of a.press) {
           if (!Object.hasOwn(DIRECTIONS, d)) throw new Error(`Unknown: ${d}. Available: ${Object.keys(DIRECTIONS).join(', ')}`);
@@ -274,15 +279,17 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     state: { description: 'Registers, raster position, call chain and source at the current position.', properties: {}, readOnly: true, run: state },
-    vic: {
-      description: 'The VIC-II, on the C128 also the VDC, in readable form: colours, mode, addresses of screen and character set, sprites. As of the current raster position.',
+    video: {
+      description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. As of the current raster position.',
       properties: {},
       readOnly: true,
       run() {
-        const v = readVic(m().core);
-        const lines = (list: { name: string; value: string }[]) => list.map((x) => `${x.name}: ${x.value}`);
         const { core } = m();
-        return [...lines([...v.general, ...v.sprites]), ...(core.hasVdc ? ['', 'VDC (addresses in its own memory, read_memory bank vdc)', ...lines(describeVdc(core.readMemory(0, 64, 'vdcregs')).general)] : [])].join('\n');
+        return core.chips.map((chip) => {
+          const { general, sprites = [] } = readVideo(core, chip);
+          const title = CHIP_NAMES[chip] + (chip === 'vdc' ? ' (addresses in its own memory, read_memory bank vdc)' : '');
+          return [title, ...[...general, ...sprites].map((x) => `${x.name}: ${x.value}`)].join('\n');
+        }).join('\n\n');
       },
     },
     evaluate: {
@@ -331,7 +338,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     write_memory: {
-      description: 'Writes bytes as the CPU would: also reaches VIC, SID and CIA, and the RAM below the ROM.',
+      description: 'Writes bytes as the CPU would: also reaches the I/O registers, and the RAM below the ROM.',
       properties: { at: { type: 'string', description: AT }, bytes: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 255 } } },
       required: ['at', 'bytes'],
       run(a) {

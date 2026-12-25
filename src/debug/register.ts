@@ -37,7 +37,7 @@ class InlineAdapter implements vscode.DebugAdapter {
   }
 }
 
-/** When the C64 stops without source (KERNAL, foreign program), VS Code itself shows nothing. */
+/** When the computer stops without source (KERNAL, foreign program), VS Code itself shows nothing. */
 function showDisassembly(): void {
   if (vscode.window.tabGroups.all.some((g) => g.activeTab?.label === 'Disassembly')) return;
   // Wait a moment: the command needs the selected stack frame.
@@ -54,7 +54,7 @@ let lastFile: vscode.Uri | undefined;
 const openFile = () => vscode.window.activeTextEditor?.document.uri ?? lastFile;
 
 async function pickProgram(): Promise<string | undefined> {
-  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug C64 program'), filters: { [t('C64 programs')]: ['prg', 'd64', 'crt'] } });
+  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug program'), filters: { [t('Commodore programs')]: ['prg', 'd64', 'crt'] } });
   return picked?.[0].fsPath;
 }
 
@@ -85,12 +85,12 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
     vscode.debug.registerDebugConfigurationProvider(TYPE, {
       resolveDebugConfiguration(_folder, config) {
         // F5 without launch.json passes an empty configuration.
-        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'C64' });
+        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'Retro Emulator' });
         return config;
       },
       async resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
         if (running.size) {
-          void vscode.window.showWarningMessage(t('Retro Emulator: a debug session is already running in the C64.'));
+          void vscode.window.showWarningMessage(t('Retro Emulator: a debug session is already running.'));
           return undefined;
         }
         if (config.test) return config; // from the test explorer
@@ -105,7 +105,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('retroEmulator.debug', async (file?: vscode.Uri) => {
       const program = programFor(file instanceof vscode.Uri ? file : openFile()) ?? await pickProgram();
-      if (program) await vscode.debug.startDebugging(undefined, { type: TYPE, request: 'launch', name: 'C64', program, stopOnEntry: noBreakpoints() });
+      if (program) await vscode.debug.startDebugging(undefined, { type: TYPE, request: 'launch', name: 'Retro Emulator', program, stopOnEntry: noBreakpoints() });
     })
   );
 }

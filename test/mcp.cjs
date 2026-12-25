@@ -52,7 +52,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await call('snapshot', { action: 'load' });
     await call('run', { frames: 5 });
     assert.doesNotMatch(await call('screen_text', {}), /HELLO/);
-    await fails('type', { text: 'ab€' }, /The C64 has no character/);
+    await fails('type', { text: 'ab€' }, /This computer has no character/);
     await fails('type', { text: '{F9}' }, /Unknown key/);
     await call('type', { text: 'x{DEL}y' });
     assert.match(await call('screen_text', {}), /ABY|\|Y/);
@@ -104,7 +104,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await call('breakpoints', { list: [] });
     const ran = await call('run', { frames: 200 });
     assert.ok(Number(/Peak volume (\d+) %/.exec(ran)[1]) > 20, ran);
-    assert.match(await call('vic', {}), /Sprite 0: on/);
+    assert.match(await call('video', {}), /Sprite 0: on/);
     const shot = await call('screenshot', { scale: 1 });
     assert.equal(shot.mimeType, 'image/png');
     const png = Buffer.from(shot.data, 'base64');
@@ -124,6 +124,19 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await call('start', { program: path.join(root, 'examples', 'c128', 'demo-asm', 'demo.prg'), columns: 80 });
     assert.equal((await raw('screenshot', { scale: 1 })).content.length, 1);
     await fails('start', { columns: 60 }, /must be one of 40, 80, both/);
+  });
+  await test('Other machines: chosen, by model or by retro.json', async () => {
+    assert.match(await call('start', { machine: 'vic20' }), /BASIC started on a VIC-20/);
+    assert.match(await call('screen_text', {}), /\|\*{4} CBM BASIC V2 \*{4}\|/); // 22 columns
+    assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
+    await call('joystick', { press: ['fire'] });
+    await fails('joystick', { press: ['fire'], port: 2 }, /The VIC-20 has only joystick port 1/);
+    assert.match(await call('start', { model: '4032' }), /started on a PET 4032/);
+    assert.match(await call('screen_text', {}), /COMMODORE BASIC 4\.0/);
+    await fails('joystick', { press: ['fire'] }, /The PET 4032 has no joystick port/);
+    assert.match(await call('start', { program: path.join(root, 'examples', 'plus4', 'demo-asm', 'retro.json') }), /demo\.prg started on a Plus\/4/);
+    assert.match(await call('video', {}), /^TED\n/);
+    await fails('start', { machine: 'amiga' }, /must be one of c64, c128, vic20/);
   });
 
 })().then(() => { child.stdin.end(); child.on('exit', (c) => process.exit(c ?? 1)); }, (e) => { console.error(e); child.kill(); process.exit(1); });

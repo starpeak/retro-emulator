@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "C64/C128: Debug the open file",
+      "name": "Debug the open file",
       "type": "c64",
       "request": "launch"
     },

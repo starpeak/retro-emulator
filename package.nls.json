@@ -1,6 +1,7 @@
 {
-  "description": "C64 and Amiga emulator in an editor tab, with debugger and MCP server",
+  "description": "Commodore 8-bit computers (C64, C128, VIC-20, C16, Plus/4, PET) in an editor tab, with debugger and MCP server",
   "command.open": "Open",
+  "command.boot": "Start Computer …",
   "command.run": "Run Program",
   "command.reset": "Reset",
   "command.debug": "Debug Program",
@@ -8,6 +9,6 @@
   "debug.symbols": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program.",
   "debug.program": "PRG, D64, CRT or retro.json. If omitted: the program that belongs to the open file.",
   "debug.stopOnEntry": "Stop at the first instruction of the program (address from the SYS line).",
-  "debug.snippet.launch": "C64: Launch program",
-  "debug.snippet.attach": "C64: Attach to the running tab"
+  "debug.snippet.launch": "Retro Emulator: Launch program",
+  "debug.snippet.attach": "Retro Emulator: Attach to the running tab"
 }

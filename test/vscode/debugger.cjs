@@ -66,7 +66,7 @@ exports.run = async () => {
       const { html } = require('../../out/panel/EmulatorPanel').EmulatorPanel.active.panel.webview;
       const { title } = vscode.extensions.all.find((e) => e.packageJSON.name === 'retro-emulator').packageJSON.contributes.commands.find((c) => c.command === 'retroEmulator.fullscreen');
       const german = vscode.env.language === 'de';
-      assert.ok(html.includes(german ? 'C64 zurücksetzen' : 'Reset C64'));
+      assert.ok(html.includes(german ? 'Zurücksetzen' : 'Reset'));
       assert.equal(title.value ?? title, german ? 'Vollbild umschalten' : 'Toggle Fullscreen');
     });
 
@@ -251,6 +251,30 @@ exports.run = async () => {
         assert.equal(scopes.some((s) => s.name === 'VDC'), name === 'C128');
         await stop();
       }
+    });
+
+    await test('VIC-20, Plus/4 and PET through retro.json, then BASIC of a chosen computer', async () => {
+      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC']]) {
+        events.length = 0;
+        const folder = path.join(examples, machine, 'demo-asm');
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: machine, program: path.join(folder, 'retro.json'), stopOnEntry: true }));
+        assert.equal((await event('stopped', 15000)).reason, 'entry');
+        const [frame] = await top();
+        assert.equal(frame.source.path, path.join(folder, 'demo.asm'));
+        const { scopes } = await session().customRequest('scopes', { frameId: frame.id });
+        assert.deepEqual(scopes.map((s) => s.name), ['Registers', 'Symbols', chip].map((s, i) => (vscode.env.language === 'de' ? ['Register', 'Symbole', chip][i] : s)));
+        await stop();
+      }
+      EmulatorPanel.active.boot({ machine: 'c16' });
+      await sleep(2500);
+      events.length = 0;
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'attach', name: 'C16' }));
+      await session().customRequest('pause', { threadId: 1 });
+      await event('stopped');
+      const { scopes } = await session().customRequest('scopes', { frameId: 1 });
+      assert.equal(scopes.at(-1).name, 'TED');
+      await stop();
     });
 
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {

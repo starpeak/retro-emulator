@@ -1,4 +1,4 @@
-// C64 tests (*.c64test) in the test explorer of VS Code. They run in processes of their own: the core
+// Test files (*.c64test) in the test explorer of VS Code. They run in processes of their own: the core
 // computes without a break and would block the extension host.
 import { spawn } from 'child_process';
 import * as os from 'os';
@@ -21,7 +21,7 @@ const finished = new vscode.EventEmitter<RunResult>();
 export const onDidFinishRun = finished.event;
 
 export function registerTests(context: vscode.ExtensionContext): void {
-  const controller = vscode.tests.createTestController('retroEmulator.c64', 'C64');
+  const controller = vscode.tests.createTestController('retroEmulator.c64', 'Retro Emulator');
   const programs = new Map<string, string>(); // test file -> program, for continuous runs
 
   function update(uri: vscode.Uri, text: string): void {
@@ -83,7 +83,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
     finished.fire(result);
   }
 
-  controller.createRunProfile(t('Debug C64 tests'), vscode.TestRunProfileKind.Debug, async (request, token) => {
+  controller.createRunProfile(t('Debug tests'), vscode.TestRunProfileKind.Debug, async (request, token) => {
     if (!request.include) await (found ??= findAll());
     const run = controller.createTestRun(request);
     const excluded = new Set(request.exclude?.map((i) => i.id));
@@ -99,7 +99,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
     finished.fire(result);
   }, true);
 
-  const profile = controller.createRunProfile(t('Run C64 tests'), vscode.TestRunProfileKind.Run, async (request, token) => {
+  const profile = controller.createRunProfile(t('Run tests'), vscode.TestRunProfileKind.Run, async (request, token) => {
     if (!request.continuous) return run(request, token);
     // Continuous: again whenever a test file or its program changes, that is after every build.
     const pending = new Set<vscode.TestItem>();

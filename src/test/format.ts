@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Test files for C64 programs (*.c64test): text to steps. No dependencies and no GPL code, so that
+// Test files (*.c64test): text to steps. No dependencies and no GPL code, so that
 // retro-tools can take it over (ADR-EMU-0010).
 //
 //   program demo.prg                      // relative to this file; "symbols file" if not next to it
@@ -18,7 +18,7 @@ export type Step = { line: number } & (
   | { do: 'setMemory'; at: string; word: boolean; value: string }
   | { do: 'setBytes'; at: string; bytes: number[] }
   | { do: 'type'; text: string }
-  | { do: 'joystick'; port: 1 | 2; directions: string[]; frames: number }
+  | { do: 'joystick'; /** omitted: the usual one of the computer */ port?: 1 | 2; directions: string[]; frames: number }
   | { do: 'expect'; condition: string }
   | { do: 'expectBytes'; at: string; bytes: number[] }
   | { do: 'expectScreen'; text: string; present: boolean }
@@ -75,7 +75,7 @@ function parseStep(text: string): StepBody {
   if ((m = /^set\s+(w?)\[(.+?)\]\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setMemory', at: m[2], word: Boolean(m[1]), value: m[3] };
   if ((m = /^type\s+(.+)$/.exec(text))) return { do: 'type', text: quoted(m[1]) };
   if ((m = /^joystick(?:\s+([12]))?((?:\s+(?:up|down|left|right|fire))+)(?:\s+for\s+(\d+)(?:\s+frames?)?)?$/.exec(text))) {
-    return { do: 'joystick', port: Number(m[1] ?? 2) as 1 | 2, directions: m[2].trim().split(/\s+/), frames: Number(m[3] ?? 10) };
+    return { do: 'joystick', port: m[1] ? (Number(m[1]) as 1 | 2) : undefined, directions: m[2].trim().split(/\s+/), frames: Number(m[3] ?? 10) };
   }
   if ((m = /^expect\s+screen\s+(contains|lacks)\s+(.+)$/.exec(text))) return { do: 'expectScreen', text: quoted(m[2]), present: m[1] === 'contains' };
   if ((m = /^expect\s+bytes\s+(.+?)\s*==\s*(.+)$/.exec(text))) return { do: 'expectBytes', at: m[1], bytes: bytes(m[2]) };

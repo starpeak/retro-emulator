@@ -36,8 +36,9 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('Errors name the file, the entry and what is possible', () => {
     for (const [content, message] of [
-      ['{', /retro\.json: .*JSON/], ['[]', /An object is expected/], [{ maschine: 'c64' }, /Unknown entry "maschine"\. Possible: machine, program, /],
-      [{ machine: 'amiga' }, /"machine" can be: c64, c128/], [{ program: 5 }, /"program" has to be text/], [{ machine: 'c64', columns: 80 }, /80 columns need the C128/], [{ machine: 'c64', columns: 'both' }, /80 columns need the C128/], [{ columns: 60 }, /"columns" can be: 40, 80, both/],
+      ['{', /retro\.json: .*JSON/], ['[]', /An object is expected/], [{ maschine: 'c64' }, /Unknown entry "maschine"\. Possible: machine, model, program, /],
+      [{ machine: 'amiga' }, /"machine" can be: c64, c128, vic20, c16, c116, plus4, pet/], [{ program: 5 }, /"program" has to be text/], [{ machine: 'c64', columns: 80 }, /80 columns need the C128/], [{ machine: 'c64', columns: 'both' }, /80 columns need the C128/], [{ machine: 'pet', video: 'ntsc' }, /"video" does not exist for the PET/], [{ machine: 'plus4', sid: '8580' }, /"sid" does not exist for the Plus.4/], [{ machine: 'vic20', joystick: 2 }, /"joystick: 2" does not exist/],
+      [{ machine: 'vic20', ramExpansion: 512 }, /"ramExpansion: 512" does not exist/], [{ machine: 'c64', ramExpansion: 8 }, /"ramExpansion: 8" does not exist/], [{ model: '8032' }, /"model" needs "machine": "pet"/], [{ machine: 'pet', model: '1' }, /"model" can be: 2001, /], [{ columns: 60 }, /"columns" can be: 40, 80, both/],
     ]) { write(content); assert.throws(() => readManifest(dir), message); }
     write({ machine: 'c64' });
     assert.throws(() => resolveProgram(at(MANIFEST)), /does not name a program/);
@@ -47,7 +48,7 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('NTSC, SID and memory expansion arrive in the core', async () => {
     const pal = await start({});
-    assert.deepEqual([pal.kind, Math.round(pal.core.av.fps)], ['c64', 50]);
+    assert.deepEqual([pal.computer.machine, Math.round(pal.core.av.fps)], ['c64', 50]);
     // A REU has a register at $DF02 that keeps what is written; without one there is nothing there.
     const reu = (m) => { m.core.writeMemory(0xdf02, Uint8Array.of(0x5a), 'cpu'); return m.evaluate('[$df02]') === 0x5a; };
     assert.equal(reu(pal), false);
@@ -69,7 +70,7 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('Machine against the load address, 80 columns, NTSC on the C128', async () => {
     const m = await start({ machine: 'c128', columns: 80, video: 'ntsc', ramExpansion: 128 });
-    assert.equal(m.kind, 'c128');
+    assert.equal(m.computer.machine, 'c128');
     assert.equal(m.core.columns(), 80);
     assert.equal(Math.round(m.core.av.fps), 60);
     assert.equal(screenRows(m.core)[0].length, 80);
@@ -77,7 +78,7 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('The manifests of the examples are valid and name existing programs', () => {
     const found = fs.readdirSync(path.join(root, 'examples'), { recursive: true }).filter((f) => path.basename(f) === MANIFEST);
-    assert.equal(found.length, 3);
+    assert.equal(found.length, 9);
     for (const f of found) assert.ok(fs.existsSync(resolveProgram(path.join(root, 'examples', f)).program), f);
   });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(dir, { recursive: true }); process.exit(code); });

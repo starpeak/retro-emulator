@@ -6,7 +6,7 @@ const { viceOptions } = require('../out/core/libretro/viceOptions');
 const createCore = require('../media/cores/vice_x64sc.js');
 
 const boot = async (frames = 150) => {
-  const core = await LibretroCore.create(createCore, viceOptions());
+  const core = await LibretroCore.create(createCore, viceOptions({ machine: 'c64' }));
   for (let i = 0; i < frames; i++) core.runFrame();
   return core;
 };

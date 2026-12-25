@@ -1,0 +1,28 @@
+// Tests for the demo on the Plus/4 (retro.json); the same program also runs on the C16.
+program demo.prg
+
+test "init clears the screen and writes the title"
+  call init
+  expect screen contains "121 COLOURS"
+  expect ([$ff19] & 127) == 0       // black border
+
+test "the scroller starts over at the end of the text"
+  call init
+  set [fine] = 0
+  set w[readText + 1] = message - 1
+  set [message - 1] = $ff
+  call scroll
+  expect w[readText + 1] == message + 1
+  expect [fine] == 6
+
+test "both voices play"
+  run to music within 100 frames
+  run until ([$ff11] & $30) == $30 within 50 frames
+  expect ([$ff11] & 15) >= 4
+
+test "no picture misses its interrupts"
+  run to main
+  set [frames] = 0
+  run 100 frames
+  expect [frames] >= 99
+  expect [pictures] > 30            // the plasma takes less than three pictures

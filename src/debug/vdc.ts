@@ -2,6 +2,7 @@
 import { t } from '../l10n';
 import { hex } from './disasm6502';
 import type { HardwareValue } from './vic';
+import type { VideoState } from './video';
 
 /** RGB plus brightness. */
 const color = (v: number) => `${v & 15} ${[
@@ -9,16 +10,8 @@ const color = (v: number) => `${v & 15} ${[
   t('Dark red'), t('Light red'), t('Dark purple'), t('Light purple'), t('Brown'), t('Yellow'), t('Light grey'), t('White'),
 ][v & 15]}`;
 
-export interface VdcState {
-  general: HardwareValue[];
-  /** Addresses are those in the memory of the VDC, which the CPU does not see. */
-  screen: number;
-  attributes: number;
-  columns: number;
-  rows: number;
-}
-
-export function describeVdc(r: Uint8Array): VdcState {
+/** Addresses are those in the memory of the VDC, which the CPU does not see. */
+export function describeVdc(r: Uint8Array): VideoState {
   const word = (reg: number) => (r[reg] << 8) | r[reg + 1];
   const address = (reg: number) => `$${hex(word(reg), 4)}`;
   const bitmap = Boolean(r[25] & 0x80);
@@ -41,6 +34,6 @@ export function describeVdc(r: Uint8Array): VdcState {
       at(t('Block copy'), r[24] & 0x80 ? t('copies from {0}', address(32)) : t('fills with {0}', `$${hex(r[31], 2)}`), 24),
       at(t('Memory'), r[28] & 0x10 ? '64 KB' : '16 KB', 28),
     ],
-    screen: word(12), attributes: word(20), columns: r[1], rows: r[6],
+    bitmap, screen: word(12), attributes: word(20), columns: r[1], rows: r[6], lower: false,
   };
 }

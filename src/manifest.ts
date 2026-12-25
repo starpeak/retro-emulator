@@ -1,7 +1,7 @@
 // retro.json in the folder of a program: which computer it needs. Schema: schemas/retro.schema.json.
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Emulation } from './core/libretro/machines';
+import { MACHINES, type Emulation } from './core/libretro/machines';
 import { t } from './l10n';
 
 export const MANIFEST = 'retro.json';
@@ -35,10 +35,26 @@ export function readManifest(folder: string): Manifest | undefined {
     if (p.type && typeof value !== p.type) throw fail(t('"{0}" has to be text.', name));
   }
   const m = data as Manifest;
-  if ((m.columns === 80 || m.columns === 'both') && m.machine === 'c64') throw fail(t('80 columns need the C128.'));
-  const { machine, video, sid, ramExpansion, columns, joystick } = m;
+  checkMachine(m, fail);
+  const { machine, model, video, sid, ramExpansion, columns, joystick } = m;
   const near = (f?: string) => f && path.resolve(folder, f);
-  return { machine, video, sid, ramExpansion, columns, joystick, program: near(m.program), symbols: near(m.symbols) };
+  return { machine, model, video, sid, ramExpansion, columns, joystick, program: near(m.program), symbols: near(m.symbols) };
+}
+
+const VIC20_RAM = [3, 8, 16, 24, 35];
+
+/** Entries that this machine does not have. Without a machine the program decides later, so only what fits none is wrong. */
+function checkMachine({ machine, model, video, sid, ramExpansion, columns, joystick }: Manifest, fail: (why: string) => Error): void {
+  if (model && machine !== 'pet') throw fail(t('"model" needs "machine": "pet".'));
+  if (!machine) return;
+  const { name, ports } = MACHINES[machine];
+  const vicii = machine === 'c64' || machine === 'c128';
+  const wrong = (entry: string) => fail(t('"{0}" does not exist for the {1}.', entry, name));
+  if ((columns === 80 || columns === 'both') && machine !== 'c128') throw fail(t('80 columns need the C128.'));
+  if (sid && !vicii) throw wrong('sid');
+  if (video && machine === 'pet') throw wrong('video');
+  if (joystick && !ports.includes(joystick)) throw wrong(`joystick: ${joystick}`);
+  if (ramExpansion && !(machine === 'vic20' ? VIC20_RAM.includes(ramExpansion) : vicii && !VIC20_RAM.includes(ramExpansion))) throw wrong(`ramExpansion: ${ramExpansion}`);
 }
 
 /** What to start: the program itself, or the one that a retro.json names; with the manifest next to it. */

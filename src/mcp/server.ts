@@ -24,7 +24,7 @@ async function handle(method: string, params: any): Promise<object> {
         protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: { name: 'retro-emulator', version },
-        instructions: 'C64 and C128 emulator without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build.',
+        instructions: 'Emulator for C64, C128, VIC-20, C16, C116, Plus/4 and PET without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build.',
       };
     case 'ping':
       return {};
@@ -55,7 +55,7 @@ async function handle(method: string, params: any): Promise<object> {
   }
 }
 
-// One after the other: the tools share one C64.
+// One after the other: the tools share one computer.
 let queue: Promise<void> = Promise.resolve();
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (!line.trim()) return;

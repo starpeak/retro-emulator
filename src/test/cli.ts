@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs C64 tests in a process of its own: for the test explorer (--json) and for the command line.
+// Runs the test files in a process of its own: for the test explorer (--json) and for the command line.
 //   node out/test/cli.js [--json] [--name "test"]... file.c64test...
 // Exit code 0: all passed, 1: failures, 2: wrong call.
 import * as fs from 'fs';

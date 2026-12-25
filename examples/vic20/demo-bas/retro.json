@@ -1,0 +1,5 @@
+{
+  "machine": "vic20",
+  "program": "demo.prg",
+  "joystick": 1
+}

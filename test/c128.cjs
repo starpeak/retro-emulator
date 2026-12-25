@@ -4,7 +4,7 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { LibretroCore } = require('../out/core/libretro/LibretroCore');
-const { machineFor } = require('../out/core/libretro/machines');
+const { computerFor } = require('../out/core/libretro/machines');
 const { viceOptions } = require('../out/core/libretro/viceOptions');
 const { DebugSession, entryPoint } = require('../out/debug/DebugSession');
 const { HeadlessTarget } = require('../out/debug/HeadlessTarget');
@@ -21,13 +21,14 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
 (async () => {
   await test('Which machine: start address and name', () => {
     const prg = (addr) => Uint8Array.of(addr & 255, addr >> 8, 0);
+    const machineFor = (...a) => computerFor(...a).machine;
     assert.deepEqual([machineFor(), machineFor('a.prg', prg(0x0801)), machineFor('a.prg', prg(0x1c01)), machineFor('a.d64', prg(0x1c01)), machineFor('a_c128.d64'), machineFor('a (C128).d71')],
       ['c64', 'c64', 'c128', 'c64', 'c128', 'c128']);
     assert.equal(entryPoint(fs.readFileSync(demo)), 7181);
   });
 
   await test('Boots, 40 and 80 columns, watch address, snapshot', async () => {
-    const core = await LibretroCore.create(await nodeCores('c128'), viceOptions());
+    const core = await LibretroCore.create(await nodeCores('c128'), viceOptions({ machine: 'c128' }));
     run(core, 250);
     assert.match(screenRows(core).join('\n'), /COMMODORE BASIC V7\.0/);
     assert.deepEqual([core.columns(), core.frameSize().width], [40, 384]);
@@ -53,7 +54,7 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
 
   await test('Demo: every frame in time, two pictures, plasma from bank 1, sound', async () => {
     const { machine: m } = await Machine.start(nodeCores, { program: demo });
-    assert.deepEqual([m.kind, m.core.shown], ['c128', [40, 80]]); // from retro.json
+    assert.deepEqual([m.computer.machine, m.core.shown], ['c128', [40, 80]]); // from retro.json
     m.core.show(40);
     assert.deepEqual(m.core.shown, [40]);
     m.run(150);
@@ -105,10 +106,10 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
   await test('Snapshot contains the VDC: picture is back in a new core, as after a window reload', async () => {
     const { machine: m } = await Machine.start(nodeCores, { program: demo });
     m.run(200);
-    const vdc = (core) => [Buffer.from(core.readMemory(0, 0x4000, 'vdc')), Buffer.from(core.readMemory(0, 64, 'vdcregs'))];
+    const vdc = (core) => [Buffer.from(core.readMemory(0, 0x4000, 'vdc')), Buffer.from(core.readMemory(0, 64, 'chipregs'))];
     const snap = m.core.saveSnapshot();
     const before = vdc(m.core);
-    const fresh = await LibretroCore.create(await nodeCores('c128'), viceOptions('demo.prg', 'c128'));
+    const fresh = await LibretroCore.create(await nodeCores('c128'), viceOptions({ machine: 'c128' }));
     fresh.runFrame();
     fresh.loadSnapshot(snap);
     assert.deepEqual(vdc(fresh), before);
@@ -175,7 +176,7 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
 
   await test('BASIC example of the C64: runs without an error, moves, plays, listens to the joystick', async () => {
     const { machine: m } = await Machine.start(nodeCores, { program: example('c64', 'demo-bas', 'demo.prg') });
-    assert.equal(m.kind, 'c64');
+    assert.equal(m.computer.machine, 'c64');
     m.run(300);
     const small = m.evaluate('[$d002]');
     const r = m.run(50);

@@ -2,10 +2,11 @@
 // part of the DebugController, so that a test behaves the same in the test run and in the debugger.
 // No dependency on Node, VS Code or the DOM.
 import type { LibretroCore } from '../core/libretro/LibretroCore';
+import { MACHINES, machineName } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
 import { evaluateExpression, type Expr } from '../debug/expression';
 import { screenRows } from '../debug/screen';
-import { C64Keyboard, type KeyInput } from '../input/C64Keyboard';
+import { Keyboard, type KeyInput } from '../input/Keyboard';
 import { KEY_FRAMES, unknownCharacter } from '../input/typing';
 import { t } from '../l10n';
 
@@ -19,7 +20,7 @@ export type ScriptStep = { line: number } & (
   | { do: 'setMemory'; at: Expr; word: boolean; value: Expr; text: string }
   | { do: 'setBytes'; at: Expr; bytes: number[] }
   | { do: 'type'; keys: KeyInput[] }
-  | { do: 'joystick'; port: 1 | 2; bits: number; frames: number }
+  | { do: 'joystick'; port?: 1 | 2; bits: number; frames: number }
   | { do: 'expect'; condition: Expr; text: string }
   | { do: 'expectBytes'; at: Expr; text: string; bytes: number[] }
   | { do: 'expectScreen'; text: string; present: boolean }
@@ -62,25 +63,25 @@ export class Script {
   private startedAt = 0;
   /** CPU cycles of the last run or call */
   private cycles = 0;
-  /** Halted before this step; it is executed when the C64 continues. */
+  /** Halted before this step; it is executed when the computer continues. */
   private parked = -1;
-  /** A step changed the pc since the C64 last ran. */
+  /** A step changed the pc since the computer last ran. */
   private moved = false;
-  private readonly keyboard: C64Keyboard;
+  private readonly keyboard: Keyboard;
   /** Breakpoints in the test file. */
   breakLines: ReadonlySet<number> = NONE;
   /** Halt before the next step. */
   stopNext = false;
 
   constructor(private readonly core: LibretroCore, private readonly steps: readonly ScriptStep[], private readonly host: ScriptHost) {
-    this.keyboard = new C64Keyboard((k, down) => core.key(k, down));
+    this.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
   }
 
   get line(): number { return this.steps[Math.min(this.index, this.steps.length - 1)]?.line ?? 1; }
   get isParked(): boolean { return this.parked === this.index; }
   /** Stack pointer after the return of the running call. */
   get callSp(): number | undefined { return this.wait?.sp; }
-  /** Does the current step let the C64 run? */
+  /** Does the current step let the computer run? */
   get isWaiting(): boolean { return this.wait !== null; }
 
   /** Executes steps until one takes time, the user wants to stop or the test is over. */
@@ -195,15 +196,19 @@ export class Script {
       }
       case 'setBytes': core.writeMemory(this.address(s.at, ''), Uint8Array.from(s.bytes), 'cpu'); return null;
       case 'type': return this.type(s.keys);
-      case 'joystick':
-        core.joystick(s.port, s.bits);
+      case 'joystick': {
+        const { ports } = MACHINES[core.computer.machine];
+        const port = s.port ?? ports[0];
+        if (!ports.includes(port)) throw new Error(ports.length ? t('The {0} has only joystick port {1}.', machineName(core.computer), ports.join(', ')) : t('The {0} has no joystick port.', machineName(core.computer)));
+        core.joystick(port, s.bits);
         return {
           addrs: NONE,
           frame: () => {
-            if (--left === 0) { this.cycles = core.cycles() - this.startedAt; core.joystick(s.port, 0); }
+            if (--left === 0) { this.cycles = core.cycles() - this.startedAt; core.joystick(port, 0); }
             return left < 0; // the core reads the joystick once per frame, so the release takes one more
           },
         };
+      }
       case 'expect': this.expect(s.condition, s.text); return null;
       case 'expectBytes': {
         const start = this.address(s.at, s.text);
@@ -213,7 +218,7 @@ export class Script {
       }
       case 'expectScreen': {
         const rows = core.shown.flatMap((of) => screenRows(core, of)).map((r) => r.trimEnd());
-        // The C64 starts with upper case only, so case does not count.
+        // Most machines start with upper case only, so case does not count.
         const found = rows.some((r) => r.toLowerCase().includes(s.text.toLowerCase()));
         if (found === s.present) return null;
         throw new Error(`${s.present ? t('Not on the screen: {0}', s.text) : t('On the screen: {0}', s.text)}\n${rows.join('\n').replace(/\n+$/, '')}`);

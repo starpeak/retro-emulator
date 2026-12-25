@@ -32,7 +32,7 @@ const write = (name, text) => { const f = path.join(dir, name); fs.writeFileSync
       ['set w[t] = $1234', { do: 'setMemory', at: 't', word: true, value: '$1234' }],
       ['set bytes t = $ff, 2 %11', { do: 'setBytes', at: 't', bytes: [255, 2, 3] }],
       ['type "a // \\"b\\"\\n" // c', { do: 'type', text: 'a // "b"\n' }],
-      ['joystick up fire', { do: 'joystick', port: 2, directions: ['up', 'fire'], frames: 10 }],
+      ['joystick up fire', { do: 'joystick', port: undefined, directions: ['up', 'fire'], frames: 10 }],
       ['joystick 1 left for 3 frames', { do: 'joystick', port: 1, directions: ['left'], frames: 3 }],
       ['expect [a] == 1', { do: 'expect', condition: '[a] == 1' }],
       ['expect bytes t == 1 2', { do: 'expectBytes', at: 't', bytes: [1, 2] }],

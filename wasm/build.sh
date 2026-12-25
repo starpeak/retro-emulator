@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [puae]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [puae]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -69,6 +69,9 @@ vice_core() { # emutype define directories-of-the-video-chip-and-machine...
 
 vice() { vice_core x64sc __X64SC__ viciisc c64; }
 vice128() { vice_core x128 __X128__ vicii vdc c128 c64; }
+pet() { vice_core xpet __XPET__ crtc pet; }
+vic20() { vice_core xvic __XVIC__ vic20; }
+plus4() { vice_core xplus4 __XPLUS4__ plus4; } # also C16 and C116
 
 puae() {
   patch_core puae libretro-uae

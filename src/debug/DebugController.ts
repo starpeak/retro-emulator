@@ -39,7 +39,7 @@ export class DebugController {
   private start: number | undefined;
   /** Program is loading: data breakpoints are off. */
   private loading: { frames: number; ready: number; seen: boolean } | null = null;
-  /** The access that stops the C64. */
+  /** The access that stops the computer. */
   private access: MemoryAccess | undefined;
   private logged: { addr: number; text: string }[] = [];
   private dropped = 0;
@@ -119,7 +119,7 @@ export class DebugController {
     }
   }
 
-  /** Instead of core.runFrame(). Returns true if the C64 is halted afterwards. */
+  /** Instead of core.runFrame(). Returns true if the computer is halted afterwards. */
   runFrame(): boolean {
     const stopped = this.frame();
     this.flushLog();
@@ -152,7 +152,7 @@ export class DebugController {
     }
   }
 
-  /** Returns true if the C64 is halted afterwards. */
+  /** Returns true if the computer is halted afterwards. */
   private frameDone(): boolean {
     if (this.loading) {
       const l = this.loading;
@@ -310,7 +310,7 @@ export class DebugController {
     return true;
   }
 
-  /** Accesses of the last instruction; remembers the first one that is to stop the C64. */
+  /** Accesses of the last instruction; remembers the first one that is to stop the computer. */
   private checkData(): void {
     if (!this.watches.size) return;
     for (const a of this.core!.takeAccesses()) {
@@ -410,7 +410,7 @@ export class DebugController {
     const core = this.halted();
     const line = this.failedLine ?? this.script?.line;
     return {
-      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(), vdc: core.hasVdc,
+      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(), chips: core.chips,
       ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
     };
   }
@@ -437,12 +437,12 @@ export class DebugController {
   }
 
   private running(): LibretroCore {
-    if (!this.core) throw new Error(t('The C64 is still starting.'));
+    if (!this.core) throw new Error(t('The computer is still starting.'));
     return this.core;
   }
 
   private halted(): LibretroCore {
-    if (!this.stopped) throw new Error(t('The C64 is running; pause it first.'));
+    if (!this.stopped) throw new Error(t('The computer is running; pause it first.'));
     return this.running();
   }
 }

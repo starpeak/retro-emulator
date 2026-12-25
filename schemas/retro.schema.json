@@ -6,15 +6,16 @@
   "properties": {
     "$schema": { "type": "string" },
     "machine": {
-      "enum": ["c64", "c128"],
-      "description": "Computer to emulate. If omitted: a C128 for a PRG that loads to $1C01 or a file named *_c128.*, otherwise a C64."
+      "enum": ["c64", "c128", "vic20", "c16", "c116", "plus4", "pet"],
+      "description": "Computer to emulate. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
     },
+    "model": { "enum": ["2001", "3008", "3016", "3032", "3032B", "4016", "4032", "4032B", "8032", "8096", "8296"], "description": "PET: model, default 8032 (80 columns). B: with business keyboard." },
     "program": { "type": "string", "description": "Program to start, relative to this file, e.g. main.prg. F5 in any source file of the folder starts it." },
     "symbols": { "type": "string", "description": "Symbol file, relative to this file. If omitted, it is looked up next to the program." },
     "video": { "enum": ["pal", "ntsc"], "description": "Television standard, default pal." },
-    "sid": { "enum": ["6581", "8580"], "description": "Sound chip. Default: the one of the machine, 6581 in the C64." },
-    "ramExpansion": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, 16384], "description": "RAM expansion unit (REU) of this size in KB. Default: none." },
+    "sid": { "enum": ["6581", "8580"], "description": "C64, C128: sound chip. Default: the one of the machine, 6581 in the C64." },
+    "ramExpansion": { "enum": [3, 8, 16, 24, 35, 128, 256, 512, 1024, 2048, 4096, 8192, 16384], "description": "Memory expansion in KB. C64, C128: REU from 128 on. VIC-20: 3 to 35; if omitted, the load address of the program decides." },
     "columns": { "enum": [40, 80, "both"], "description": "C128: picture shown at the start, VIC-II (40, default), VDC (80) or both at the same time." },
-    "joystick": { "enum": [0, 1, 2], "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.*." }
+    "joystick": { "enum": [0, 1, 2], "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.* and on the VIC-20, which has only one." }
   }
 }

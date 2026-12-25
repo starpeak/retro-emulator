@@ -1,0 +1,27 @@
+// Tests for the demo. The computer comes from retro.json: a VIC-20 without expansion.
+program demo.prg
+
+test "init copies the font and draws the logo"
+  call init
+  expect [$1808] == [$8008]         // the letter A
+  expect [$1e00 + 3 * 22 + 2] == 96
+  expect screen contains "FOUR VOICES"
+
+test "the scroller moves the letters bit by bit"
+  call init
+  set bytes $1800 + 85 * 8 = 0
+  set bytes $1800 + 86 * 8 = $80
+  set [shift] = 5                   // in the middle of a letter
+  call scroll
+  expect [$1800 + 85 * 8] == 1
+
+test "the bars start at the same cycle in every picture"
+  run to showBars
+  run to showBars within 2 frames
+  expect [delay + 1] <= 6
+
+test "every picture is finished in time"
+  run to frame
+  set [frames] = 0
+  run 100 frames
+  expect [frames] >= 99
