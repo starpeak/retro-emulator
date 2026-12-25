@@ -1,4 +1,4 @@
-// Example examples/demo: no flicker in the quiet lines, music, then in the debugger.
+// Example examples/c64/demo-asm: no flicker in the quiet lines, music, then in the debugger.
 'use strict';
 const assert = require('assert/strict');
 const fs = require('fs');
@@ -8,7 +8,7 @@ const { viceOptions } = require('../out/core/libretro/viceOptions');
 const { DebugController } = require('../out/debug/DebugController');
 const { loadSymbols } = require('../out/debug/symbols');
 
-const dir = path.join(__dirname, '..', 'examples', 'demo');
+const dir = path.join(__dirname, '..', 'examples', 'c64', 'demo-asm');
 const sym = loadSymbols(path.join(dir, 'demo.dbg'));
 const asm = fs.readFileSync(path.join(dir, 'demo.asm'), 'utf8').split('\n');
 const source = (pc) => { const l = sym.lineAt(pc); return l && asm[l.line - 1].trim(); };

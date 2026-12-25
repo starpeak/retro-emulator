@@ -3,8 +3,7 @@
 //   node out/test/cli.js [--json] [--name "test"]... file.c64test...
 // Exit code 0: all passed, 1: failures, 2: wrong call.
 import * as fs from 'fs';
-import * as path from 'path';
-import type { CoreFactory } from '../core/libretro/LibretroCore';
+import { nodeCores } from '../headless/nodeCores';
 import { setBundle } from '../l10n';
 import { runTestFile, type TestEvent } from './runner';
 
@@ -30,7 +29,6 @@ if (!files.length) {
 const write = (s: string) => fs.writeSync(1, s + '\n'); // synchronous: nothing is lost when the process ends
 console.log = console.error; // stdout belongs to the results
 
-const factory: CoreFactory = (opts) => (require(path.resolve(__dirname, '..', '..', 'media', 'cores', 'vice_x64sc.js')) as CoreFactory)(opts);
 let passed = 0;
 let failed = 0;
 
@@ -44,7 +42,7 @@ function print(file: string, e: TestEvent): void {
 void (async () => {
   for (const file of files) {
     if (!json) write(file);
-    await runTestFile(factory, file, names.length ? names : undefined, (e) => {
+    await runTestFile(nodeCores, file, names.length ? names : undefined, (e) => {
       if (e.event === 'passed') passed++;
       if (e.event === 'failed' || e.event === 'error') failed++;
       if (json) write(JSON.stringify({ file, ...e })); else print(file, e);

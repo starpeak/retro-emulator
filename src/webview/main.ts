@@ -2,6 +2,7 @@
 // Messages from the extension host: see HostMessage in ../panel/messages.ts.
 
 import { LED, LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
+import { CORE_FILES, machineFor, type MachineKind } from '../core/libretro/machines';
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { C64Keyboard } from '../input/C64Keyboard';
@@ -13,7 +14,6 @@ import { AudioOutput } from './AudioOutput';
 import { packSnapshot, unpackSnapshot } from './snapshotCodec';
 
 declare const acquireVsCodeApi: () => { postMessage(msg: WebviewMessage): void; setState(state: WebviewState): void; getState(): WebviewState | undefined };
-declare const createCore: CoreFactory; // from media/cores/<core>.js
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const vscode = acquireVsCodeApi();
@@ -26,6 +26,7 @@ const pauseButton = byId<HTMLButtonElement>('pause');
 const soundButton = byId<HTMLButtonElement>('sound');
 const speedSelect = byId<HTMLSelectElement>('speed');
 const joystickSelect = byId<HTMLSelectElement>('joystick');
+const columnsSelect = byId<HTMLSelectElement>('columns');
 const driveLed = byId('drive');
 const ctx = canvas.getContext('2d')!;
 
@@ -49,6 +50,23 @@ const debug = new DebugController((event) => {
 });
 const keyboard = new C64Keyboard((k, down) => core?.key(k, down));
 
+/** Every core script defines createCore; load the one for this machine once. */
+const cores = new Map<MachineKind, Promise<CoreFactory>>();
+function loadCore(machine: MachineKind): Promise<CoreFactory> {
+  let core = cores.get(machine);
+  if (!core) {
+    core = new Promise<CoreFactory>((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `${coresBase}${CORE_FILES[machine]}.js`;
+      script.onload = () => resolve((globalThis as unknown as { createCore: CoreFactory }).createCore);
+      script.onerror = () => { cores.delete(machine); reject(new Error(t('Core not found: {0}', CORE_FILES[machine]))); };
+      document.head.append(script);
+    });
+    cores.set(machine, core);
+  }
+  return core;
+}
+
 interface Content { name: string; file?: string; data: Uint8Array }
 
 async function start(content?: Content, saved?: WebviewState): Promise<void> {
@@ -56,9 +74,10 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
   running = false;
   releaseInputs();
   setDriveLed(false);
+  const machine = machineFor(content?.name, content?.data);
   status.textContent = t('Starting {0} …', content?.name ?? 'C64');
   try {
-    const next = await LibretroCore.create(createCore, {
+    const next = await LibretroCore.create(await loadCore(machine), {
       ...viceOptions(content?.name),
       content,
       locateFile: (p) => coresBase + p,
@@ -80,6 +99,9 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
       next.runFrame();
       next.takeAudio();
     }
+    byId('columnsLabel').hidden = machine !== 'c128';
+    columnsSelect.value = (saved ? saved.columns : content?.file === currentFile ? columnsSelect.value : undefined) ?? '40';
+    if (machine === 'c128') next.columns(columnsSelect.value === '80' ? 80 : 40);
     core = next;
     debug.setCore(next);
     currentFile = content?.file;
@@ -132,7 +154,7 @@ async function saveState(): Promise<void> {
 function storeState(): void {
   vscode.setState({
     file: currentFile, snapshot: lastSnapshot, paused: paused || debug.stopped,
-    speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted,
+    speed: speedSelect.value, joystick: joystickSelect.value, sound: soundWanted, columns: columnsSelect.value,
   });
 }
 
@@ -204,7 +226,7 @@ function draw(c: LibretroCore): void {
   if (!image || image.width !== width || image.height !== height) image = ctx.createImageData(width, height);
   image.data.set(c.framebuffer());
   ctx.putImageData(image, 0, 0);
-  if (debug.stopped) drawRaster(c);
+  if (debug.stopped && c.columns() === 40) drawRaster(c); // not in the picture of the VDC
 }
 
 /** While stopped in the debugger: where the raster beam is. The picture starts at raster line 16. */
@@ -295,6 +317,12 @@ speedSelect.addEventListener('change', () => {
   canvas.focus();
 });
 joystickSelect.addEventListener('change', () => { releaseInputs(); storeState(); canvas.focus(); });
+
+columnsSelect.addEventListener('change', () => {
+  core?.columns(columnsSelect.value === '80' ? 80 : 40); // shown from the next frame on
+  storeState();
+  canvas.focus();
+});
 
 // Once per second: measured speed and state of the audio output.
 let measuredAt = performance.now();

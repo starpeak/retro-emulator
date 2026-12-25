@@ -136,5 +136,10 @@
   "{0} written: {1} → {2} by {3}": "{0} geschrieben: {1} → {2} durch {3}",
   "{0} read: {1} by {2}": "{0} gelesen: {1} durch {2}",
   "{0} is not in memory.": "{0} liegt nicht im Speicher.",
-  ", {0} bytes": ", {0} Bytes"
+  ", {0} bytes": ", {0} Bytes",
+  "Picture of the C128: both video chips run all the time.": "Bild des C128: Beide Videochips laufen immer.",
+  "Picture": "Bild",
+  "40 columns (VIC-II)": "40 Zeichen (VIC-II)",
+  "80 columns (VDC)": "80 Zeichen (VDC)",
+  "Core not found: {0}": "Kern nicht gefunden: {0}"
 }

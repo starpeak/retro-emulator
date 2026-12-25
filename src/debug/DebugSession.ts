@@ -48,7 +48,7 @@ export function parseNumber(text: string): number | undefined {
 export function entryPoint(prg: Uint8Array): number | undefined {
   if (prg.length < 3) return undefined;
   const start = prg[0] | (prg[1] << 8);
-  if (start !== 0x0801) return start; // machine code without a BASIC part: usually starts at the beginning
+  if (start !== 0x0801 && start !== 0x1c01) return start; // machine code without a BASIC part: usually starts at the beginning
   const sys = prg.indexOf(0x9e, 6);
   if (sys < 0 || sys > 40) return undefined;
   const digits = /^[\s(]*(\d+)/.exec(String.fromCharCode(...prg.subarray(sys + 1, sys + 12)));

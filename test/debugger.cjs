@@ -9,7 +9,7 @@ const { HeadlessTarget } = require('../out/debug/HeadlessTarget');
 const { disassemble, disassembleRange } = require('../out/debug/disasm6502');
 const { loadSymbols } = require('../out/debug/symbols');
 const { parseExpression, evaluateExpression } = require('../out/debug/expression');
-const createCore = require('../media/cores/vice_x64sc.js');
+const { nodeCores } = require('../out/headless/nodeCores');
 
 const dir = path.join(__dirname, 'fixtures');
 const file = (f) => path.join(dir, f);
@@ -17,7 +17,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
 
 class Client {
   constructor() {
-    this.target = new HeadlessTarget(createCore);
+    this.target = new HeadlessTarget(nodeCores);
     this.seq = 0;
     this.pending = new Map();
     this.events = [];

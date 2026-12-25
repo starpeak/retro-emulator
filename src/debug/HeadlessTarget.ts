@@ -1,7 +1,8 @@
 // Debug target without a tab: core in Node, runs as fast as possible. For tests.
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
+import { LibretroCore } from '../core/libretro/LibretroCore';
+import { machineFor, type Cores } from '../core/libretro/machines';
 import { viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from './DebugController';
 import type { DebugEvent, DebugRequest, DebugTarget } from './protocol';
@@ -12,12 +13,13 @@ export class HeadlessTarget implements DebugTarget {
   private disposed = false;
   core: LibretroCore | null = null;
 
-  constructor(private readonly factory: CoreFactory) {}
+  constructor(private readonly cores: Cores) {}
 
   async load(program: string): Promise<void> {
     const name = path.basename(program);
     const first = !this.core;
-    this.core = await LibretroCore.create(this.factory, { ...viceOptions(name), content: { name, data: await fs.readFile(program) } });
+    const data = await fs.readFile(program);
+    this.core = await LibretroCore.create(await this.cores(machineFor(name, data)), { ...viceOptions(name), content: { name, data } });
     this.controller.setCore(this.core);
     if (first) this.loop();
   }

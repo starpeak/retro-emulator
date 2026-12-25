@@ -2,7 +2,7 @@
 // MCP server over stdin and stdout: one JSON-RPC message per line. No access to VS Code.
 import * as path from 'path';
 import * as readline from 'readline';
-import type { CoreFactory } from '../core/libretro/LibretroCore';
+import { nodeCores } from '../headless/nodeCores';
 import { check, createTools, type Content } from './tools';
 
 console.log = console.error; // stdout belongs to the protocol
@@ -10,7 +10,7 @@ console.log = console.error; // stdout belongs to the protocol
 const root = path.resolve(__dirname, '..', '..');
 const { version } = require(path.join(root, 'package.json')) as { version: string };
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const tools = createTools((opts) => (require(path.join(root, 'media', 'cores', 'vice_x64sc.js')) as CoreFactory)(opts));
+const tools = createTools(nodeCores);
 
 interface Message { jsonrpc: '2.0'; id?: string | number | null; method?: string; params?: any }
 class RpcError extends Error { constructor(readonly code: number, message: string) { super(message); } }
@@ -24,7 +24,7 @@ async function handle(method: string, params: any): Promise<object> {
         protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: { name: 'retro-emulator', version },
-        instructions: 'C64 emulator without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build.',
+        instructions: 'C64 and C128 emulator without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build.',
       };
     case 'ping':
       return {};

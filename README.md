@@ -1,6 +1,6 @@
 # retro-emulator
 
-VS Code extension with an embedded C64 emulator, debugger and MCP server; an Amiga core is built but
+VS Code extension with an embedded C64 and C128 emulator, debugger and MCP server; an Amiga core is built but
 not in the tab yet. Working title. License: GPL-3.0-or-later (because of the emulator cores).
 
 - `src/panel/`, `src/webview/` emulator tab
@@ -22,6 +22,10 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
   keyboard.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00.
+- A PRG that loads to `$1C01` (BASIC start of the C128) starts a C128 (VICE x128), as does any file named
+  `*_c128.*` or `* (c128).*`. Both video chips always run; the toolbar switches between the picture of the VIC-II
+  (40 columns) and the VDC (80 columns). Debugger, tests and MCP server work with it, too. Not covered: the Z80, so
+  no debugging in CP/M, and the registers of the VDC in the variables view.
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED, fullscreen.
 - Fullscreen: button, double click on the picture or Cmd+Enter (Ctrl+Enter). It uses the zen mode of
   VS Code; whether the tab bar stays depends on the setting `zenMode.showTabs`.
@@ -82,13 +86,18 @@ given with `symbols`:
   with the old and the new value. Conditions also know `new` and `old`: `new != old`. They are off while a program is
   loading, because the memory test of the KERNAL writes everywhere. Only the CPU is watched, not the VIC.
 
-To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
-configuration "C64: Debug demo".
+To try it, with launch configurations "C64: Debug demo" and "C128: Debug demo":
+
+| Example | Shows |
+|---|---|
+| [examples/c64/demo-asm](examples/c64/demo-asm/demo.asm) | sprites, raster bars, scroller, music; with tests |
+| [examples/c64/demo-bas](examples/c64/demo-bas/demo.bas) | BASIC V2: sprites, music, joystick (built with `petcat` from VICE) |
+| [examples/c128/demo-asm](examples/c128/demo-asm/demo.asm) | two pictures at once: raster bars and sprites by the VIC-II, plasma and scroller by the VDC; RAM bank 1, 2 MHz in the border |
 
 ## Testing C64 programs
 
 Files named `*.c64test` appear in the test explorer of VS Code and run in a C64 without a window. Example:
-[examples/demo/demo.c64test](examples/demo/demo.c64test).
+[examples/c64/demo-asm/demo.c64test](examples/c64/demo-asm/demo.c64test).
 
     program main.prg                    // relative to this file; "symbols file" if not next to it
 

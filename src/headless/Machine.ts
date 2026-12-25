@@ -2,7 +2,8 @@
 // depend on the clock.
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
+import { LibretroCore } from '../core/libretro/LibretroCore';
+import { machineFor, type Cores, type MachineKind } from '../core/libretro/machines';
 import { viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
@@ -53,17 +54,18 @@ export class Machine {
   symbolFile: string | undefined;
   program: string | undefined;
 
-  private constructor(readonly core: LibretroCore) {}
+  private constructor(readonly core: LibretroCore, readonly kind: MachineKind) {}
 
   /**
    * Starts and runs to the BASIC prompt, until the program is loaded or to the first stop.
    * breakpoints is called once the symbols are loaded.
    */
-  static async start(factory: CoreFactory, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
+  static async start(cores: Cores, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
     const name = opts.program && path.basename(opts.program);
     const data = opts.program ? new Uint8Array(await fs.readFile(opts.program)) : undefined;
-    const core = await LibretroCore.create(factory, { ...viceOptions(name), content: name && data ? { name, data } : undefined });
-    const m = new Machine(core);
+    const kind = machineFor(name, data);
+    const core = await LibretroCore.create(await cores(kind), { ...viceOptions(name), content: name && data ? { name, data } : undefined });
+    const m = new Machine(core, kind);
     m.program = opts.program;
     m.symbolFile = opts.symbols ?? (opts.program && findSymbolFile(opts.program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);

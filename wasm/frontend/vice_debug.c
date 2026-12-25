@@ -10,10 +10,13 @@
 
 #include "autostart.h"
 #include "kbdbuf.h"
+#include "machine.h"
 #include "maincpu.h"
 #include "mem.h"
 #include "mos6510.h"
+#ifndef __X128__
 #include "viciitypes.h"
+#endif
 
 enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH };
 
@@ -70,6 +73,28 @@ int frontend_debug_hook(unsigned int pc)
    return 1;
 }
 
+/* 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O are the same everywhere, the others have names. */
+static int bank_number(int bank)
+{
+   static const char *const names[] = { "cart", "vdc" };
+   int n = bank < 4 ? bank : bank < 6 ? mem_bank_from_name(names[bank - 4]) : 0;
+   return n < 0 ? 0 : n;
+}
+
+/* The byte that a write is about to replace: RAM below the ROM, but I/O and CPU port as the CPU sees them. */
+static int before_write(unsigned int addr)
+{
+   int bank = 1;
+   if (addr < 2 || (addr >> 12) == 0xd)
+      bank = 0;
+#ifdef __X128__
+   /* RAM bank from the configuration register of the MMU; the first KB is common to both. */
+   else if (addr >= 0x400 && (mem_bank_peek(0, 0xff00, NULL) & 0x40))
+      bank = mem_bank_from_name("ram01");
+#endif
+   return mem_bank_peek(bank, (uint16_t)addr, NULL);
+}
+
 /* Called by the CPU core, for a write before it happens. */
 void frontend_debug_access(unsigned int addr, int write, uint8_t value)
 {
@@ -89,8 +114,7 @@ void frontend_debug_access(unsigned int addr, int write, uint8_t value)
       access_count++;
       a->addr = addr;
       a->pc = current_pc;
-      /* RAM below the ROM; only I/O and the CPU port are read as the CPU sees them. */
-      a->old = write ? mem_bank_peek(addr < 2 || (addr >> 12) == 0xd ? 0 : 1, (uint16_t)addr, NULL) : value;
+      a->old = write ? before_write(addr) : value;
    }
    a->write = write;
    a->value = value;
@@ -164,8 +188,18 @@ void frontend_debug_registers(int32_t *out)
    out[3] = MOS6510_REGS_GET_Y(&maincpu_regs);
    out[4] = MOS6510_REGS_GET_SP(&maincpu_regs);
    out[5] = MOS6510_REGS_GET_STATUS(&maincpu_regs);
+#ifdef __X128__
+   {
+      unsigned int line, cycle;
+      int half;
+      machine_get_line_cycle(&line, &cycle, &half);
+      out[6] = line;
+      out[7] = cycle;
+   }
+#else
    out[6] = vicii.raster_line;
    out[7] = vicii.raster_cycle;
+#endif
 }
 
 /* Same order as frontend_debug_registers, only 0 to 5. */
@@ -188,10 +222,11 @@ void frontend_debug_set_register(int index, int value)
 
 double frontend_debug_clock(void) { return (double)maincpu_clk; }
 
-/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge. No side effects. */
+/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128). No side effects. */
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
+   bank = bank_number(bank);
    for (i = 0; i < len; i++)
       out[i] = mem_bank_peek(bank, (uint16_t)(addr + i), NULL);
 }
@@ -200,6 +235,7 @@ void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t 
 void frontend_debug_poke(int bank, unsigned int addr, unsigned int len, const uint8_t *in)
 {
    unsigned int i;
+   bank = bank_number(bank);
    for (i = 0; i < len; i++)
       mem_bank_write(bank, (uint16_t)(addr + i), in[i], NULL);
 }
@@ -208,4 +244,18 @@ void frontend_debug_poke(int bank, unsigned int addr, unsigned int len, const ui
 int frontend_autostart_busy(void)
 {
    return autostart_in_progress() || !kbdbuf_queue_is_empty();
+}
+
+/* C128: which picture is shown, 40 = VIC-II, 80 = VDC; 0 only asks. Both chips always run. */
+int frontend_columns(int columns)
+{
+#ifdef __X128__
+   extern int is_vdc(void);
+   extern int set_vdc(int enabled);
+   if (columns)
+      set_vdc(columns == 80);
+   return is_vdc() ? 80 : 40;
+#else
+   return 40;
+#endif
 }

@@ -36,6 +36,7 @@ export interface CoreModule {
   _frontend_debug_peek?(bank: number, addr: number, len: number, out: number): void;
   _frontend_debug_poke?(bank: number, addr: number, len: number, data: number): void;
   _frontend_autostart_busy?(): number;
+  _frontend_columns?(columns: number): number;
   [name: `_retro_${string}`]: (...args: number[]) => number;
 }
 
@@ -97,7 +98,7 @@ const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause'
 const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
 const WRITABLE_REGISTERS = 6;
-const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4 };
+const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5 };
 
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
@@ -318,6 +319,11 @@ export class LibretroCore implements EmulatorCore {
     return this.debug('_frontend_debug_clock')();
   }
 
+  /** C128: whose picture is shown, VIC-II (40) or VDC (80). The C64 always has 40. */
+  columns(show?: 40 | 80): number {
+    return this.M._frontend_columns?.(show ?? 0) ?? 40;
+  }
+
   /** Autostart is still running; a snapshot would lose the typed LOAD and RUN. */
   get autostartBusy(): boolean {
     return Boolean(this.M._frontend_autostart_busy?.());
@@ -362,7 +368,7 @@ export class LibretroCore implements EmulatorCore {
   framebuffer(): Uint8Array {
     const f = this.frame;
     if (!f) return this.rgba;
-    const n = f.w * f.h * 4;
+    const n = f.w * f.h * 4 * this.rowScale;
     if (this.rgba.length !== n) this.rgba = new Uint8Array(n);
     const src = this.M.HEAPU8;
     const dst = this.rgba;
@@ -381,11 +387,23 @@ export class LibretroCore implements EmulatorCore {
         dst[d + 3] = 255;
       }
     }
+    if (this.rowScale === 2) {
+      const row = f.w * 4;
+      for (let y = f.h - 1; y >= 0; y--) { // from the bottom, in place
+        dst.copyWithin(2 * y * row, y * row, (y + 1) * row);
+        dst.copyWithin((2 * y + 1) * row, 2 * y * row, (2 * y + 1) * row);
+      }
+    }
     return dst;
   }
 
+  /** The 80-column picture of the C128 has pixels twice as tall as wide: every line twice. */
+  private get rowScale(): 1 | 2 {
+    return this.frame && this.frame.w > 2 * this.frame.h ? 2 : 1;
+  }
+
   frameSize(): { width: number; height: number } {
-    return { width: this.frame?.w ?? 0, height: this.frame?.h ?? 0 };
+    return { width: this.frame?.w ?? 0, height: (this.frame?.h ?? 0) * this.rowScale };
   }
 
   /** Stereo samples produced since the last call (16 bit, interleaved). */

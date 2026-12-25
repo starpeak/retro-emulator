@@ -1,7 +1,7 @@
 // Runs the tests of one file, each from the same state: program loaded, stopped at its first instruction.
 import * as fs from 'fs';
 import * as path from 'path';
-import type { CoreFactory } from '../core/libretro/LibretroCore';
+import type { Cores } from '../core/libretro/machines';
 import type { Registers } from '../core/EmulatorCore';
 import { flags, hex } from '../debug/disasm6502';
 import type { SymbolTable } from '../debug/symbols';
@@ -35,7 +35,7 @@ export function describeFormatError(e: FormatError): string {
 }
 
 /** names: only these tests; events arrive while the tests run. */
-export async function runTestFile(factory: CoreFactory, file: string, names: readonly string[] | undefined, emit: (e: TestEvent) => void): Promise<void> {
+export async function runTestFile(cores: Cores, file: string, names: readonly string[] | undefined, emit: (e: TestEvent) => void): Promise<void> {
   let parsed: TestFile;
   let machine: Machine;
   try {
@@ -45,7 +45,7 @@ export async function runTestFile(factory: CoreFactory, file: string, names: rea
     const near = (f: string) => path.resolve(path.dirname(file), f);
     const program = near(parsed.program!);
     if (!fs.existsSync(program)) throw new Error(t('Program not found: {0}', program));
-    const started = await Machine.start(factory, { program, symbols: parsed.symbols && near(parsed.symbols), entry: 'try' });
+    const started = await Machine.start(cores, { program, symbols: parsed.symbols && near(parsed.symbols), entry: 'try' });
     machine = started.machine;
     for (const message of started.result.log) emit({ event: 'note', message });
     const built = fs.statSync(program).mtimeMs;

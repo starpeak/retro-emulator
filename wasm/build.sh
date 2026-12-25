@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [puae]
+# Usage: wasm/build.sh [vice] [vice128] [puae]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -9,7 +9,7 @@ mkdir -p "$OUT" "$BUILD"
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 EXPORTS='["_retro_api_version","_retro_init","_retro_deinit","_retro_get_system_info","_retro_get_system_av_info","_retro_set_environment","_retro_set_video_refresh","_retro_set_audio_sample","_retro_set_audio_sample_batch","_retro_set_input_poll","_retro_set_input_state","_retro_set_controller_port_device","_retro_reset","_retro_run","_retro_serialize_size","_retro_serialize","_retro_unserialize","_retro_load_game","_retro_unload_game","_retro_get_memory_data","_retro_get_memory_size","_malloc","_free","_frontend_log_callback","_frontend_keyboard_event"]'
-VICE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy"'
+VICE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns"'
 RUNTIME='["addFunction","FS","HEAPU8","HEAPU32","HEAP32","UTF8ToString","stringToNewUTF8","getValue","setValue","HEAP16"]'
 
 # With platform=emscripten the cores build as a static archive without libretro-common because
@@ -50,17 +50,25 @@ patch_core() { # name dir
   done
 }
 
-vice() {
+vice_core() { # emutype define directories-of-the-video-chip-and-machine...
+  type=$1; define=$2; shift 2
   patch_core vice vice-libretro
-  (cd vice-libretro && emmake make platform=emscripten EMUTYPE=x64sc -j"$JOBS")
-  cp vice-libretro/vice_x64sc_libretro_emscripten.bc "$BUILD/vice_x64sc.a"
+  # Objects depend on the machine, hence a directory of their own; x64sc keeps the default.
+  [ "$type" = x64sc ] && objects=build || objects="build-$type"
+  (cd vice-libretro && emmake make platform=emscripten EMUTYPE="$type" OBJDIR="$objects" -j"$JOBS")
+  cp "vice-libretro/vice_${type}_libretro_emscripten.bc" "$BUILD/vice_$type.a"
   common vice vice-libretro/libretro-common
   V=vice-libretro/vice/src
-  emcc -O3 -D__LIBRETRO__ -D__X64SC__ -DHAVE_CONFIG_H -Ivice-libretro/include -Ivice-libretro/libretro \
-    -Ivice-libretro/libretro-common/include -Ivice-libretro/retrodep -I$V -I$V/arch/shared -I$V/viciisc -I$V/raster \
-    -I$V/video -I$V/c64 -I$V/monitor -I$V/lib -c frontend/vice_debug.c -o "$BUILD/vice_debug.o"
-  EXTRA="$VICE_EXPORTS" link vice_x64sc "$BUILD/vice_debug.o" "$BUILD/vice_x64sc.a" "$BUILD/vice-common.a"
+  includes=""
+  for d in "$@"; do includes="$includes -I$V/$d"; done
+  emcc -O3 -D__LIBRETRO__ -D"$define" -DHAVE_CONFIG_H -Ivice-libretro/include -Ivice-libretro/libretro \
+    -Ivice-libretro/libretro-common/include -Ivice-libretro/retrodep -I$V -I$V/arch/shared $includes -I$V/raster \
+    -I$V/video -I$V/monitor -I$V/lib -c frontend/vice_debug.c -o "$BUILD/vice_debug_$type.o"
+  EXTRA="$VICE_EXPORTS" link "vice_$type" "$BUILD/vice_debug_$type.o" "$BUILD/vice_$type.a" "$BUILD/vice-common.a"
 }
+
+vice() { vice_core x64sc __X64SC__ viciisc c64; }
+vice128() { vice_core x128 __X128__ vicii c128 c64; }
 
 puae() {
   patch_core puae libretro-uae

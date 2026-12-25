@@ -7,14 +7,14 @@ const os = require('os');
 const path = require('path');
 const { parseTestFile } = require('../out/test/format');
 const { runTestFile } = require('../out/test/runner');
-const createCore = require('../media/cores/vice_x64sc.js');
+const { nodeCores } = require('../out/headless/nodeCores');
 
 const root = path.join(__dirname, '..');
 const fixtures = path.join(__dirname, 'fixtures');
 const cli = path.join(root, 'out', 'test', 'cli.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 're-runner.'));
 const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
-const run = async (file, names) => { const events = []; await runTestFile(createCore, file, names, (e) => events.push(e)); return events; };
+const run = async (file, names) => { const events = []; await runTestFile(nodeCores, file, names, (e) => events.push(e)); return events; };
 const write = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
 
 (async () => {
@@ -116,7 +116,7 @@ test "good"
 
   await test('Command line: text, JSON, exit codes, translation', () => {
     const call = (args, env) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: '/', env: { ...process.env, ...env } });
-    const demo = call([path.join(root, 'examples', 'demo', 'demo.c64test')]);
+    const demo = call([path.join(root, 'examples', 'c64', 'demo-asm', 'demo.c64test')]);
     assert.equal(demo.status, 0, demo.stdout + demo.stderr);
     assert.match(demo.stdout, /\n6 passed, 0 failed\n$/);
     const one = call(['--json', '--name', 'value', path.join(dir, 'fail.c64test')], { RETRO_EMULATOR_L10N: path.join(root, 'l10n', 'bundle.l10n.de.json') });

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
-const demo = path.resolve(__dirname, '../../examples/demo');
+const demo = path.resolve(__dirname, '../../examples/c64/demo-asm');
 const asm = vscode.Uri.file(path.join(demo, 'demo.asm'));
 const lines = fs.readFileSync(asm.fsPath, 'utf8').split('\n');
 const lineAfter = (label) => lines.indexOf(`${label}:`) + 1; // 0-based, first line after the label
@@ -199,15 +199,33 @@ exports.run = async () => {
 
     await test('Data breakpoint through VS Code', async () => {
       events.length = 0;
+      // With the disassembly of an earlier test in front, VS Code would stay there.
+      const editor = await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One });
+      editor.selection = new vscode.Selection(0, 0, 0, 0);
       assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64', program: path.join(demo, 'demo.prg') }));
       const id = await session().customRequest('dataBreakpointInfo', { variablesReference: 2, name: 'half' });
       await session().customRequest('setDataBreakpoints', { breakpoints: [{ dataId: id.dataId, accessType: 'write' }] });
       const stopped = await event('stopped');
       assert.equal(stopped.reason, 'data breakpoint');
       assert.match(stopped.text, /^half \(\$[0-9A-F]{4}\) .*demo\.asm:\d+\)$/);
-      await until('the source is shown', () => vscode.window.activeTextEditor?.document.uri.fsPath === asm.fsPath);
+      const { line } = (await top())[0];
+      await until('cursor on the line behind the write', () => vscode.window.activeTextEditor?.document.uri.fsPath === asm.fsPath && vscode.window.activeTextEditor.selection.active.line === line - 1);
       await vscode.commands.executeCommand('workbench.action.debug.stop');
       await until('ended', () => !session());
+    });
+
+    await test('C128: loads its own core, stops at the entry, afterwards the C64 again', async () => {
+      const program = path.resolve(demo, '../../c128/demo-asm/demo.prg');
+      for (const [prg, name] of [[program, 'C128'], [path.join(demo, 'demo.prg'), 'C64']]) {
+        events.length = 0;
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name, program: prg, stopOnEntry: true }));
+        assert.equal((await event('stopped', 15000)).reason, 'entry');
+        const [frame] = await top();
+        assert.equal(frame.name, 'start');
+        assert.equal(frame.source.path, prg.replace(/prg$/, 'asm'));
+        await vscode.commands.executeCommand('workbench.action.debug.stop');
+        await until('ended', () => !session());
+      }
     });
 
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
@@ -243,6 +261,8 @@ exports.run = async () => {
       await ask('continue', { threadId: 1 });
       await sleep(3000);
     }
+    const stack = vscode.debug.activeStackItem;
+    console.log(`  editor: ${vscode.window.activeTextEditor?.document.uri}, all: ${vscode.window.visibleTextEditors.map((e) => e.document.uri)}, stack: ${stack?.frameId ?? stack?.threadId ?? 'none'}`);
     console.log(`  window active: ${vscode.window.state.active}, focused: ${vscode.window.state.focused}`);
     console.log(`  messages: ${JSON.stringify(received.filter((r) => r[0] !== 'initialize')).slice(0, 2500)}`);
     throw e;

@@ -29,4 +29,6 @@ export interface WebviewState {
   speed?: string;
   joystick?: string;
   sound?: boolean;
+  /** C128: picture of the VIC-II (40) or the VDC (80). */
+  columns?: string;
 }

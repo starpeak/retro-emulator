@@ -7,9 +7,9 @@ const path = require('path');
 const zlib = require('zlib');
 
 const root = path.join(__dirname, '..');
-const demo = path.join(root, 'examples', 'demo', 'demo.prg');
+const demo = path.join(root, 'examples', 'c64', 'demo-asm', 'demo.prg');
 const fixture = path.join(__dirname, 'fixtures', 'demo.prg');
-const lines = fs.readFileSync(path.join(root, 'examples', 'demo', 'demo.asm'), 'utf8').split('\n');
+const lines = fs.readFileSync(path.join(root, 'examples', 'c64', 'demo-asm', 'demo.asm'), 'utf8').split('\n');
 const lineOf = (text) => lines.findIndex((l) => l.startsWith(text)) + 1;
 
 const child = spawn(process.execPath, [path.join(root, 'out', 'mcp', 'server.js')], { cwd: '/', stdio: ['pipe', 'pipe', 'inherit'] });

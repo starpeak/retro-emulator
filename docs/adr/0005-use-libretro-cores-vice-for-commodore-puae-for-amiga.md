@@ -46,9 +46,12 @@ all libretro cores; what libretro does not cover is added through exports of our
 
 ## Consequences
 
-- One frontend for all cores. More systems from the same VICE code (PET, VC20, C16/Plus/4, C128)
-  only cost another build with a different `EMUTYPE`; other libretro cores (Atari 800, ZX Spectrum)
+- One frontend for all cores. More systems from the same VICE code (PET, VC20, C16/Plus/4)
+  cost another build with a different `EMUTYPE`; other libretro cores (Atari 800, ZX Spectrum)
   each need debug exports of their own.
+- The C128 (x128) was the first of them. It uses a different CPU loop in VICE, so the debug hook had to be
+  patched in there as well; the other machines share this loop. The core is chosen by the program (load address `$1C01`,
+  otherwise the file name), and the tab loads it only when needed. It adds 2.4 MB to the extension.
 - VICE has the Commodore ROMs embedded (`include/embedded`). That deviates from
   [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) ("ROMs are not
   shipped") and has to be settled before a release: turn the embedding off or check whether the ROMs

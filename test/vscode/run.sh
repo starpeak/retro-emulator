@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.." || exit 1
 CODE=${CODE:-$(ls -d /Applications/Visual\ Studio\ Code.app/Contents/MacOS/* | head -1)}
 PROFILE=${PROFILE:-$(mktemp -d /tmp/re-vscode.XXXXXX)}
 unset ELECTRON_RUN_AS_NODE
-"$CODE" "$PWD/examples/demo" --extensionDevelopmentPath="$PWD" --extensionTestsPath="$PWD/test/vscode/debugger.cjs" \
+"$CODE" "$PWD/examples/c64/demo-asm" --extensionDevelopmentPath="$PWD" --extensionTestsPath="$PWD/test/vscode/debugger.cjs" \
   --user-data-dir="$PROFILE/user" --extensions-dir="$PROFILE/ext" --disable-workspace-trust --skip-welcome --skip-release-notes \
   --disable-updates --disable-telemetry --locale "${LOCALE:-en}" > "$PROFILE/log" 2>&1
 RC=$?

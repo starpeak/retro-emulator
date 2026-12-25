@@ -211,6 +211,7 @@ export class EmulatorPanel {
   #bar button:hover { background: var(--vscode-toolbar-hoverBackground); }
   #bar button:active { background: var(--vscode-toolbar-activeBackground); }
   #bar label { gap: 4px; }
+  #bar [hidden] { display: none; }
   #bar select {
     font: inherit; height: 22px; padding: 0 2px; border-radius: 2px; cursor: pointer;
     color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent);
@@ -239,11 +240,13 @@ export class EmulatorPanel {
   <label title="${text(t('What the cursor keys control. Alt/Option is fire. Gamepads always work.'))}"><i class="codicon codicon-game"></i><select id="joystick" aria-label="${text(t('Cursor keys'))}">
     <option value="0">${text(t('Cursor'))}</option><option value="2">Joystick 2</option><option value="1">Joystick 1</option>
   </select></label>
+  <label id="columnsLabel" title="${text(t('Picture of the C128: both video chips run all the time.'))}" hidden><i class="codicon codicon-vm"></i><select id="columns" aria-label="${text(t('Picture'))}">
+    <option value="40">${text(t('40 columns (VIC-II)'))}</option><option value="80">${text(t('80 columns (VDC)'))}</option>
+  </select></label>
   <span id="drive" role="img" title="${text(t('Drive idle'))}" aria-label="${text(t('Drive idle'))}"><i class="codicon codicon-save"></i><i class="led"></i></span>
   <span id="status">${text(t('Loading core …'))}</span>
   ${button('fullscreen', 'screen-full', t('Fullscreen'))}
 </div>
-<script nonce="${nonce}" src="${uri('media', 'cores', 'vice_x64sc.js')}"></script>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>
 </body>
 </html>`;
