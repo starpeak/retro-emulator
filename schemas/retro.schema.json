@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Retro Emulator: how to run the programs in this folder",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "machine": {
+      "enum": ["c64", "c128"],
+      "description": "Computer to emulate. If omitted: a C128 for a PRG that loads to $1C01 or a file named *_c128.*, otherwise a C64."
+    },
+    "program": { "type": "string", "description": "Program to start, relative to this file, e.g. main.prg. F5 in any source file of the folder starts it." },
+    "symbols": { "type": "string", "description": "Symbol file, relative to this file. If omitted, it is looked up next to the program." },
+    "video": { "enum": ["pal", "ntsc"], "description": "Television standard, default pal." },
+    "sid": { "enum": ["6581", "8580"], "description": "Sound chip. Default: the one of the machine, 6581 in the C64." },
+    "ramExpansion": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, 16384], "description": "RAM expansion unit (REU) of this size in KB. Default: none." },
+    "columns": { "enum": [40, 80], "description": "C128: picture shown at the start, VIC-II (40, default) or VDC (80)." },
+    "joystick": { "enum": [0, 1, 2], "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.*." }
+  }
+}

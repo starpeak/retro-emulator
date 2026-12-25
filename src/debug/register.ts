@@ -1,6 +1,7 @@
 // Registers the debug adapter with VS Code: type "c64", F5 with and without launch.json.
 import { t } from '../l10n';
 import * as fs from 'fs';
+import { programFor as builtProgram } from '../manifest';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { registerEditorSupport } from './editor';
@@ -43,12 +44,9 @@ function showDisassembly(): void {
   setTimeout(() => void vscode.commands.executeCommand('debug.action.openDisassemblyView').then(undefined, () => {}), 200);
 }
 
-/** The built program next to a source file. */
+/** The built program for a source file. */
 function programFor(file: vscode.Uri | undefined): string | undefined {
-  if (file?.scheme !== 'file') return undefined;
-  if (/\.(prg|d64|crt)$/i.test(file.fsPath)) return file.fsPath;
-  const prg = file.fsPath.replace(/\.[^./\\]+$/, '.prg');
-  return prg !== file.fsPath && fs.existsSync(prg) ? prg : undefined;
+  return file?.scheme === 'file' ? builtProgram(file.fsPath) : undefined;
 }
 
 async function pickProgram(): Promise<string | undefined> {

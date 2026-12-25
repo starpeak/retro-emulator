@@ -71,8 +71,12 @@ export interface DebugState {
   registers: Registers;
   cycles: number;
   calls: CallFrame[];
-  /** Running test: its current step. before: halted in front of it (or at the failure), not in the program. */
-  /** callSp: stack pointer after the return of a running `call`; what lies above was there before the test. */
+  /** C128: there is a second video chip. */
+  vdc: boolean;
+  /**
+   * Running test: its current step. before: halted in front of it (or at the failure), not in the program.
+   * callSp: stack pointer after the return of a running `call`; what lies above was there before the test.
+   */
   test?: { line: number; before: boolean; callSp?: number };
 }
 

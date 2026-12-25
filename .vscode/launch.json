@@ -5,14 +5,14 @@
       "name": "C64: Debug demo",
       "type": "c64",
       "request": "launch",
-      "program": "${workspaceFolder}/examples/c64/demo-asm/demo.prg",
+      "program": "${workspaceFolder}/examples/c64/demo-asm/retro.json",
       "stopOnEntry": true
     },
     {
       "name": "C128: Debug demo",
       "type": "c64",
       "request": "launch",
-      "program": "${workspaceFolder}/examples/c128/demo-asm/demo.prg",
+      "program": "${workspaceFolder}/examples/c128/demo-asm/retro.json",
       "stopOnEntry": true
     },
     {

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { registerDebugger } from './debug/register';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import { setBundle, t } from './l10n';
+import { MANIFEST, programFor } from './manifest';
 import { registerTests } from './test/explorer';
 import type { WebviewState } from './panel/messages';
 
@@ -24,6 +25,12 @@ export function activate(context: vscode.ExtensionContext): void {
         const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('C64 programs')]: C64_FILES } });
         if (!picked) return;
         file = picked[0];
+      }
+      // From a source file such as demo.bas: the program that was built from it.
+      if (file.scheme === 'file' && !C64_FILES.includes(file.path.split('.').at(-1)!.toLowerCase()) && !file.path.endsWith(`/${MANIFEST}`)) {
+        const program = programFor(file.fsPath);
+        if (!program) throw new Error(t('There is no built program for {0}.', vscode.workspace.asRelativePath(file)));
+        file = vscode.Uri.file(program);
       }
       await EmulatorPanel.show(uri).load(file);
     }),

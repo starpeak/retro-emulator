@@ -1,0 +1,31 @@
+// Tests for the C128 demo. retro.json says that it needs a C128 and shows the picture of the VDC,
+// so "expect screen" looks at the 80 columns.
+program demo.prg
+
+test "the balls start on their wave"
+  call moveSprites
+  expect [$d001] == ([sine] >> 2) + 92
+  expect [$d000] == [spriteX]
+
+test "the 80 columns show logo line and scroller"
+  run until [frames] > 100
+  expect screen contains "80 columns by the vdc"
+  expect screen contains "this line is moved by"
+
+test "every frame is finished in time"
+  run until [frames] > 5
+  set w[frames] = 0
+  run 50 frames
+  expect w[frames] >= 49 && w[frames] <= 51
+
+test "a picture of the plasma is sent in three parts"
+  run until [frames] > 5
+  run to sendPlasma
+  set [part] = 0
+  set [phase] = 31
+  call sendPlasma
+  expect [part] == 1
+  call sendPlasma
+  call sendPlasma
+  expect [part] == 0
+  expect [phase] == 0               // starts over after 32 pictures

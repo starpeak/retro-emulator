@@ -1,5 +1,6 @@
 // Debug Adapter Protocol for the C64. No dependency on VS Code: also runs in tests.
 import { t } from '../l10n';
+import { resolveProgram } from '../manifest';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { DebugProtocol as DAP } from '@vscode/debugprotocol';
@@ -12,6 +13,7 @@ import { ACCESS_NAMES, parseConditions } from './conditions';
 import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
 import { evaluateExpression, parseExpression, type Expr } from './expression';
 import type { BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
+import { describeVdc } from './vdc';
 import { describeVic, type HardwareValue } from './vic';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
@@ -29,7 +31,7 @@ export const TEST_EVENT = 'retroEmulator.test';
 const TEST_FRAME = 1000;
 
 const THREAD = 1;
-const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4 };
+const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4, vdc: 5 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
 const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
@@ -227,16 +229,19 @@ export class DebugSession {
       }
       case 'threads': return { body: { threads: [{ id: THREAD, name: '6510' }] } };
       case 'stackTrace': return this.stackTrace(a);
-      case 'scopes':
+      case 'scopes': {
+        const { vdc } = await this.current();
         return {
           body: {
             scopes: [
               { name: t('Registers'), presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
               ...(this.symbols.labels.size ? [{ name: t('Symbols'), variablesReference: SCOPE.symbols, expensive: false }] : []),
               { name: 'VIC-II', variablesReference: SCOPE.vic, expensive: false },
+              ...(vdc ? [{ name: 'VDC', variablesReference: SCOPE.vdc, expensive: false }] : []),
             ],
           },
         };
+      }
       case 'variables':
         return { body: { variables: await this.variables(a.variablesReference) } };
       case 'setVariable': return { body: await this.setVariable(a) };
@@ -271,7 +276,10 @@ export class DebugSession {
     this.launched = launch;
     if (launch) {
       if (!args.program) throw new Error(t('"program" is missing in the launch configuration.'));
-      const data = await this.readFile(args.program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
+      const { program, manifest } = resolveProgram(args.program);
+      args.program = program;
+      args.symbols ??= manifest?.symbols;
+      const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
       this.programStart = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
         this.entry = this.programStart;
@@ -533,11 +541,15 @@ export class DebugSession {
   private async variables(scope: number): Promise<DAP.Variable[]> {
     if (scope === SCOPE.registers) return this.registers();
     if (scope === SCOPE.symbols) return this.symbolValues();
+    if (scope === SCOPE.vdc) {
+      const { general } = describeVdc((await this.target.request({ op: 'read', addr: 0, len: 64, bank: 'vdcregs' })) as Uint8Array);
+      return general.map((v) => ({ name: v.name, value: v.value, type: v.register, variablesReference: 0, presentationHint: { attributes: ['readOnly'] } }));
+    }
     const io = (await this.target.request({ op: 'read', addr: 0xd000, len: 0x1000, bank: 'io' })) as Uint8Array;
     const ram = (await this.target.request({ op: 'read', addr: 0, len: 0x10000, bank: 'ram' })) as Uint8Array;
     const vic = describeVic(io, ram);
     const show = (v: HardwareValue): DAP.Variable => ({
-      name: v.name, value: v.value, type: '$' + hex(v.addr, 4), variablesReference: 0, memoryReference: ref(v.addr), presentationHint: { attributes: ['readOnly'] },
+      name: v.name, value: v.value, type: '$' + hex(v.addr!, 4), variablesReference: 0, memoryReference: ref(v.addr!), presentationHint: { attributes: ['readOnly'] },
     });
     if (scope === SCOPE.sprites) return vic.sprites.map(show);
     return [...vic.general.map(show), { name: 'Sprites', value: t('{0} on', vic.spritesOn), variablesReference: SCOPE.sprites }];

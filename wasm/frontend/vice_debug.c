@@ -14,7 +14,9 @@
 #include "maincpu.h"
 #include "mem.h"
 #include "mos6510.h"
-#ifndef __X128__
+#ifdef __X128__
+#include "vdctypes.h"
+#else
 #include "viciitypes.h"
 #endif
 
@@ -222,10 +224,18 @@ void frontend_debug_set_register(int index, int value)
 
 double frontend_debug_clock(void) { return (double)maincpu_clk; }
 
-/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128). No side effects. */
+/* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128), 6 = its
+   registers. No side effects. */
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
+#ifdef __X128__
+   if (bank == 6) {
+      for (i = 0; i < len; i++)
+         out[i] = vdc.regs[(addr + i) & 63];
+      return;
+   }
+#endif
    bank = bank_number(bank);
    for (i = 0; i < len; i++)
       out[i] = mem_bank_peek(bank, (uint16_t)(addr + i), NULL);
@@ -246,7 +256,7 @@ int frontend_autostart_busy(void)
    return autostart_in_progress() || !kbdbuf_queue_is_empty();
 }
 
-/* C128: which picture is shown, 40 = VIC-II, 80 = VDC; 0 only asks. Both chips always run. */
+/* C128: which picture is shown, 40 = VIC-II, 80 = VDC; 0 only asks. Both chips always run. 0 on other machines. */
 int frontend_columns(int columns)
 {
 #ifdef __X128__
@@ -256,6 +266,6 @@ int frontend_columns(int columns)
       set_vdc(columns == 80);
    return is_vdc() ? 80 : 40;
 #else
-   return 40;
+   return 0;
 #endif
 }

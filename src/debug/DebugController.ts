@@ -409,7 +409,7 @@ export class DebugController {
     const core = this.halted();
     const line = this.failedLine ?? this.script?.line;
     return {
-      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(),
+      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(), vdc: core.hasVdc,
       ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
     };
   }

@@ -68,7 +68,7 @@ vice_core() { # emutype define directories-of-the-video-chip-and-machine...
 }
 
 vice() { vice_core x64sc __X64SC__ viciisc c64; }
-vice128() { vice_core x128 __X128__ vicii c128 c64; }
+vice128() { vice_core x128 __X128__ vicii vdc c128 c64; }
 
 puae() {
   patch_core puae libretro-uae

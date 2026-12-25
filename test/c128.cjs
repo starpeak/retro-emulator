@@ -53,7 +53,8 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
 
   await test('Demo: every frame in time, two pictures, plasma from bank 1, sound', async () => {
     const { machine: m } = await Machine.start(nodeCores, { program: demo });
-    assert.equal(m.kind, 'c128');
+    assert.deepEqual([m.kind, m.core.columns()], ['c128', 80]); // from retro.json
+    m.core.columns(40);
     m.run(150);
     const frames = () => m.evaluate('w[frames]');
     const first = frames();
@@ -115,6 +116,13 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
     await req('continue', { threadId: 1 });
     await stopped();
     assert.equal((await top()).name, 'scroll');
+    const { scopes } = await req('scopes', { frameId: 1 });
+    const { variables } = await req('variables', { variablesReference: scopes.find((s) => s.name === 'VDC').variablesReference });
+    const value = (name) => variables.find((v) => v.name === name)?.value;
+    assert.deepEqual([value('Mode'), value('Size'), value('Screen'), value('Character set'), value('Cursor'), value('Memory')],
+      ['Text, with attributes', '80 columns, 25 rows', '$0000', '$2000', 'off', '16 KB']);
+    assert.match(value('Attributes'), /^\$(0800|1000)$/);
+    assert.equal((await req('dataBreakpointInfo', { name: 'Mode', variablesReference: 5 })).dataId, null);
     await req('disconnect');
   });
 

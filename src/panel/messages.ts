@@ -1,9 +1,10 @@
 // Messages between extension host and emulator webview.
 
+import type { Emulation } from '../core/libretro/machines';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 
 export type HostMessage =
-  | { type: 'load'; name: string; file?: string; data: Uint8Array; /** after a reload: continue the saved state */ restore?: boolean }
+  | { type: 'load'; name: string; file?: string; data: Uint8Array; /** from retro.json */ emulation?: Emulation; /** after a reload: continue the saved state */ restore?: boolean }
   | { type: 'restoreFailed' }
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }

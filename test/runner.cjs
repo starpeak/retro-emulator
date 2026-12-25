@@ -116,6 +116,8 @@ test "good"
 
   await test('Command line: text, JSON, exit codes, translation', () => {
     const call = (args, env) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: '/', env: { ...process.env, ...env } });
+    const c128 = call([path.join(root, 'examples', 'c128', 'demo-asm', 'demo.c64test')]);
+    assert.match(c128.stdout, /4 passed, 0 failed/);
     const demo = call([path.join(root, 'examples', 'c64', 'demo-asm', 'demo.c64test')]);
     assert.equal(demo.status, 0, demo.stdout + demo.stderr);
     assert.match(demo.stdout, /\n6 passed, 0 failed\n$/);

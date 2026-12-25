@@ -220,15 +220,17 @@ exports.run = async () => {
       await stop();
     });
 
-    await test('C128: loads its own core, stops at the entry, afterwards the C64 again', async () => {
-      const program = path.resolve(demo, '../../c128/demo-asm/demo.prg');
+    await test('C128 through retro.json: own core, 80 columns, VDC in the variables; afterwards the C64 again', async () => {
+      const program = path.resolve(demo, '../../c128/demo-asm/retro.json');
       for (const [prg, name] of [[program, 'C128'], [path.join(demo, 'demo.prg'), 'C64']]) {
         events.length = 0;
         assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name, program: prg, stopOnEntry: true }));
         assert.equal((await event('stopped', 15000)).reason, 'entry');
         const [frame] = await top();
         assert.equal(frame.name, 'start');
-        assert.equal(frame.source.path, prg.replace(/prg$/, 'asm'));
+        assert.equal(frame.source.path, path.join(path.dirname(prg), 'demo.asm'));
+        const { scopes } = await vscode.debug.activeDebugSession.customRequest('scopes', { frameId: frame.id });
+        assert.equal(scopes.some((s) => s.name === 'VDC'), name === 'C128');
         await stop();
       }
     });

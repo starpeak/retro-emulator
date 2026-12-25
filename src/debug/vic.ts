@@ -7,7 +7,7 @@ const color = (v: number) => `${v & 15} ${[
   t('Orange'), t('Brown'), t('Light red'), t('Dark grey'), t('Grey'), t('Light green'), t('Light blue'), t('Light grey'),
 ][v & 15]}`;
 
-export interface HardwareValue { name: string; value: string; addr: number }
+export interface HardwareValue { name: string; value: string; /** in the memory of the CPU */ addr?: number; /** otherwise, e.g. R12 */ register?: string }
 
 export interface VicState {
   general: HardwareValue[];

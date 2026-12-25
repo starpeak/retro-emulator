@@ -1,5 +1,6 @@
 // The text screen as characters.
 import type { LibretroCore } from '../core/libretro/LibretroCore';
+import { describeVdc } from './vdc';
 import { describeVic, type VicState } from './vic';
 
 export function readVic(core: LibretroCore): VicState {
@@ -19,9 +20,13 @@ export function screenRows(core: LibretroCore): string[] {
     return c === 0x60 ? ' ' : '▒';
   };
   if (core.columns() === 80) {
-    // Where the C128 sets up its screen; bit 7 of the attribute selects the second character set.
-    const vdc = core.readMemory(0, 0x1000, 'vdc');
-    return Array.from({ length: 25 }, (_, y) => Array.from({ length: 80 }, (_, x) => char(vdc[y * 80 + x], vdc[0x800 + y * 80 + x] > 0x7f)).join(''));
+    // Bit 7 of the attribute selects the second character set.
+    const vdc = describeVdc(core.readMemory(0, 64, 'vdcregs'));
+    const mem = core.readMemory(0, 0x10000, 'vdc');
+    return Array.from({ length: vdc.rows }, (_, y) => Array.from({ length: vdc.columns }, (_, x) => {
+      const i = y * vdc.columns + x;
+      return char(mem[(vdc.screen + i) & 0xffff], mem[(vdc.attributes + i) & 0xffff] > 0x7f);
+    }).join(''));
   }
   const vic = readVic(core);
   const lower = (vic.chars & 0xfff) === 0x800;

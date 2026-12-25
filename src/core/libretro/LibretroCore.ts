@@ -98,7 +98,7 @@ const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause'
 const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
 const WRITABLE_REGISTERS = 6;
-const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5 };
+const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, vdcregs: 6 };
 
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
@@ -321,7 +321,12 @@ export class LibretroCore implements EmulatorCore {
 
   /** C128: whose picture is shown, VIC-II (40) or VDC (80). The C64 always has 40. */
   columns(show?: 40 | 80): number {
-    return this.M._frontend_columns?.(show ?? 0) ?? 40;
+    return this.M._frontend_columns?.(show ?? 0) || 40;
+  }
+
+  /** C128: there is a second video chip. */
+  get hasVdc(): boolean {
+    return Boolean(this.M._frontend_columns?.(0));
   }
 
   /** Autostart is still running; a snapshot would lose the typed LOAD and RUN. */

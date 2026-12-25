@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { t } from '../l10n';
+import { resolveProgram } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
@@ -150,11 +151,14 @@ export class EmulatorPanel {
     await vscode.commands.executeCommand('workbench.action.toggleMaximizeEditorGroup');
   }
 
-  /** Reads a program from disk and starts it in the C64. */
+  /** Reads a program from disk, or the one that a retro.json names, and starts it. */
   async load(file: vscode.Uri, restore = false): Promise<void> {
+    const found = file.scheme === 'file' ? resolveProgram(file.fsPath) : undefined;
+    if (found && found.program !== file.fsPath) file = vscode.Uri.file(found.program);
+    const { program: _p, symbols: _s, ...emulation } = found?.manifest ?? {};
     // readFile returns a Buffer, which postMessage transfers as a JSON object instead of bytes.
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
-    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data, restore });
+    this.post({ type: 'load', name: path.basename(file.path), file: file.toString(), data, emulation, restore });
     this.loaded.fire();
   }
 

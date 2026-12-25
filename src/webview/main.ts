@@ -2,7 +2,7 @@
 // Messages from the extension host: see HostMessage in ../panel/messages.ts.
 
 import { LED, LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
-import { CORE_FILES, machineFor, type MachineKind } from '../core/libretro/machines';
+import { CORE_FILES, machineFor, type Emulation, type MachineKind } from '../core/libretro/machines';
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { C64Keyboard } from '../input/C64Keyboard';
@@ -67,18 +67,18 @@ function loadCore(machine: MachineKind): Promise<CoreFactory> {
   return core;
 }
 
-interface Content { name: string; file?: string; data: Uint8Array }
+interface Content { name: string; file?: string; data: Uint8Array; emulation?: Emulation }
 
 async function start(content?: Content, saved?: WebviewState): Promise<void> {
   const gen = ++generation;
   running = false;
   releaseInputs();
   setDriveLed(false);
-  const machine = machineFor(content?.name, content?.data);
+  const machine = machineFor(content?.name, content?.data, content?.emulation);
   status.textContent = t('Starting {0} …', content?.name ?? 'C64');
   try {
     const next = await LibretroCore.create(await loadCore(machine), {
-      ...viceOptions(content?.name),
+      ...viceOptions(content?.name, machine, content?.emulation),
       content,
       locateFile: (p) => coresBase + p,
       log: (line) => { if (/\[(WARN|ERROR)\]/.test(line)) console.warn(line); },
@@ -100,14 +100,14 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
       next.takeAudio();
     }
     byId('columnsLabel').hidden = machine !== 'c128';
-    columnsSelect.value = (saved ? saved.columns : content?.file === currentFile ? columnsSelect.value : undefined) ?? '40';
+    columnsSelect.value = saved?.columns ?? String(content?.emulation?.columns ?? (content?.file === currentFile ? columnsSelect.value : 40));
     if (machine === 'c128') next.columns(columnsSelect.value === '80' ? 80 : 40);
     core = next;
     debug.setCore(next);
     currentFile = content?.file;
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
-    joystickSelect.value = content ? String(preferredPort(content.name)) : '0';
+    joystickSelect.value = content ? String(content.emulation?.joystick ?? preferredPort(content.name)) : '0';
     if (saved) {
       joystickSelect.value = saved.joystick ?? joystickSelect.value;
       speedSelect.value = saved.speed ?? '1';
@@ -226,7 +226,7 @@ function draw(c: LibretroCore): void {
   if (!image || image.width !== width || image.height !== height) image = ctx.createImageData(width, height);
   image.data.set(c.framebuffer());
   ctx.putImageData(image, 0, 0);
-  if (debug.stopped && c.columns() === 40) drawRaster(c); // not in the picture of the VDC
+  if (debug.stopped && c.columns() === 40 && c.av.fps < 55) drawRaster(c); // not for the VDC; NTSC pictures start at another line
 }
 
 /** While stopped in the debugger: where the raster beam is. The picture starts at raster line 16. */
@@ -427,7 +427,7 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
-      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data) }, msg.restore ? restored : undefined);
+      void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation }, msg.restore ? restored : undefined);
       break;
     case 'restoreFailed':
       void start();

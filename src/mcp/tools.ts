@@ -7,6 +7,7 @@ import { disassembleRange, flags, hex } from '../debug/disasm6502';
 import { describeAccess } from '../debug/access';
 import type { DataAccess, StepMode } from '../debug/protocol';
 import { readVic, screenRows } from '../debug/screen';
+import { describeVdc } from '../debug/vdc';
 import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
 import { DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
@@ -25,8 +26,8 @@ interface Tool {
 }
 
 const MAX_FRAMES = 15000; // five minutes of C64 time
-const FPS = 50;
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
+const MANIFEST_FORMAT = '{"machine": "c64"|"c128", "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": 512, "columns": 40|80, "joystick": 0|1|2}, all optional.';
 const BREAKPOINTS: Property = {
   type: 'array',
   description: 'Complete list, replaces all previous ones. An empty list deletes all.',
@@ -118,7 +119,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
   function report(r: RunResult): string {
     const log = r.log.slice(-50);
     return [
-      `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / FPS).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
+      `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().core.av.fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
       '',
@@ -145,7 +146,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     start: {
       description: 'Starts a C64 (a C128 for a PRG that loads to $1C01 or a file named *_c128.*) without a window, with a program or at the BASIC prompt, and replaces the previous one. Returns once the program is running or stopped. The C64 is halted between calls; time only passes in run, type, joystick and step.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00. If omitted: BASIC.' },
+        program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler or cc65, VICE labels). If omitted, it is looked up next to the program.' },
         columns: { type: 'integer', enum: [40, 80], description: 'C128: picture of the VIC-II (40, default) or the VDC (80) for screenshot and screen_text' },
         stop_at_entry: { type: 'boolean', description: 'Stop at the first instruction of the program' },
@@ -272,12 +273,14 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     state: { description: 'Registers, raster position, call chain and source at the current position.', properties: {}, readOnly: true, run: state },
     vic: {
-      description: 'The VIC-II in readable form: colours, mode, addresses of screen and character set, sprites. As of the current raster position.',
+      description: 'The VIC-II, on the C128 also the VDC, in readable form: colours, mode, addresses of screen and character set, sprites. As of the current raster position.',
       properties: {},
       readOnly: true,
       run() {
         const v = readVic(m().core);
-        return [...v.general, ...v.sprites].map((x) => `${x.name}: ${x.value}`).join('\n');
+        const lines = (list: { name: string; value: string }[]) => list.map((x) => `${x.name}: ${x.value}`);
+        const { core } = m();
+        return [...lines([...v.general, ...v.sprites]), ...(core.hasVdc ? ['', 'VDC (addresses in its own memory, read_memory bank vdc)', ...lines(describeVdc(core.readMemory(0, 64, 'vdcregs')).general)] : [])].join('\n');
       },
     },
     evaluate: {

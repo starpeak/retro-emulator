@@ -5,8 +5,8 @@ export type RomKind = 'kernal' | 'basic' | 'chargen' | 'drive' | 'kickstart' | '
 
 export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch';
 
-/** View of memory: cpu = what the CPU sees right now, otherwise the chip itself. vdc: C128. */
-export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc';
+/** View of memory: cpu = what the CPU sees right now, otherwise the chip itself. vdc, vdcregs: C128. */
+export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc' | 'vdcregs';
 
 /** One access of the CPU to a watched address. old: value before a write; pc: the instruction. */
 export interface MemoryAccess { addr: number; write: boolean; value: number; old: number; pc: number }

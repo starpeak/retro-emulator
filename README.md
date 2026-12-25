@@ -25,7 +25,7 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - A PRG that loads to `$1C01` (BASIC start of the C128) starts a C128 (VICE x128), as does any file named
   `*_c128.*` or `* (c128).*`. Both video chips always run; the toolbar switches between the picture of the VIC-II
   (40 columns) and the VDC (80 columns). Debugger, tests and MCP server work with it, too. Not covered: the Z80, so
-  no debugging in CP/M, and the registers of the VDC in the variables view.
+  no debugging in CP/M.
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED, fullscreen.
 - Fullscreen: button, double click on the picture or Cmd+Enter (Ctrl+Enter). It uses the zen mode of
   VS Code; whether the tab bar stays depends on the setting `zenMode.showTabs`.
@@ -34,6 +34,26 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - The interface follows the display language of VS Code: English and German.
 - PUAE (Amiga, AGA) runs headless, but not in the tab yet.
 - Tests for C64 programs, see below.
+
+## retro.json: which computer a program needs
+
+A file `retro.json` in the folder of a program defines the emulation, for the tab, the debugger, the tests and the MCP
+server. All entries are optional; VS Code suggests them and marks mistakes.
+
+    { "machine": "c128", "program": "demo.prg", "columns": 80 }
+
+| Entry | |
+|---|---|
+| `machine` | `"c64"` or `"c128"`; if omitted, load address and file name decide |
+| `program`, `symbols` | relative to the folder; F5 in any source file there starts this program |
+| `video` | `"pal"` (default) or `"ntsc"` |
+| `sid` | `"6581"` or `"8580"` |
+| `ramExpansion` | REU in KB: 128 to 16384 |
+| `columns` | C128: picture at the start, 40 (VIC-II) or 80 (VDC) |
+| `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
+
+It applies to every program in the folder. It can also be started itself: play and bug button at the top right, context
+menu in the explorer, or as `program` of a launch configuration.
 
 ## Keys in the C64
 
@@ -74,7 +94,7 @@ given with `symbols`:
 - Where there is no source, the disassembly opens, with breakpoints and steps per instruction.
 - When stopped, registers and memory values are shown at the end of the source lines, and a red line in
   the picture marks the raster beam. The variables contain registers, symbols and the VIC-II with its
-  sprites; registers and bytes at labels can be changed.
+  sprites, on the C128 also the VDC; registers and bytes at labels can be changed.
 - While debugging, F5, F6, F10 and F11 control the debugger even when the C64 has the focus.
 - Expressions work in watch, debug console, conditions and logpoints (`X is {x}`):
   `a == $05 && [counter] > 3`. A label is its address, `[counter]` the byte there, `w[$0314]` the word.

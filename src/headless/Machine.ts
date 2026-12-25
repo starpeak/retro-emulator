@@ -15,6 +15,7 @@ import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { C64Keyboard } from '../input/C64Keyboard';
 import { KEY_FRAMES, parseKeys, unknownCharacter } from '../input/typing';
 import { t } from '../l10n';
+import { resolveProgram } from '../manifest';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 
 const BOOT_FRAMES = 150;
@@ -61,13 +62,15 @@ export class Machine {
    * breakpoints is called once the symbols are loaded.
    */
   static async start(cores: Cores, opts: { program?: string; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
-    const name = opts.program && path.basename(opts.program);
-    const data = opts.program ? new Uint8Array(await fs.readFile(opts.program)) : undefined;
-    const kind = machineFor(name, data);
-    const core = await LibretroCore.create(await cores(kind), { ...viceOptions(name), content: name && data ? { name, data } : undefined });
+    const { program, manifest } = opts.program ? resolveProgram(opts.program) : { program: undefined, manifest: undefined };
+    const name = program && path.basename(program);
+    const data = program ? new Uint8Array(await fs.readFile(program)) : undefined;
+    const kind = machineFor(name, data, manifest);
+    const core = await LibretroCore.create(await cores(kind), { ...viceOptions(name, kind, manifest), content: name && data ? { name, data } : undefined });
     const m = new Machine(core, kind);
-    m.program = opts.program;
-    m.symbolFile = opts.symbols ?? (opts.program && findSymbolFile(opts.program));
+    if (manifest?.columns) core.columns(manifest.columns);
+    m.program = program;
+    m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
     m.keyboard = new C64Keyboard((k, down) => core.key(k, down));
     const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
