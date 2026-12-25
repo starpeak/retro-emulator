@@ -119,11 +119,11 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     const core = await boot();
     const run = (code, watches) => {
       jump(core, [0x78, ...code, 0x4c, 0x01 + code.length, 0xc0]); // SEI; code; JMP *
-      for (const [addr, read, write] of watches) core.watch(addr, read, write);
+      core.watch(watches.map(([addr, read, write]) => ({ addr, len: 1, read, write })));
       const r = core.runFrame();
       const hits = core.takeAccesses().map((a) => [a.addr, a.write, a.old, a.value, a.pc]);
       const { pc } = core.readRegisters();
-      for (const [addr] of watches) core.watch(addr, false, false);
+      core.watch([]);
       return [r, pc, hits];
     };
     core.writeMemory(0x2000, Uint8Array.of(7));
@@ -140,7 +140,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal(run([0xea, 0xea], [[0xc001, true, false], [0xc002, true, false], [0xc005, true, false]])[0], null); // fetching is not reading
     // Accesses that were not fetched halt the CPU again, the program does not run on.
     jump(core, [0x78, 0xee, 0x00, 0x20, 0x4c, 0x01, 0xc0]);
-    core.watch(0x2000, false, true);
+    core.watch([{ addr: 0x2000, len: 1, read: false, write: true }]);
     assert.equal(core.runFrame(), 'watch');
     const clk = core.cycles();
     assert.equal(core.runFrame(), 'watch');
@@ -157,7 +157,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     const off = time();
     core.setBreakpoint(0xc000);
     const on = time();
-    core.watch(0xc000, true, true);
+    core.watch([{ addr: 0xc000, len: 1, read: true, write: true }]);
     const watching = time();
     console.log(`    300 frames: ${off.toFixed(0)} ms without, ${on.toFixed(0)} ms with breakpoint, ${watching.toFixed(0)} ms with a watched address`);
   });

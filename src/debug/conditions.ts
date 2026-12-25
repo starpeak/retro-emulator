@@ -1,6 +1,6 @@
 // Condition, hit count and log message of a breakpoint from user input.
 import { t } from '../l10n';
-import { parseExpression, type Expr } from './expression';
+import { parseExpression, type Expr, type Scope } from './expression';
 import type { BreakpointSpec } from './protocol';
 
 export interface ConditionInput { condition?: string; hitCondition?: string; logMessage?: string }
@@ -8,8 +8,8 @@ export interface ConditionInput { condition?: string; hitCondition?: string; log
 /** What conditions of data breakpoints know besides the registers. */
 export const ACCESS_NAMES = ['new', 'old'];
 
-export function parseConditions(b: ConditionInput, labels: ReadonlyMap<string, number>, names: readonly string[] = []): Omit<BreakpointSpec, 'addr'> {
-  const parse = (text: string): Expr => parseExpression(text, labels, names);
+export function parseConditions(b: ConditionInput, scope: Scope, names: readonly string[] = []): Omit<BreakpointSpec, 'addr'> {
+  const parse = (text: string): Expr => parseExpression(text, scope, names);
   const out: Omit<BreakpointSpec, 'addr'> = {};
   if (b.condition?.trim()) out.condition = parse(b.condition);
   if (b.hitCondition?.trim()) {

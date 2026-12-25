@@ -37,5 +37,4 @@ watched addresses, and the hook halts before the next instruction. On a halt `ru
 - Cost: the patch has to fit with every update of the submodule; otherwise `wasm/build.sh` aborts.
 - A watchpoint halts behind the instruction, not before it; the report contains its address. Data moved by
   the VIC, a REU or VICE's own loading routines is not seen.
-- Follow-up: messages for the core in the tab (ADR-EMU-0006), the same for
-  PUAE.
+- Follow-up: messages for the core in the tab (ADR-EMU-0006); the same for PUAE is ADR-EMU-0012.

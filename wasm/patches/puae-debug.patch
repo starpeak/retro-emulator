@@ -1,0 +1,62 @@
+diff --git a/sources/src/newcpu.c b/sources/src/newcpu.c
+index 0a194a8..d25745c 100644
+--- a/sources/src/newcpu.c
++++ b/sources/src/newcpu.c
+@@ -22,6 +22,9 @@
+ 
+ #ifdef __LIBRETRO__
+ extern bool libretro_frame_end;
++/* debugger, frontend/puae_debug.c */
++extern int frontend_debug_active;
++extern int frontend_debug_hook(void);
+ #endif
+ 
+ #include "options.h"
+@@ -4685,6 +4688,10 @@ void doint(void)
+ 
+ static void check_debugger(void)
+ {
++#ifdef __LIBRETRO__
++	if (frontend_debug_active)
++		return; /* keeps SPCFLAG_BRK, so that do_specialties is called after every instruction */
++#endif
+ 	if (regs.spcflags & SPCFLAG_BRK) {
+ 		unset_special(SPCFLAG_BRK);
+ #ifdef DEBUGGER
+@@ -4885,6 +4892,11 @@ static int do_specialties (int cycles)
+ 	}
+ 
+ #ifdef __LIBRETRO__
++	if (frontend_debug_active) {
++		set_special(SPCFLAG_BRK);
++		if (frontend_debug_hook())
++			return 1;
++	}
+ 	if (libretro_frame_end)
+ 		return 1;
+ #endif
+@@ -6868,6 +6880,15 @@ void m68k_go (int may_quit)
+ 				currprefs.cpu_model < 68020 ? m68k_run_2_000 : m68k_run_2_020;
+ #if 0
+ 		}
++#endif
++#ifdef __LIBRETRO__
++		if (frontend_debug_active) {
++			set_special(SPCFLAG_BRK);
++			if (frontend_debug_hook()) {
++				libretro_frame_end = false;
++				return 0;
++			}
++		}
+ #endif
+ 		run_func();
+ 
+@@ -6883,6 +6904,8 @@ void m68k_go (int may_quit)
+ 			libretro_frame_end = false;
+ 			return 0;
+ 		}
++		if (frontend_debug_active && frontend_debug_hook())
++			return 0;
+ #endif
+ 	}
+ 	protect_roms(false);

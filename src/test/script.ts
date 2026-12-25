@@ -3,6 +3,7 @@
 // No dependency on Node, VS Code or the DOM.
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import { MACHINES, machineName } from '../core/libretro/machines';
+import { bytesOf, type Size } from '../debug/cpu';
 import { hex } from '../debug/disasm6502';
 import { evaluateExpression, type Expr } from '../debug/expression';
 import { screenRows } from '../debug/screen';
@@ -17,7 +18,7 @@ export type ScriptStep = { line: number } & (
   | { do: 'runUntil'; condition: Expr; text: string; frames: number }
   | { do: 'call'; at: Expr; text: string; registers: [string, Expr, string][]; frames: number }
   | { do: 'setRegister'; name: string; value: Expr; text: string }
-  | { do: 'setMemory'; at: Expr; word: boolean; value: Expr; text: string }
+  | { do: 'setMemory'; at: Expr; size: Size; value: Expr; text: string }
   | { do: 'setBytes'; at: Expr; bytes: number[] }
   | { do: 'type'; keys: KeyInput[] }
   | { do: 'joystick'; port?: 1 | 2; bits: number; frames: number }
@@ -54,7 +55,7 @@ export interface ScriptHost {
 }
 
 const NONE: ReadonlySet<number> = new Set();
-const show = (v: number) => (v < 0 ? String(v) : `$${hex(v, v > 0xff ? 4 : 2)} (${v})`);
+const show = (v: number) => (v < 0 ? String(v) : `$${hex(v, v > 0xffff ? 8 : v > 0xff ? 4 : 2)} (${v})`);
 const showBytes = (b: ArrayLike<number>) => Array.from(b, (v) => `$${hex(v, 2)}`).join(' ');
 
 export class Script {
@@ -173,27 +174,20 @@ export class Script {
         return { addrs: NONE, frame: () => Boolean(this.value(s.condition)) || tick() };
       }
       case 'call': {
-        // As if a JSR stood at the current place.
+        // As if a call stood at the current place.
         const addr = this.address(s.at, s.text);
-        const registers = s.registers.map(([name, e, text]): [string, number] => [name, this.byte(e, text)]);
-        const { pc, sp } = core.readRegisters();
-        const ret = (pc - 1) & 0xffff;
-        core.writeMemory(0x100 + sp, Uint8Array.of(ret >> 8), 'ram');
-        core.writeMemory(0x100 + ((sp - 1) & 0xff), Uint8Array.of(ret & 0xff), 'ram');
-        core.writeRegister('sp', (sp - 2) & 0xff);
+        const registers = s.registers.map(([name, e, text]): [string, number] => [name, this.fits(e, text, core.cpu.registers[name])]);
+        const before = core.readRegisters();
+        const { pc, sp } = before;
+        core.cpu.push(core, before, pc);
         for (const [name, v] of registers) core.writeRegister(name, v);
         core.writeRegister('pc', addr);
-        // A call may set sp itself; the RTS then comes back two higher.
-        const own = registers.find(([name]) => name === 'sp');
-        return { addrs: new Set([pc]), sp: own ? (own[1] + 2) & 0xff : sp, frame: limit(() => t('{0} did not return within {1} frames.', s.text, s.frames)) };
+        // A call may set sp itself; the RTS then comes back higher.
+        const own = registers.find(([name]) => name === 'sp' || name === 'a7');
+        return { addrs: new Set([pc]), sp: own ? core.cpu.returned(own[1]) : sp, frame: limit(() => t('{0} did not return within {1} frames.', s.text, s.frames)) };
       }
-      case 'setRegister': core.writeRegister(s.name, s.name === 'pc' ? this.address(s.value, s.text) : this.byte(s.value, s.text)); return null;
-      case 'setMemory': {
-        const v = this.value(s.value);
-        if (s.word && (v < 0 || v > 0xffff)) throw new Error(t('{0} does not fit into a word.', s.text));
-        core.writeMemory(this.address(s.at, s.text), s.word ? Uint8Array.of(v & 0xff, v >> 8) : Uint8Array.of(this.byte(s.value, s.text)), 'cpu');
-        return null;
-      }
+      case 'setRegister': core.writeRegister(s.name, s.name === 'pc' ? this.address(s.value, s.text) : this.fits(s.value, s.text, core.cpu.registers[s.name])); return null;
+      case 'setMemory': core.writeMemory(this.address(s.at, s.text), bytesOf(core.cpu, this.fits(s.value, s.text, s.size), s.size), 'cpu'); return null;
       case 'setBytes': core.writeMemory(this.address(s.at, ''), Uint8Array.from(s.bytes), 'cpu'); return null;
       case 'type': return this.type(s.keys);
       case 'joystick': {
@@ -212,7 +206,7 @@ export class Script {
       case 'expect': this.expect(s.condition, s.text); return null;
       case 'expectBytes': {
         const start = this.address(s.at, s.text);
-        const [expected, actual] = [showBytes(s.bytes), showBytes(core.readMemory(start, Math.min(s.bytes.length, 0x10000 - start)))];
+        const [expected, actual] = [showBytes(s.bytes), showBytes(core.readMemory(start, Math.min(s.bytes.length, core.cpu.memory - start)))];
         if (expected !== actual) throw new Unexpected(t('{0}: is {1}', s.text, actual), expected, actual);
         return null;
       }
@@ -259,18 +253,20 @@ export class Script {
 
   private value(e: Expr): number {
     const regs = this.core.readRegisters();
-    return evaluateExpression(e, { reg: (n) => (n === 'cycles' ? this.cycles : regs[n]), byte: (a) => this.core.readMemory(a, 1)[0] });
+    return evaluateExpression(e, { reg: (n) => (n === 'cycles' ? this.cycles : regs[n]), read: (a, len) => this.core.readMemory(a, len) }, this.core.cpu);
   }
 
   private address(e: Expr, text: string): number {
     const v = this.value(e);
-    if (v < 0 || v > 0xffff) throw new Error(t('Outside of memory: {0}', text));
+    if (v < 0 || v >= this.core.cpu.memory) throw new Error(t('Outside of memory: {0}', text));
     return v;
   }
 
-  private byte(e: Expr, text: string): number {
+  /** size: of the register or memory; unknown registers are reported when they are written */
+  private fits(e: Expr, text: string, size: Size = 4): number {
     const v = this.value(e);
-    if (v < 0 || v > 0xff) throw new Error(t('{0} does not fit into a byte.', text));
-    return v;
+    if (size === 4 && v >= -0x80000000 && v < 0x100000000) return v >>> 0; // -1 is a useful value for a register with 32 bits
+    if (v >= 0 && v < 256 ** size) return v;
+    throw new Error(size === 1 ? t('{0} does not fit into a byte.', text) : size === 2 ? t('{0} does not fit into a word.', text) : t('{0} does not fit into a longword.', text));
   }
 }

@@ -1,0 +1,74 @@
+{
+  "name": "68000 Assembler",
+  "scopeName": "source.asm68k",
+  "patterns": [
+    {
+      "name": "comment.line.semicolon.asm68k",
+      "match": ";.*$"
+    },
+    {
+      "name": "comment.line.asterisk.asm68k",
+      "match": "^\\s*\\*.*$"
+    },
+    {
+      "name": "string.quoted.double.asm68k",
+      "begin": "\"",
+      "end": "\"|$"
+    },
+    {
+      "name": "string.quoted.single.asm68k",
+      "begin": "'",
+      "end": "'|$"
+    },
+    {
+      "match": "(?i)^(\\.?\\w+)\\s*(=|\\s+equ\\b)",
+      "captures": {
+        "1": {
+          "name": "variable.other.constant.asm68k"
+        },
+        "2": {
+          "name": "keyword.operator.asm68k"
+        }
+      }
+    },
+    {
+      "match": "^(\\.?[A-Za-z_]\\w*)(:?)",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.label.asm68k"
+        },
+        "2": {
+          "name": "punctuation.separator.asm68k"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.directive.asm68k",
+      "match": "(?i)(?<=\\s)(dc|ds|dcb|even|section|org|equ|incbin|include|macro|endm|rept|endr|if\\w*|else|endc|xdef|xref|cnop)(\\.[bwl])?\\b"
+    },
+    {
+      "name": "support.function.mnemonic.asm68k",
+      "match": "(?i)(?<=\\s)(abcd|add[aiqx]?|andi?|as[lr]|b(?:cc|cs|eq|ge|gt|hi|hs|le|lo|ls|lt|mi|ne|pl|ra|sr|vc|vs)|bchg|bclr|bset|btst|bf\\w+|callm|casl?|chk2?|clr|cmp[aim2]?|db\\w+|div[su]l?|eori?|exg|extb?|illegal|jmp|jsr|lea|link|ls[lr]|move[acmpqs]?|mul[su]|nbcd|negx?|nop|not|ori?|pack|pea|reset|ro[lr]|rox[lr]|rt[desr]|sbcd|s(?:cc|cs|eq|f|ge|gt|hi|hs|le|lo|ls|lt|mi|ne|pl|t|vc|vs)|stop|sub[aiqx]?|swap|tas|trapv?|tst|unlk|unpk|f[a-z]{2,6}|p(?:flush\\w*|load\\w*|move\\w*|test\\w*))(\\.[bswldxp])?(?=\\s|$)"
+    },
+    {
+      "name": "variable.language.register.asm68k",
+      "match": "(?i)(?<![\\w.$])([ad][0-7]|fp[0-7]|sp|pc|sr|ccr|usp|ssp|vbr)(\\.[wl])?\\b"
+    },
+    {
+      "name": "constant.numeric.hex.asm68k",
+      "match": "\\$[0-9A-Fa-f]+"
+    },
+    {
+      "name": "constant.numeric.binary.asm68k",
+      "match": "%[01]+\\b"
+    },
+    {
+      "name": "constant.numeric.decimal.asm68k",
+      "match": "\\b\\d+\\b"
+    },
+    {
+      "name": "keyword.operator.asm68k",
+      "match": "[-+*/<>=&|^~#]"
+    }
+  ]
+}

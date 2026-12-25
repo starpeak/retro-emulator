@@ -2,14 +2,15 @@
 import type { MemoryBank } from '../core/EmulatorCore';
 import type { VideoChip } from '../core/libretro/machines';
 import { describeCrtc } from './crtc';
+import { CUSTOM_BYTES, describeCustom } from './custom';
 import { describeTed } from './ted';
 import { describeVdc } from './vdc';
 import { describeVic20 } from './vic20';
 import { describeVic, type HardwareValue } from './vic';
 
-export const CHIP_NAMES: Record<VideoChip, string> = { vicii: 'VIC-II', vdc: 'VDC', vic: 'VIC', ted: 'TED', crtc: 'CRTC' };
+export const CHIP_NAMES: Record<VideoChip, string> = { vicii: 'VIC-II', vdc: 'VDC', vic: 'VIC', ted: 'TED', crtc: 'CRTC', custom: 'Custom chips' };
 
-/** Where the text screen is and which characters it shows. Addresses as the CPU sees them, for the VDC in its own memory. */
+/** Where the text screen is and which characters it shows; rows is 0 on the Amiga, which has none. Addresses as the CPU sees them, for the VDC in its own memory. */
 export interface VideoState {
   general: HardwareValue[];
   /** VIC-II */
@@ -27,11 +28,11 @@ export interface VideoState {
   attributes?: number;
 }
 
-/** read: whole view of one bank, 64 KB; of chipregs the first 64 bytes count. */
-export interface MemoryView { bank: MemoryBank; data: Uint8Array }
-const BANKS: Record<VideoChip, MemoryBank[]> = { vicii: ['io', 'ram'], vdc: ['chipregs'], vic: ['cpu'], ted: ['io'], crtc: ['chipregs', 'io'] };
+const BANKS: Record<VideoChip, MemoryBank[]> = { vicii: ['io', 'ram'], vdc: ['chipregs'], vic: ['cpu'], ted: ['io'], crtc: ['chipregs', 'io'], custom: ['chipregs'] };
 
-export const banksOf = (chip: VideoChip): MemoryBank[] => BANKS[chip];
+/** What to read for describeVideo: whole banks of 64 KB, of the chips of the Amiga only their registers. */
+export const banksOf = (chip: VideoChip): { addr: number; len: number; bank: MemoryBank }[] =>
+  BANKS[chip].map((bank) => ({ addr: 0, len: chip === 'custom' ? CUSTOM_BYTES : 0x10000, bank }));
 
 /** data: the banks from {@link banksOf}, in the same order. */
 export function describeVideo(chip: VideoChip, [a, b]: Uint8Array[]): VideoState {
@@ -41,5 +42,6 @@ export function describeVideo(chip: VideoChip, [a, b]: Uint8Array[]): VideoState
     case 'vic': return describeVic20(a);
     case 'ted': return describeTed(a);
     case 'crtc': return describeCrtc(a, b);
+    case 'custom': return describeCustom(a);
   }
 }

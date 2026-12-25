@@ -3,10 +3,11 @@
 //   cc65           --dbgfile    .dbg (text)     lines and labels
 //   VICE labels    .vs .lbl .labels             labels only (ld65 -Ln, ACME --vicelabels, 64tass)
 //   KickAssembler  -symbolfile  .sym            labels only
+//   scripts/asm68k.mjs          .dbg (JSON)     Amiga: lines, labels and constants, for each part of the program
 import * as fs from 'fs';
 import * as path from 'path';
 import { t } from '../l10n';
-import { hex } from './disasm6502';
+import { M68000, MOS6502, type Cpu, type Size } from './cpu';
 
 export interface LineRange {
   file: string;
@@ -16,6 +17,27 @@ export interface LineRange {
   end: number;
 }
 
+/**
+ * A part of a program that the operating system loads somewhere. Until the CPU gets there, its labels and lines have no
+ * address.
+ */
+export interface Section {
+  name: string;
+  /** as assembled, like the addresses of its labels and lines */
+  start: number;
+  size: number;
+  entry: number;
+  /** the first bytes from the entry on, to recognise it */
+  signature: Uint8Array;
+}
+
+interface Extras {
+  cpu?: Cpu;
+  constants?: ReadonlyMap<string, number>;
+  /** what a label stands for: 0 code, otherwise the bytes of one item of data */
+  sizes?: ReadonlyMap<string, Size | 0>;
+}
+
 const samePath = (file: string) => {
   const p = path.resolve(file);
   return process.platform === 'linux' ? p : p.toLowerCase();
@@ -23,12 +45,22 @@ const samePath = (file: string) => {
 
 export class SymbolTable {
   readonly labels = new Map<string, number>();
+  /** Values that are no addresses. */
+  readonly constants: ReadonlyMap<string, number>;
+  readonly cpu: Cpu;
+  private readonly sizes: ReadonlyMap<string, Size | 0>;
+  private readonly starts: number[];
+  private areas: [number, number][] | undefined;
   private readonly byAddr = new Map<number, string>();
   private sorted: [number, string][] = [];
   private readonly at = new Map<number, LineRange>();
   private readonly byFile = new Map<string, LineRange[]>();
 
-  constructor(labels: Iterable<[string, number]> = [], readonly ranges: LineRange[] = []) {
+  constructor(labels: Iterable<[string, number]> = [], readonly ranges: LineRange[] = [], extras: Extras = {}) {
+    this.cpu = extras.cpu ?? MOS6502;
+    this.constants = extras.constants ?? new Map();
+    this.sizes = extras.sizes ?? new Map();
+    this.starts = [...new Set(ranges.map((r) => r.start))].sort((a, b) => a - b);
     for (const [name, addr] of labels) {
       this.labels.set(name, addr);
       if (!this.byAddr.has(addr)) this.byAddr.set(addr, name);
@@ -43,6 +75,35 @@ export class SymbolTable {
       const key = samePath(r.file);
       (this.byFile.get(key) ?? this.byFile.set(key, []).get(key)!).push(r);
     }
+  }
+
+  /** Parts that are loaded somewhere, in the order of the source; empty: all addresses are fixed. */
+  get sections(): readonly Section[] { return []; }
+
+  /** All parts of the program are in memory. */
+  get complete(): boolean { return true; }
+
+  /** The same program with a section whose entry is at a known place. */
+  located(_index: number, _entry: number): SymbolTable { return this; }
+
+  /** The line with code for a breakpoint, even if its part of the program is not in memory yet. */
+  expects(_file: string, _line: number): number | undefined { return undefined; }
+
+  /** The bytes that a label is about: 0 for code of the 68000, always 1 on the 6502. */
+  sizeOf(label: string): Size | 0 {
+    return this.sizes.get(label) ?? 1;
+  }
+
+  /** Up to count known starts of instructions before an address, in ascending order. */
+  startsBefore(addr: number, count: number): number[] {
+    let low = 0;
+    let high = this.starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (this.starts[mid] < addr) low = mid + 1; else high = mid;
+    }
+    const near = this.lineAt(this.starts[low - 1] ?? -1);
+    return near && near.end >= addr - 1 ? this.starts.slice(Math.max(0, low - count), low) : [];
   }
 
   lineAt(addr: number): LineRange | undefined {
@@ -76,7 +137,7 @@ export class SymbolTable {
   place(addr: number): string {
     const line = this.lineAt(addr);
     const name = this.nearest(addr);
-    return `$${hex(addr, 4)}${name ? ` ${name}` : ''}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
+    return `${this.cpu.address(addr)}${name ? ` ${name}` : ''}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
   }
 
   /** Addresses for "demo.asm:42"; undefined if the text is not a source line. */
@@ -93,12 +154,52 @@ export class SymbolTable {
 
   /** Contiguous areas with source. */
   code(): [number, number][] {
-    const out: [number, number][] = [];
+    if (this.areas) return this.areas;
+    const out: [number, number][] = this.areas = [];
     for (const a of [...this.at.keys()].sort((x, y) => x - y)) {
       const last = out[out.length - 1];
       if (last && a === last[1] + 1) last[1] = a; else out.push([a, a]);
     }
     return out;
+  }
+}
+
+interface Image { labels: [string, number, Size | 0][]; constants: [string, number][]; ranges: LineRange[]; sections: Section[] }
+
+/** A program in parts that the operating system loads somewhere. bases: where the entry of each section is, if known. */
+class RelocatableTable extends SymbolTable {
+  constructor(private readonly image: Image, private readonly bases: readonly (number | undefined)[] = []) {
+    const { labels, ranges, sections } = image;
+    /** How far a section is from where it was assembled. */
+    const shift = (addr: number, end = addr): number | undefined => {
+      const i = sections.findIndex((s) => addr >= s.start && end <= s.start + s.size && (addr < s.start + s.size || s === sections.at(-1)));
+      const base = bases[i];
+      return base === undefined ? undefined : base - sections[i].entry;
+    };
+    super(
+      labels.flatMap(([name, addr]): [string, number][] => {
+        const by = shift(addr);
+        return by === undefined ? [] : [[name, addr + by]];
+      }),
+      ranges.flatMap((r) => {
+        const by = shift(r.start, r.end + 1);
+        return by === undefined ? [] : [{ ...r, start: r.start + by, end: r.end + by }];
+      }),
+      { cpu: M68000, constants: new Map(image.constants), sizes: new Map(labels.map(([name, , size]) => [name, size])) }
+    );
+  }
+
+  override get sections(): readonly Section[] { return this.image.sections; }
+
+  override get complete(): boolean { return this.sections.every((_, i) => this.bases[i] !== undefined); }
+
+  override located(index: number, entry: number): SymbolTable {
+    return new RelocatableTable(this.image, this.sections.map((_, i) => (i === index ? entry : this.bases[i])));
+  }
+
+  override expects(file: string, line: number): number | undefined {
+    const lines = this.image.ranges.filter((r) => samePath(r.file) === samePath(file) && r.line >= line).map((r) => r.line);
+    return lines.length ? Math.min(...lines) : undefined;
   }
 }
 
@@ -113,6 +214,7 @@ export function loadSymbols(file: string): SymbolTable {
   const resolve = resolver(path.dirname(path.resolve(file)));
   if (text.includes('<C64debugger')) return parseKickAss(text, resolve);
   if (/^version\tmajor=/.test(text)) return parseCc65(text, resolve);
+  if (text.startsWith('{')) return parse68000(text, resolve);
   return new SymbolTable(parseLabels(text));
 }
 
@@ -181,6 +283,20 @@ function parseCc65(text: string, resolve: (name: string) => string): SymbolTable
     .filter((s) => s.val !== undefined && !s.name.startsWith('CPU_'))
     .map((s): [string, number] => [s.name, Number(s.val)]);
   return new SymbolTable(labels, ranges);
+}
+
+const FORMAT_68000 = 'retro-emulator 68000';
+
+function parse68000(text: string, resolve: (name: string) => string): SymbolTable {
+  const d = JSON.parse(text) as { format: string; file: string; sections: (Omit<Section, 'signature'> & { signature: string })[]; labels: Image['labels']; constants: Image['constants']; lines: [number, number, number][] };
+  if (d.format !== FORMAT_68000) throw new Error(t('Unknown format of the symbol file.'));
+  const file = resolve(d.file);
+  return new RelocatableTable({
+    labels: d.labels,
+    constants: d.constants,
+    ranges: d.lines.map(([start, length, line]) => ({ file, line, start, end: start + length - 1 })),
+    sections: d.sections.map((s) => ({ ...s, signature: Uint8Array.from(Buffer.from(s.signature, 'hex')) })),
+  });
 }
 
 function parseLabels(text: string): [string, number][] {

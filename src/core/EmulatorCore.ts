@@ -3,14 +3,18 @@
 
 export type RomKind = 'kernal' | 'basic' | 'chargen' | 'drive' | 'kickstart' | 'extension';
 
-export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch';
+/** section: a part of the program that was looked for has been reached, see LibretroCore.findSections */
+export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch' | 'section';
 
 /** View of memory: cpu = what the CPU sees right now, otherwise the chip itself. vdc: C128, chipregs: registers of
- * the video chip that the CPU cannot read, VDC or CRTC. */
+ * the video chip that the CPU cannot read, VDC or CRTC; on the Amiga those of all custom chips. */
 export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc' | 'chipregs';
 
-/** One access of the CPU to a watched address. old: value before a write; pc: the instruction. */
-export interface MemoryAccess { addr: number; write: boolean; value: number; old: number; pc: number }
+/** One access of the CPU to watched memory. old: value before a write; pc: the instruction; size: in bytes. */
+export interface MemoryAccess { addr: number; size: 1 | 2 | 4; write: boolean; value: number; old: number; pc: number }
+
+/** Memory that is watched. */
+export interface WatchRange { addr: number; len: number; read: boolean; write: boolean }
 
 export interface Registers {
   pc: number;
@@ -26,11 +30,11 @@ export interface EmulatorCore {
   /** Halts the CPU before the next instruction. */
   halt(): void;
   /** Executes one CPU instruction and halts. If an interrupt arrives, the step ends in its handler. */
-  step(): void;
+  step(): StopReason | null;
   setBreakpoint(addr: number): void;
   clearBreakpoint(addr: number): void;
-  /** Halts the CPU after an instruction that reads or writes this address, reason 'watch'. Neither: off. */
-  watch(addr: number, read: boolean, write: boolean): void;
+  /** Halts the CPU after an instruction that reads or writes there, reason 'watch'. The list replaces the previous one. */
+  watch(ranges: readonly WatchRange[]): void;
   /** Accesses to watched addresses since the last call. As long as they are not fetched, the CPU does not run on. */
   takeAccesses(): MemoryAccess[];
   /** Halts the CPU if it is running. */

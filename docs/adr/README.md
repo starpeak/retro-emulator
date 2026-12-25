@@ -17,3 +17,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0009](0009-mcp-server-with-its-own-headless-c64-without-an-sdk.md) | MCP server with its own headless C64, without an SDK | Proposed | 2026-12-25 |
 | [ADR-EMU-0010](0010-text-format-for-c64-tests-run-in-a-process-of-its-own.md) | Text format for C64 tests, run in a process of its own | Proposed | 2026-12-25 |
 | [ADR-EMU-0011](0011-retro-json-defines-the-emulated-computer.md) | retro.json in the program's folder defines the emulated computer | Proposed | 2026-12-25 |
+| [ADR-EMU-0012](0012-debug-hook-in-puae-relocated-symbols-for-the-amiga.md) | Debug hook in PUAE, relocated symbols for the Amiga | Proposed | 2026-12-25 |

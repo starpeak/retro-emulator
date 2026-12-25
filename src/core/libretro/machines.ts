@@ -3,8 +3,8 @@ import type { CoreFactory } from './LibretroCore';
 
 export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga';
 
-/** Video chips that the debugger can describe: vdc is the second one of the C128. */
-export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc';
+/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga. */
+export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom';
 
 interface MachineInfo {
   name: string;
@@ -36,7 +36,7 @@ export const MACHINES: Record<MachineKind, MachineInfo> = {
   c116: { name: 'C116', core: 'vice_xplus4', chips: ['ted'], ports: [2, 1] },
   plus4: { name: 'Plus/4', core: 'vice_xplus4', chips: ['ted'], ports: [2, 1] },
   pet: { name: 'PET', core: 'vice_xpet', chips: ['crtc'], ports: [], models: ['8032', '2001', '3008', '3016', '3032', '3032B', '4016', '4032', '4032B', '8096', '8296'], fixedVideo: true },
-  amiga: { name: 'Amiga', core: 'puae', chips: [], ports: [2, 1], models: ['A500', 'A500+', 'A600', 'A1200', 'A2000', 'A4000'], ram: [1024, 2048, 4096, 8192], mouse: true, noDebugger: true },
+  amiga: { name: 'Amiga', core: 'puae', chips: ['custom'], ports: [2, 1], models: ['A500', 'A500+', 'A600', 'A1200', 'A2000', 'A4000'], ram: [1024, 2048, 4096, 8192], mouse: true },
 };
 
 /** What a retro.json next to the program can define (schemas/retro.schema.json). */

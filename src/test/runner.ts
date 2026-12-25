@@ -3,7 +3,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Cores } from '../core/libretro/machines';
 import type { Registers } from '../core/EmulatorCore';
-import { flags, hex } from '../debug/disasm6502';
 import type { SymbolTable } from '../debug/symbols';
 import { Machine } from '../headless/Machine';
 import { t } from '../l10n';
@@ -85,5 +84,5 @@ async function runIn(cores: Cores, file: string, parsed: TestFile, program: stri
 
 /** Where the computer is, for a failed test. */
 export function describeState(r: Registers, symbols: SymbolTable): string {
-  return `PC ${symbols.place(r.pc)}  A $${hex(r.a, 2)}  X $${hex(r.x, 2)}  Y $${hex(r.y, 2)}  SP $${hex(r.sp, 2)}  ${flags(r.p)}`;
+  return `PC ${symbols.place(r.pc)}  ${symbols.cpu.line(r)}`;
 }

@@ -3,11 +3,11 @@
 import { t } from '../l10n';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import type { MemoryAccess, Registers } from '../core/EmulatorCore';
+import { sized } from './cpu';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
 import type { BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
 
-const JSR = 0x20;
 /** Single steps per frame before the caller gets control again. */
 const STEP_BUDGET = 20000;
 /** Log lines per frame; a logpoint in a tight loop must not flood the console. */
@@ -16,8 +16,6 @@ const LOG_LIMIT = 100;
 const START_FRAMES = 25;
 /** Without anything to load: frames until the BASIC prompt is there. */
 const BOOT_FRAMES = 150;
-/** What an instruction does to the stack pointer; needed to detect interrupts. */
-const SP_DELTA: Record<number, number> = { 0x20: -2, 0x60: 2, 0x40: 3, 0x48: -1, 0x08: -1, 0x68: 1, 0x28: 1 };
 
 interface Goal {
   mode: StepMode;
@@ -33,8 +31,13 @@ export class DebugController {
   private core: LibretroCore | null = null;
   private readonly user = new Map<number, BreakpointSpec & { hits: number }>();
   private data: (DataBreakpointSpec & { hits: number })[] = [];
-  /** Watched in the core: address and mode (1 read, 2 write). */
-  private watches = new Map<number, number>();
+  /** The core watches memory for them. */
+  private watching = false;
+  /** First bytes of the parts of the program, if the operating system decides where they are. */
+  private sections: Uint8Array[] = [];
+  private sectionsLeft = new Set<number>();
+  /** Halted at the entry of a part until whoever has the symbols has placed its breakpoints: 'told', then 'located'. */
+  private locating: 'told' | 'located' | null = null;
   /** Data breakpoints take effect at this address of a newly loaded program. */
   private start: number | undefined;
   /** Program is loading: data breakpoints are off. */
@@ -68,10 +71,11 @@ export class DebugController {
     }
     if (this.entry !== undefined && core.canDebug) core.setBreakpoint(this.entry);
     for (const b of this.data) b.hits = 0;
-    this.watches = new Map();
+    this.watching = false;
     this.access = undefined;
     this.loading = { frames: 0, ready: 0, seen: false };
     if (this.start !== undefined) core.setBreakpoint(this.start);
+    this.lookForSections();
     this.script = null;
     this.failedLine = undefined;
     this.watched = new Set();
@@ -79,28 +83,63 @@ export class DebugController {
     this.resume();
   }
 
+  /** After a reset the program is loaded again, maybe somewhere else. */
+  lookForSections(): void {
+    this.locating = null;
+    this.sectionsLeft = new Set(this.core?.canDebug ? this.sections.keys() : []);
+    if (this.core?.canDebug && this.core.cpu.bigEndian) this.core.findSections(this.sections);
+  }
+
+  /** The CPU is at the first instruction of a part of the program. */
+  private sectionReached(pc: number): void {
+    const index = this.core!.sectionFound();
+    this.sectionsLeft.delete(index);
+    this.locating = 'told';
+    this.emit({ event: 'section', index, entry: pc });
+  }
+
+  /** Now that the breakpoints are in place: do they concern the current instruction? */
+  private sectionLocated(): void {
+    this.locating = null;
+    if (!this.sectionsLeft.size) this.dataReady();
+    const { pc } = this.core!.readRegisters();
+    if (this.checkBreakpoint(pc)) return;
+    if (this.goal && !this.goal.until && this.leaves(this.goal, pc)) this.stop('step');
+  }
+
   handle(req: DebugRequest): unknown {
     switch (req.op) {
       case 'attach':
         this.attached = true;
         this.dataReady(); // whatever is running now has long been loaded
-        return;
+        return this.core?.computer.machine;
       case 'detach':
         this.setBreakpoints([], null, [], null);
         this.setUntil(undefined);
         this.goal = null;
         this.endScript();
+        this.sections = [];
+        this.lookForSections();
         this.breakLines = new Set(); // the next session only sends lines if there are any
         this.stopped = false;
         this.attached = false;
         return;
       case 'breakpoints': return this.setBreakpoints(req.list, req.entry, req.data, req.start);
+      case 'sections':
+        this.sections = req.signatures;
+        this.lookForSections();
+        if (!req.running || !this.core?.canDebug) return;
+        return this.sections.map((bytes) => this.core!.find(bytes));
+      case 'located':
+        if (this.locating) this.locating = 'located';
+        return;
       case 'continue': return this.resume();
       case 'pause': return this.pause();
       case 'step': return this.step(req);
       case 'script':
         this.endScript();
         this.steps = req.steps;
+        if (this.locating) this.pending = { frames: 0, ready: 0 }; // the labels became known just now
         if (req.now) {
           this.halted();
           this.stopped = false;
@@ -113,6 +152,15 @@ export class DebugController {
         return;
       case 'state': return this.state();
       case 'read': return this.running().readMemory(req.addr, req.len, req.bank);
+      case 'cells': return req.list.map(([addr, len]) => this.running().readMemory(addr, len));
+      case 'evaluate': {
+        let regs: Registers | undefined;
+        return req.list.map((e) => this.evaluate(e, (n) => (regs ??= this.halted().readRegisters())[n]));
+      }
+      case 'disassemble': {
+        const core = this.running();
+        return core.cpu.disassemble(core, req.addr, req.offset, req.count, req.starts);
+      }
       case 'write': return this.running().writeMemory(req.addr, req.data, 'cpu');
       case 'register':
         this.halted().writeRegister(req.name, req.value);
@@ -129,7 +177,11 @@ export class DebugController {
 
   private frame(): boolean {
     const core = this.running();
-    if (this.stopped) return true;
+    if (this.stopped || this.locating === 'told') return true;
+    if (this.locating) {
+      this.sectionLocated();
+      if (this.stopped) return true;
+    }
     if (this.script?.isParked) {
       this.script.proceed();
       if (this.stopped) return true;
@@ -137,11 +189,19 @@ export class DebugController {
     for (;;) {
       if (this.goal && !this.goal.until) {
         this.advance(this.goal);
-        if (this.stopped) return true;
+        if (this.stopped || this.isLocating) return true;
         if (this.goal && !this.goal.until) return false; // rest with the next frame
       }
-      if (!core.runFrame()) return this.frameDone();
+      const reason = core.runFrame();
+      if (!reason) return this.frameDone();
       const { pc, sp } = core.readRegisters();
+      if (reason === 'section') {
+        this.sectionReached(pc);
+        if (this.isLocating) return true;
+        this.sectionLocated();
+        if (this.stopped) return true;
+        continue;
+      }
       this.checkData();
       if (this.checkBreakpoint(pc)) return true;
       const until = this.goal?.until;
@@ -153,9 +213,12 @@ export class DebugController {
     }
   }
 
+  /** A method because the event above can change it. */
+  private get isLocating(): boolean { return this.locating === 'told'; }
+
   /** Returns true if the computer is halted afterwards. */
   private frameDone(): boolean {
-    if (this.loading) {
+    if (this.loading && !this.sectionsLeft.size) {
       const l = this.loading;
       const busy = this.core!.autostartBusy;
       l.seen ||= busy;
@@ -163,7 +226,7 @@ export class DebugController {
       if (l.ready > START_FRAMES) this.dataReady();
     }
     this.script?.frame();
-    if (this.pending && this.entry === undefined) {
+    if (this.pending && this.entry === undefined && !this.sectionsLeft.size) {
       const p = this.pending;
       p.ready = ++p.frames > 20 && !this.core!.autostartBusy ? p.ready + 1 : 0;
       if (p.ready > START_FRAMES) this.startScript();
@@ -231,7 +294,8 @@ export class DebugController {
     if (this.script?.isParked) { this.stepScript(req.mode); return; }
     this.goal = { mode: req.mode, range: req.range, code: req.code };
     if (req.mode === 'out') {
-      const frame = this.calls()[0];
+      const core = this.core!;
+      const frame = core.cpu.calls(core, core.readRegisters())[0];
       if (!frame) { this.goal = null; throw new Error(t('There is no return to a caller on the stack.')); }
       this.setUntil({ pc: frame.ret, sp: frame.sp });
     }
@@ -256,32 +320,26 @@ export class DebugController {
     const core = this.core!;
     for (let n = 0; n < STEP_BUDGET; n++) {
       const before = core.readRegisters();
-      const op = core.readMemory(before.pc, 1)[0];
-      if (op === JSR) {
-        const target = this.word(before.pc + 1);
-        if (goal.mode === 'over' || (goal.code && !goal.code.some((r) => inside(target, r)))) {
-          this.setUntil({ pc: (before.pc + 3) & 0xffff, sp: before.sp });
-          return;
-        }
+      const call = core.cpu.call(core, before);
+      if (call && (goal.mode === 'over' || (goal.code && !goal.code.some((r) => call.target !== undefined && inside(call.target, r))))) {
+        this.setUntil({ pc: call.ret, sp: before.sp });
+        return;
       }
-      core.step();
+      const reason = core.step();
       const after = core.readRegisters();
       this.checkData();
+      if (reason === 'section') {
+        this.sectionReached(after.pc);
+        if (this.isLocating) return;
+        this.sectionLocated();
+        if (this.stopped) return;
+        continue;
+      }
       if (this.checkBreakpoint(after.pc)) return;
-      const back = this.interrupted(op, before, after);
+      const back = core.cpu.interrupted(core, before, after);
       if (back) { this.setUntil(back); return; }
       if (this.leaves(goal, after.pc, before.pc)) { this.stop('step'); return; }
     }
-  }
-
-  /** Did an interrupt arrive instead of the next instruction? Then the goal after its RTI. */
-  private interrupted(op: number, before: Registers, after: Registers): { pc: number; sp: number } | undefined {
-    if (op === 0x00) return undefined; // BRK goes there by itself
-    const sp = op === 0x9a ? before.x : (before.sp + (SP_DELTA[op] ?? 0)) & 0xff;
-    if (after.sp !== ((sp - 3) & 0xff)) return undefined;
-    if (after.pc !== this.word(0xfffe) && after.pc !== this.word(0xfffa)) return undefined;
-    const stack = this.core!.readMemory(0x100, 0x100, 'ram');
-    return { pc: stack[(after.sp + 2) & 0xff] | (stack[(after.sp + 3) & 0xff] << 8), sp };
   }
 
   /** A source line ends when execution leaves it or goes backwards within it (loop). */
@@ -314,10 +372,10 @@ export class DebugController {
 
   /** Accesses of the last instruction; remembers the first one that is to stop the computer. */
   private checkData(): void {
-    if (!this.watches.size) return;
+    if (!this.watching) return;
     for (const a of this.core!.takeAccesses()) {
       for (const b of this.data) {
-        if (a.addr < b.addr || a.addr >= b.addr + b.len || b.access === (a.write ? 'read' : 'write')) continue;
+        if (a.addr + a.size <= b.addr || a.addr >= b.addr + b.len || b.access === (a.write ? 'read' : 'write')) continue;
         if (this.hits(b, a)) this.access ??= a;
       }
     }
@@ -330,16 +388,10 @@ export class DebugController {
   }
 
   private watchData(): void {
-    const next = new Map<number, number>();
-    if (!this.loading) {
-      for (const b of this.data) {
-        for (let a = b.addr; a < Math.min(b.addr + b.len, 0x10000); a++) next.set(a, (next.get(a) ?? 0) | (b.access === 'read' ? 1 : b.access === 'write' ? 2 : 3));
-      }
-    }
     if (!this.core?.canDebug) return;
-    for (const a of this.watches.keys()) if (!next.has(a)) this.core.watch(a, false, false);
-    for (const [a, mode] of next) this.core.watch(a, Boolean(mode & 1), Boolean(mode & 2));
-    this.watches = next;
+    const next = this.loading ? [] : this.data.map((b) => ({ addr: b.addr, len: b.len, read: b.access !== 'write', write: b.access !== 'read' }));
+    if (next.length || this.watching) this.core.watch(next);
+    this.watching = next.length > 0;
   }
 
   /** Checks condition and counter; logpoints write and never stop. */
@@ -347,7 +399,7 @@ export class DebugController {
     if (!b.condition && !b.hit && !b.log) return true;
     const core = this.core!;
     const regs: Registers = { ...core.readRegisters(), ...(access && { new: access.value, old: access.old }) };
-    const value = (e: Expr) => evaluateExpression(e, { reg: (n) => regs[n], byte: (a) => core.readMemory(a, 1)[0] });
+    const value = (e: Expr) => this.evaluate(e, (n) => regs[n]);
     if (b.condition && !value(b.condition)) return false;
     b.hits++;
     if (b.hit?.from !== undefined && b.hits < b.hit.from) return false;
@@ -355,10 +407,15 @@ export class DebugController {
     if (!b.log) return true;
     if (this.logged.length >= LOG_LIMIT) this.dropped++;
     else {
-      const show = (v: number) => (v < 0 ? String(v) : `$${v.toString(16).toUpperCase().padStart(v > 0xff ? 4 : 2, '0')}`);
+      const show = (v: number) => (v < 0 ? String(v) : sized(v, v > 0xff ? 2 : 1));
       this.logged.push({ addr: access?.pc ?? b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
     }
     return false;
+  }
+
+  private evaluate(e: Expr, reg: (name: string) => number): number {
+    const core = this.running();
+    return evaluateExpression(e, { reg, read: (a, len) => core.readMemory(a, len) }, core.cpu);
   }
 
   private flushLog(): void {
@@ -390,7 +447,7 @@ export class DebugController {
       this.data = data.map((b) => ({ ...b, hits: this.data.find((o) => same(o, b))?.hits ?? 0 }));
       this.watchData();
     }
-    // setCore catches up. An Amiga without debugger may still be there while the next program loads.
+    // setCore catches up. A SuperCPU without debugger may still be there while the next program loads.
     if (!this.core?.canDebug) return;
     for (const a of old) if (!this.wanted(a)) this.core.clearBreakpoint(a);
     for (const a of this.user.keys()) this.core.setBreakpoint(a);
@@ -412,31 +469,11 @@ export class DebugController {
   private state(): DebugState {
     const core = this.halted();
     const line = this.failedLine ?? this.script?.line;
+    const registers = core.readRegisters();
     return {
-      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(), chips: core.chips,
+      registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips,
       ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
     };
-  }
-
-  /**
-   * Return addresses on the stack: two bytes that point behind a JSR. The 6502 has no stack frames;
-   * values pushed with PHA can look like this by chance.
-   */
-  private calls(): CallFrame[] {
-    const mem = this.core!.readMemory(0, 0x10000);
-    const out: CallFrame[] = [];
-    for (let i = this.core!.readRegisters().sp + 1; i < 0xff; i++) {
-      const last = mem[0x100 + i] | (mem[0x101 + i] << 8); // points to the last byte of the JSR
-      if (last < 2 || mem[last - 2] !== JSR) continue;
-      out.push({ call: last - 2, target: mem[last - 1] | (mem[last] << 8), ret: (last + 1) & 0xffff, sp: i + 1 });
-      i++;
-    }
-    return out;
-  }
-
-  private word(addr: number): number {
-    const at = (a: number) => this.core!.readMemory(a & 0xffff, 1)[0];
-    return at(addr) | (at(addr + 1) << 8);
   }
 
   private running(): LibretroCore {

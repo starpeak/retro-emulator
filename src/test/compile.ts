@@ -12,7 +12,7 @@ export class StepError extends Error {
 }
 
 export function compileSteps(steps: readonly Step[], symbols: SymbolTable): ScriptStep[] {
-  const parse = (text: string) => parseExpression(text, symbols.labels, ['cycles']);
+  const parse = (text: string) => parseExpression(text, symbols, ['cycles']);
   /** A source line can have several addresses. */
   const places = (text: string): Expr[] => symbols.sourceLine(text)?.map((v) => ({ t: 'num', v })) ?? [parse(text)];
   const place = (text: string) => places(text)[0];

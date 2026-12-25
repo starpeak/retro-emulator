@@ -6,7 +6,7 @@
 ;   A500  (OCS)  5 bitplanes, 32 colours out of 4096
 ;   A1200 (AGA)  8 bitplanes, 256 colours out of 16.7 million
 ;
-; Build: node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm   (writes demo.adf)
+; Build: node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm   (writes demo.adf and demo.dbg)
 ; Conventions: a5 = variables (in chip memory, behind the program), a6 = custom chips.
 
 ; --- Custom chips, relative to $dff000
@@ -115,6 +115,7 @@ boot:   move.l a1,-(sp)
         dcb.b 1024-*,0
 
 ; --------------------------------------------------------------------------------------------------------------------
+        section MAIN            ; loaded somewhere by the boot block; for the debugger
 MAIN:   lea vectors(pc),a5
         jsr -30(a6)             ; Supervisor: where are the interrupt vectors?
         move.l d0,a4

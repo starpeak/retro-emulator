@@ -1,5 +1,5 @@
-// Debug Adapter Protocol for the 6502 machines. No dependency on VS Code: also runs in tests.
-import { isBasicStart } from '../core/libretro/machines';
+// Debug Adapter Protocol for all machines with a debugger. No dependency on VS Code: also runs in tests.
+import { computerFor, isBasicStart } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
 import * as fs from 'fs';
@@ -11,9 +11,10 @@ import { describeFormatError, describeState, type TestEvent } from '../test/runn
 import type { ScriptFailure } from '../test/script';
 import { describeAccess } from './access';
 import { ACCESS_NAMES, parseConditions } from './conditions';
-import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
-import { evaluateExpression, parseExpression, type Expr } from './expression';
-import type { BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
+import { bytesOf, cpuOf, MOS6502, numberFrom, sized, type Cpu, type Size } from './cpu';
+import { hex, type Instruction } from './disasm6502';
+import { parseExpression, type Expr } from './expression';
+import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
@@ -35,7 +36,6 @@ const TEST_FRAME = 1000;
 
 const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5 };
-const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
 const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
@@ -62,7 +62,11 @@ export function entryPoint(prg: Uint8Array): number | undefined {
 
 export class DebugSession {
   private seq = 1;
+  private cpu: Cpu = MOS6502;
   private symbols = new SymbolTable();
+  /** Numbers of breakpoints, to report later that they are in place. */
+  private readonly ids = new WeakMap<object, number>();
+  private lastId = 0;
   private args: LaunchArguments = {};
   private launched = false;
   private configured = false;
@@ -135,6 +139,7 @@ export class DebugSession {
       if (e.dropped) this.log(t('… {0} more log lines skipped in this frame', e.dropped));
       return;
     }
+    if (e.event === 'section') { void this.sectionReached(e.index, e.entry); return; }
     if (e.event === 'script') {
       this.failure = e.failure;
       if (e.failure) return; // the stop follows and shows it
@@ -204,9 +209,8 @@ export class DebugSession {
         if (this.launched) {
           this.readSymbols(); // maybe rebuilt
           this.failure = undefined;
-          if (this.args.test) { this.readTest(); await this.sendTest(); }
-          for (const [file, list] of this.requested) this.resolveBreakpoints(file, list);
-          this.resolveData();
+          if (this.args.test) { this.readTest(); if (this.symbols.complete) await this.sendTest(); }
+          this.resolveAll();
           await this.run();
         }
         return;
@@ -230,7 +234,7 @@ export class DebugSession {
         const { message, expected } = this.failure ?? { message: '' };
         return { body: { exceptionId: t('Test failed'), description: expected === undefined ? message : `${message}\n${t('expected: {0}', expected)}`, breakMode: 'always' } };
       }
-      case 'threads': return { body: { threads: [{ id: THREAD, name: '6502' }] } };
+      case 'threads': return { body: { threads: [{ id: THREAD, name: this.cpu.name }] } };
       case 'stackTrace': return this.stackTrace(a);
       case 'scopes': {
         const { chips } = await this.current();
@@ -247,7 +251,7 @@ export class DebugSession {
       case 'variables':
         return { body: { variables: await this.variables(a.variablesReference) } };
       case 'setVariable': return { body: await this.setVariable(a) };
-      case 'inlineValues': return { body: await this.inlineValues(a.labels) }; // our own request, see editor.ts
+      case 'inlineValues': return { body: await this.inlineValues(a.expressions) }; // our own request, see editor.ts
       case 'evaluate': return { body: await this.evaluate(a.expression) };
       case 'continue':
         if (this.failure) return { after: () => this.terminate() }; // the test is over
@@ -282,15 +286,57 @@ export class DebugSession {
       args.program = program;
       args.symbols ??= manifest?.symbols;
       const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
+      this.cpu = cpuOf(computerFor(path.basename(program), data, manifest).machine);
       this.programStart = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
         this.entry = this.programStart;
-        if (this.entry === undefined && !args.test) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
       }
     }
+    const machine = (await this.target.request({ op: 'attach' })) as AttachedTo;
+    if (!launch && machine) this.cpu = cpuOf(machine);
     this.readSymbols();
-    if (args.test) await this.sendTest(); // reports unknown labels before anything starts
-    await this.target.request({ op: 'attach' });
+    if (args.stopOnEntry && this.entry === undefined && !this.symbols.sections.length) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
+    if (args.test && this.symbols.complete) await this.sendTest(); // reports unknown labels before anything starts
+    if (!launch && this.symbols.sections.length) {
+      const found = (await this.target.request({ op: 'sections', signatures: this.signatures(), running: true })) as (number | undefined)[];
+      found.forEach((entry, i) => { if (entry !== undefined) this.symbols = this.symbols.located(i, entry); });
+      if (!this.symbols.complete) this.log(t('The program is not in memory yet; its breakpoints wait until it is.'));
+    }
+  }
+
+  // --- Programs that the operating system loads somewhere
+
+  private signatures(): Uint8Array[] {
+    return this.symbols.sections.map((s) => s.signature);
+  }
+
+  /** The CPU is at the first instruction of a part of the program, and waits: now its addresses are known. */
+  private async sectionReached(index: number, entry: number): Promise<void> {
+    try {
+      this.state = null;
+      this.symbols = this.symbols.located(index, entry);
+      this.resolveAll();
+      const { test, stopOnEntry } = this.args;
+      const begin = test ? this.symbols.complete : stopOnEntry && index === 0;
+      if (test && begin) await this.sendTest();
+      await this.applyBreakpoints(begin ? entry : undefined);
+    } catch (e) { // a label that does not exist in a test
+      this.log((e as Error).message);
+      this.terminate();
+    }
+    await this.target.request({ op: 'located' }).catch(() => {}); // the tab may be closed
+  }
+
+  /** Again, with new addresses. VS Code learns which breakpoints are in place now. */
+  private resolveAll(): void {
+    const all = [...[...this.requested].flatMap(([file, list]) => this.resolveBreakpoints(file, list)), ...this.resolveData()];
+    if (this.symbols.sections.length) for (const breakpoint of all) this.event('breakpoint', { reason: 'changed', breakpoint });
+  }
+
+  private idOf(b: object): number {
+    let id = this.ids.get(b);
+    if (!id) this.ids.set(b, id = ++this.lastId);
+    return id;
   }
 
   private readTest(): void {
@@ -322,17 +368,21 @@ export class DebugSession {
 
   private readSymbols(): void {
     const file = this.args.symbols ?? (this.args.program && findSymbolFile(this.args.program));
+    if (!file) this.symbols = new SymbolTable([], [], { cpu: this.cpu });
     if (!file) { this.log(t('No symbol file found: breakpoints only in the disassembly.')); return; }
     this.symbols = loadSymbols(file);
-    this.log(t('Symbols from {0}: {1} labels, {2} source files with lines.', path.basename(file), this.symbols.labels.size, new Set(this.symbols.ranges.map((r) => r.file)).size));
+    if (this.symbols.sections.length) this.log(t('Symbols from {0}. Labels and lines get their addresses once the program is loaded.', path.basename(file)));
+    else this.log(t('Symbols from {0}: {1} labels, {2} source files with lines.', path.basename(file), this.symbols.labels.size, new Set(this.symbols.ranges.map((r) => r.file)).size));
   }
 
   // --- Breakpoints
 
   /** Load first, then set breakpoints: otherwise they would hit the previous program. */
   private async run(): Promise<void> {
+    const parts = this.launched && this.symbols.sections.length > 0;
+    if (parts) await this.target.request({ op: 'sections', signatures: this.signatures() });
     if (this.launched) await this.target.load(this.args.program!, this.args.configuration);
-    await this.applyBreakpoints(this.entry ?? null);
+    await this.applyBreakpoints(parts ? undefined : this.entry ?? null);
   }
 
   private async applyBreakpoints(entry?: number | null): Promise<void> {
@@ -346,35 +396,33 @@ export class DebugSession {
   private async dataBreakpointInfo(a: DAP.DataBreakpointInfoArguments & { asAddress?: boolean; bytes?: number }): Promise<DAP.DataBreakpointInfoResponse['body']> {
     const none = (why: string) => ({ dataId: null, description: why });
     let name = a.name.trim();
-    let len = a.bytes ?? 1;
+    let len = a.bytes ?? (this.symbols.sizeOf(name) || 1);
     if (a.variablesReference && !a.asAddress) {
       if (a.variablesReference === SCOPE.registers) return none(t('{0} is not in memory.', a.name));
       if (a.variablesReference !== SCOPE.symbols) {
         const at = (await this.variables(a.variablesReference)).find((v) => v.name === a.name)?.memoryReference;
         if (!at) return none(t('{0} is not in memory.', a.name));
-        name = '$' + hex(Number(at), 4);
+        name = this.cpu.address(Number(at));
       }
     } else if (!this.symbols.labels.has(name) && parseNumber(name) === undefined) {
       try {
         const e = this.parse(name);
         if (e.t !== 'mem') return none(t('{0} is not in memory.', a.name));
-        const regs = (await this.current()).registers;
-        const mem = await this.memory();
-        name = '$' + hex(evaluateExpression(e.at, { reg: (n) => regs[n], byte: (x) => mem[x] }), 4);
-        if (e.word) len = 2;
+        name = this.cpu.address((await this.compute([e.at]))[0]);
+        len = e.size;
       } catch (e) { return none((e as Error).message); }
     }
     const addr = this.dataAddress(name);
-    if (addr === undefined || addr + len > 0x10000) return none(t('Outside of memory: {0}', a.name));
+    if (addr === undefined || addr + len > this.cpu.memory) return none(t('Outside of memory: {0}', a.name));
     const label = this.symbols.labels.has(name);
     // With the label in the id, the breakpoint moves along when the program is rebuilt.
-    const id = label ? name : '$' + hex(addr, 4);
-    return { dataId: `${id}:${len}`, description: `${label ? `${name} ($${hex(addr, 4)})` : id}${len > 1 ? t(', {0} bytes', len) : ''}`, accessTypes: ['write', 'read', 'readWrite'], canPersist: true };
+    const id = label ? name : this.cpu.address(addr);
+    return { dataId: `${id}:${len}`, description: `${label ? `${name} (${this.cpu.address(addr)})` : id}${len > 1 ? t(', {0} bytes', len) : ''}`, accessTypes: ['write', 'read', 'readWrite'], canPersist: true };
   }
 
   private dataAddress(name: string): number | undefined {
     const addr = this.symbols.labels.get(name) ?? parseNumber(name);
-    return addr === undefined || addr < 0 || addr > 0xffff ? undefined : addr;
+    return addr === undefined || addr < 0 || addr >= this.cpu.memory ? undefined : addr;
   }
 
   private resolveData(): DAP.Breakpoint[] {
@@ -382,12 +430,13 @@ export class DebugSession {
     return this.dataRequested.map((b): DAP.Breakpoint => {
       const [, name, len] = /^(.*):(\d+)$/.exec(b.dataId) ?? [, b.dataId, '1'];
       const addr = this.dataAddress(name!);
-      if (addr === undefined) return { verified: false, message: t('Unknown: {0}', name!) };
+      const id = this.idOf(b);
+      if (addr === undefined) return { id, verified: false, message: this.symbols.complete ? t('Unknown: {0}', name!) : t('Waits until the program is loaded.') };
       try {
-        this.dataBreakpoints.push({ addr, len: Number(len), access: b.accessType ?? 'write', ...parseConditions(b, this.symbols.labels, ACCESS_NAMES) });
-        return { verified: true };
+        this.dataBreakpoints.push({ addr, len: Number(len), access: b.accessType ?? 'write', ...parseConditions(b, this.symbols, ACCESS_NAMES) });
+        return { id, verified: true };
       } catch (e) {
-        return { verified: false, message: (e as Error).message };
+        return { id, verified: false, message: (e as Error).message };
       }
     });
   }
@@ -416,24 +465,28 @@ export class DebugSession {
     const specs: BreakpointSpec[] = [];
     this.sourceBreakpoints.set(file, specs);
     return list.map((b): DAP.Breakpoint => {
+      const id = this.idOf(b);
       const found = this.symbols.addressesFor(file, b.line);
-      if (!found) return { verified: false, message: t('The symbol file has no code for this line.') };
+      const expected = this.symbols.expects(file, b.line);
+      // The next line with code may belong to a part that is not in memory yet.
+      if (expected !== undefined && expected !== found?.line) return { id, verified: false, line: expected, message: t('Waits until the program is loaded.') };
+      if (!found) return { id, verified: false, message: t('The symbol file has no code for this line.') };
       try {
-        const extra = parseConditions(b, this.symbols.labels);
+        const extra = parseConditions(b, this.symbols);
         specs.push(...found.addrs.map((addr) => ({ addr, ...extra })));
       } catch (e) {
-        return { verified: false, line: found.line, message: (e as Error).message };
+        return { id, verified: false, line: found.line, message: (e as Error).message };
       }
-      return { verified: true, line: found.line, instructionReference: ref(found.addrs[0]) };
+      return { id, verified: true, line: found.line, instructionReference: ref(found.addrs[0]) };
     });
   }
 
   private async setInstructionBreakpoints(a: DAP.SetInstructionBreakpointsArguments): Promise<DAP.Breakpoint[]> {
     const specs: BreakpointSpec[] = [];
     const result = a.breakpoints.map((b): DAP.Breakpoint => {
-      const addr = (Number(b.instructionReference) + (b.offset ?? 0)) & 0xffff;
+      const addr = (Number(b.instructionReference) + (b.offset ?? 0)) % this.cpu.memory;
       try {
-        specs.push({ addr, ...parseConditions(b, this.symbols.labels) });
+        specs.push({ addr, ...parseConditions(b, this.symbols) });
         return { verified: true, instructionReference: ref(addr) };
       } catch (e) {
         return { verified: false, message: (e as Error).message };
@@ -445,7 +498,7 @@ export class DebugSession {
   }
 
   private parse(text: string): Expr {
-    return parseExpression(text, this.symbols.labels);
+    return parseExpression(text, this.symbols);
   }
 
   // --- Running
@@ -480,10 +533,6 @@ export class DebugSession {
     return (this.state ??= this.target.request({ op: 'state' }) as Promise<DebugState>);
   }
 
-  private async memory(addr = 0, len = 0x10000): Promise<Uint8Array> {
-    return (await this.target.request({ op: 'read', addr, len })) as Uint8Array;
-  }
-
   private async write(addr: number, data: Uint8Array): Promise<void> {
     await this.target.request({ op: 'write', addr, data: new Uint8Array(data) });
   }
@@ -495,7 +544,7 @@ export class DebugSession {
     const frames = places.map((addr, i): DAP.StackFrame => {
       const line = this.symbols.lineAt(addr);
       const routine = calls[i]?.target;
-      const name = this.symbols.nearest(addr) ?? (routine !== undefined ? this.symbols.labelAt(routine) ?? '$' + hex(routine, 4) : '$' + hex(addr, 4));
+      const name = this.symbols.nearest(addr) ?? (routine !== undefined ? this.symbols.labelAt(routine) ?? this.cpu.address(routine) : this.cpu.address(addr));
       return {
         id: i + 1,
         name,
@@ -527,16 +576,16 @@ export class DebugSession {
 
   private async registers(): Promise<DAP.Variable[]> {
     const { registers: r, cycles } = await this.current();
-    const variable = (name: string, value: string, extra: Partial<DAP.Variable> = {}): DAP.Variable => ({ name, value, variablesReference: 0, ...extra });
-    const readOnly = { presentationHint: { attributes: ['readOnly'] } };
+    const readOnly = (name: string, value: string): DAP.Variable => ({ name, value, variablesReference: 0, presentationHint: { attributes: ['readOnly'] } });
     return [
-      variable('PC', '$' + hex(r.pc, 4), { memoryReference: ref(r.pc) }),
-      ...['a', 'x', 'y'].map((n) => variable(n.toUpperCase(), `$${hex(r[n], 2)} (${r[n]})`)),
-      variable('SP', '$' + hex(r.sp, 2), { memoryReference: ref(0x100 + r.sp) }),
-      variable('P', `$${hex(r.p, 2)} ${flags(r.p)}`),
-      variable(t('Raster line'), String(r.rasterLine), readOnly),
-      variable(t('Cycle in line'), String(r.rasterCycle), readOnly),
-      variable(t('Total cycles'), String(cycles), readOnly),
+      ...this.cpu.describe(r).map(({ name, value, address }): DAP.Variable => ({
+        name, value, variablesReference: 0,
+        ...(address !== undefined && { memoryReference: ref(address) }),
+        ...(!(name.toLowerCase() in this.cpu.registers) && { presentationHint: { attributes: ['readOnly'] } }),
+      })),
+      readOnly(t('Raster line'), String(r.rasterLine)),
+      readOnly(t('Cycle in line'), String(r.rasterCycle)),
+      readOnly(t('Total cycles'), String(cycles)),
     ];
   }
 
@@ -545,38 +594,40 @@ export class DebugSession {
     if (scope === SCOPE.symbols) return this.symbolValues();
     const { chips } = await this.current();
     const chip = scope === SCOPE.video2 ? chips[1] : chips[0];
-    const banks = await Promise.all(banksOf(chip).map((bank) => this.target.request({ op: 'read', addr: 0, len: 0x10000, bank }) as Promise<Uint8Array>));
+    const banks = await Promise.all(banksOf(chip).map((view) => this.target.request({ op: 'read', ...view }) as Promise<Uint8Array>));
     const video = describeVideo(chip, banks);
     const show = (v: HardwareValue): DAP.Variable => ({
       name: v.name, value: v.value, variablesReference: 0, presentationHint: { attributes: ['readOnly'] },
-      ...(v.addr === undefined ? { type: v.register } : { type: '$' + hex(v.addr, 4), memoryReference: ref(v.addr) }),
+      ...(v.addr === undefined ? { type: v.register } : { type: this.cpu.address(v.addr), memoryReference: ref(v.addr) }),
     });
     if (scope === SCOPE.sprites) return video.sprites!.map(show);
     return [...video.general.map(show), ...(video.sprites ? [{ name: 'Sprites', value: t('{0} on', video.spritesOn!), variablesReference: SCOPE.sprites }] : [])];
   }
 
-  /** For the values at the end of the line: registers and the byte at each label. */
-  private async inlineValues(labels: string[]): Promise<{ registers: string; labels: Record<string, string> }> {
-    const { registers: r } = await this.current();
-    const mem = await this.memory();
-    const known = labels.flatMap((l): [string, string][] => {
-      const addr = this.symbols.labels.get(l);
-      return addr === undefined || addr > 0xffff ? [] : [[l, '$' + hex(mem[addr], 2)]];
+  /** For the values at the end of the line: registers and what the editor found, [label] or w[frame(a5)]. */
+  private async inlineValues(expressions: string[]): Promise<{ registers: string; values: Record<string, string> }> {
+    const { registers } = await this.current();
+    const known = expressions.flatMap((text): { text: string; e: Expr }[] => {
+      try { return [{ text, e: this.parse(text) }]; } catch { return []; } // no label of this program
     });
-    return { registers: `A $${hex(r.a, 2)}  X $${hex(r.x, 2)}  Y $${hex(r.y, 2)}  ${flags(r.p)}`, labels: Object.fromEntries(known) };
+    const values = await this.compute(known.map((k) => k.e));
+    return {
+      registers: this.cpu.line(registers, true),
+      values: Object.fromEntries(known.map(({ text, e }, i) => [text, sized(values[i], e.t === 'mem' ? e.size : 1)])),
+    };
   }
 
+  /** Labels with what is there; labels of 68000 code with their address. */
   private async symbolValues(): Promise<DAP.Variable[]> {
-    const mem = await this.memory();
-    return [...this.symbols.labels]
-      .filter(([, addr]) => addr >= 0 && addr <= 0xffff)
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([name, addr]) => this.cell(name, addr, mem));
+    const list = [...this.symbols.labels].filter(([, addr]) => addr >= 0 && addr < this.cpu.memory).sort((a, b) => a[0].localeCompare(b[0]));
+    const cells = await this.cells(list.map(([name, addr]) => [addr, this.symbols.sizeOf(name)]));
+    return list.map(([name, addr], i) => this.cell(name, addr, cells[i]));
   }
 
-  private cell(name: string, addr: number, mem: Uint8Array): DAP.Variable {
-    const v = mem[addr];
-    return { name, value: `$${hex(v, 2)} (${v})`, type: '$' + hex(addr, 4), variablesReference: 0, memoryReference: ref(addr) };
+  private cell(name: string, addr: number, bytes: Uint8Array): DAP.Variable {
+    const v = numberFrom(this.cpu, bytes);
+    const place = this.cpu.address(addr);
+    return { name, value: bytes.length ? `${sized(v, bytes.length as Size)} (${v})` : place, type: place, variablesReference: 0, memoryReference: ref(addr) };
   }
 
   private async setVariable(a: DAP.SetVariableArguments): Promise<{ value: string }> {
@@ -584,52 +635,62 @@ export class DebugSession {
     if (value === undefined) throw new Error(t('Not a number: {0} (allowed: $FF, 0xFF, %1010, 255)', a.value));
     if (a.variablesReference === SCOPE.registers) {
       const name = a.name.toLowerCase();
-      if (!REGISTERS.includes(name)) throw new Error(t('{0} cannot be changed.', a.name));
-      if (value > (name === 'pc' ? 0xffff : 0xff)) throw new Error(t('{0} does not fit into {1}.', a.value, a.name));
+      const size = Object.hasOwn(this.cpu.registers, name) ? this.cpu.registers[name] : undefined;
+      if (!size) throw new Error(t('{0} cannot be changed.', a.name));
+      if (value >= 256 ** size) throw new Error(t('{0} does not fit into {1}.', a.value, a.name));
       await this.target.request({ op: 'register', name, value });
       this.state = null;
       return { value: (await this.registers()).find((v) => v.name === a.name)!.value };
     }
-    if (value > 0xff) throw new Error(t('{0} does not fit into a byte.', a.value));
     const addr = this.symbols.labels.get(a.name);
     if (addr === undefined) throw new Error(t('Unknown symbol: {0}', a.name));
-    await this.write(addr, Uint8Array.of(value));
-    return { value: this.cell(a.name, addr, await this.memory()).value };
+    const size = this.symbols.sizeOf(a.name);
+    if (!size) throw new Error(t('{0} cannot be changed.', a.name));
+    if (value >= 256 ** size) throw new Error(size === 1 ? t('{0} does not fit into a byte.', a.value) : t('{0} does not fit into {1}.', a.value, a.name));
+    await this.write(addr, bytesOf(this.cpu, value, size));
+    return { value: this.cell(a.name, addr, (await this.cells([[addr, size]]))[0]).value };
   }
 
   /** Register, label or address. For addresses byte and word as the CPU sees them. */
   private async evaluate(expression: string): Promise<DAP.EvaluateResponse['body']> {
     const text = expression.trim();
+    const number = (v: number) => (v < 0 ? String(v) : `${sized(v, v > 0xffff ? 4 : v > 0xff ? 2 : 1)} (${v})`);
     // Label first: a program may use "x" as a name, then the source means the label.
-    const addr = this.symbols.labels.get(text) ?? parseNumber(text);
-    if (addr === undefined && REGISTERS.includes(text.toLowerCase())) {
-      const v = (await this.registers()).find((r) => r.name === text.toUpperCase())!;
+    let addr = this.symbols.labels.get(text) ?? parseNumber(text);
+    if (addr === undefined && text.toLowerCase() in this.cpu.registers) {
+      const name = text.toLowerCase() === 'sp' && this.cpu.bigEndian ? 'A7' : text.toUpperCase();
+      const v = (await this.registers()).find((r) => r.name === name)!;
       return { result: v.value, variablesReference: 0, memoryReference: v.memoryReference };
     }
-    if (addr === undefined && !text.startsWith('#')) return this.compute(text);
-    if (addr === undefined) throw new Error(t('Unknown: {0}', text));
-    if (text.startsWith('#')) return { result: `$${hex(addr, 2)} (${addr})`, variablesReference: 0 };
-    if (addr > 0xffff) throw new Error(t('Outside of memory: {0}', text));
-    const mem = await this.memory();
-    const word = mem[addr] | (mem[(addr + 1) & 0xffff] << 8);
-    return { result: `$${hex(addr, 4)}: $${hex(mem[addr], 2)} (${mem[addr]}), ${t('word')} $${hex(word, 4)}`, variablesReference: 0, memoryReference: ref(addr) };
+    if (addr === undefined && text.startsWith('#')) throw new Error(t('Unknown: {0}', text));
+    if (addr !== undefined && text.startsWith('#')) return { result: number(addr), variablesReference: 0 };
+    if (addr === undefined) {
+      const e = this.parse(text);
+      const [v] = await this.compute([e]);
+      if (e.t !== 'bin' || !e.address) return { result: number(v), variablesReference: 0, memoryReference: e.t === 'mem' && e.at.t === 'num' ? ref(e.at.v) : undefined };
+      addr = v >>> 0; // frame(a5)
+    }
+    if (addr >= this.cpu.memory) throw new Error(t('Outside of memory: {0}', text));
+    const [byte, word, long] = await this.compute(([1, 2, 4] as const).map((size): Expr => ({ t: 'mem', at: { t: 'num', v: addr! }, size })));
+    const more = this.cpu.bigEndian ? `, ${t('long')} ${sized(long, 4)}` : '';
+    return { result: `${this.cpu.address(addr)}: ${sized(byte, 1)} (${byte}), ${t('word')} ${sized(word, 2)}${more}`, variablesReference: 0, memoryReference: ref(addr) };
   }
 
-  private async compute(text: string): Promise<DAP.EvaluateResponse['body']> {
-    const e = this.parse(text);
-    const needsRegisters = JSON.stringify(e).includes('"reg"');
-    const regs = needsRegisters ? (await this.current()).registers : undefined;
-    const mem = await this.memory();
-    const v = evaluateExpression(e, { reg: (n) => regs![n], byte: (a) => mem[a] });
-    const at = e.t === 'mem' && e.at.t === 'num' ? ref(e.at.v) : undefined;
-    return { result: v < 0 ? String(v) : `$${hex(v, v > 0xff ? 4 : 2)} (${v})`, variablesReference: 0, memoryReference: at };
+  /** The controller computes: only it knows the memory. */
+  private async compute(list: Expr[]): Promise<number[]> {
+    return list.length ? (await this.target.request({ op: 'evaluate', list })) as number[] : [];
+  }
+
+  private async cells(list: [number, number][]): Promise<Uint8Array[]> {
+    return list.length ? (await this.target.request({ op: 'cells', list })) as Uint8Array[] : [];
   }
 
   private async disassemble(a: DAP.DisassembleArguments): Promise<DAP.DisassembledInstruction[]> {
-    const mem = await this.memory();
-    const addr = (Number(a.memoryReference) + (a.offset ?? 0)) & 0xffff;
+    const addr = (Number(a.memoryReference) + (a.offset ?? 0)) % this.cpu.memory;
+    const offset = a.instructionOffset ?? 0;
     let last: string | undefined;
-    return disassembleRange(mem, addr, a.instructionOffset ?? 0, a.instructionCount).map((i) => {
+    const code = (await this.target.request({ op: 'disassemble', addr, offset, count: a.instructionCount, starts: this.symbols.startsBefore(addr, -offset) })) as DisassembledCode;
+    return code.map((i) => {
       if (!i) return { address: '-1', instruction: '', presentationHint: 'invalid' }; // VS Code skips -1
       const line = this.symbols.lineAt(i.addr);
       const key = line && `${line.file}:${line.line}`;
@@ -652,9 +713,9 @@ export class DebugSession {
 
   private async readMemory(a: DAP.ReadMemoryArguments): Promise<DAP.ReadMemoryResponse['body']> {
     const addr = Number(a.memoryReference) + (a.offset ?? 0);
-    const start = Math.min(Math.max(addr, 0), 0x10000);
-    const len = Math.max(0, Math.min(a.count - (start - addr), 0x10000 - start));
-    const data = len ? await this.memory(start, len) : new Uint8Array();
+    const start = Math.min(Math.max(addr, 0), this.cpu.memory);
+    const len = Math.max(0, Math.min(a.count - (start - addr), this.cpu.memory - start));
+    const data = len ? (await this.target.request({ op: 'read', addr: start, len })) as Uint8Array : new Uint8Array();
     return { address: ref(start), data: Buffer.from(data).toString('base64'), unreadableBytes: a.count - len };
   }
 }

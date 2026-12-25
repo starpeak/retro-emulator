@@ -2,13 +2,19 @@
 // Usage: node scripts/asm68k.mjs demo.asm [demo.adf]
 // The output is a bootable disk image: the source starts with the 1024 bytes of the boot block, whose checksum is
 // filled in here; the rest follows on the disk. There are no relocations, so the source has to be position independent.
-// Supported: the instructions of the 68000, labels, local labels (.name), "=" and equ, dc, ds, dcb, even, org.
+// Supported: the instructions of the 68000, labels, local labels (.name), "=" and equ, dc, ds, dcb, even, section.
+// Next to the disk a file for the debugger is written, demo.dbg (JSON, read by src/debug/symbols.ts). The operating system
+// decides where a program is in memory, so its addresses are those of the disk; "section NAME" marks a part that is
+// loaded on its own, and the debugger recognises it by its first bytes once the CPU gets there.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ADF_SIZE = 80 * 2 * 11 * 512;
 const SIZES = { b: 0, w: 1, l: 2 };
 const CONDITIONS = ['t', 'f', 'hi', 'ls', 'cc', 'cs', 'ne', 'eq', 'vc', 'vs', 'pl', 'mi', 'ge', 'lt', 'gt', 'le'];
+const BOOT_ENTRY = 12; // "DOS", checksum, address of the root block
+const SIGNATURE = 16;
 const condition = (name) => (name === 'ra' ? 0 : CONDITIONS.indexOf({ hs: 'cc', lo: 'cs' }[name] ?? name));
 
 /** Splits at commas outside of brackets and quotes. */
@@ -41,6 +47,8 @@ function withoutComment(line) {
 
 export function assemble(source) {
   const symbols = new Map();
+  /** For the debugger: what each label stands for ('' an equate, 0 code, otherwise bytes per item), lines with bytes, parts. */
+  let kinds = new Map(), lines = [], sections = [], waiting = [];
   let out = [], pc = 0, scope = '', pass = 0, changed = false;
 
   // --- Expressions: C precedence, $ hexadecimal, % binary, 'x' characters, * is the current address.
@@ -137,6 +145,10 @@ export function assemble(source) {
       const from = operand(s, size), to = operand(d, size);
       return emit(([1, 3, 2][size] << 12) | (to.reg << 9) | (to.mode << 6) | ea(from), from, to);
     }
+    if (name === 'stop') { word(0x4e72); return word(value(s.slice(1))); }
+    if (name === 'trap') return emit(0x4e40 | inRange(value(s.slice(1)), 0, 15, 'Trap'));
+    if (name === 'link') { word(0x4e50 | (register(s) & 7)); return word(inRange(value(d.slice(1)), -32768, 32767, 'Frame') & 0xffff); }
+    if (name === 'unlk') return emit(0x4e58 | (register(s) & 7));
     if (name === 'moveq') return emit(0x7000 | ((register(d) & 7) << 9) | (inRange(value(s.slice(1)), -128, 255, 'moveq') & 255));
     if (name === 'movem') {
       const save = /^[ad]\d|^sp/i.test(s) && !/\(/.test(s);
@@ -194,10 +206,12 @@ export function assemble(source) {
 
   function line(text) {
     let m;
-    if ((m = /^(\.?\w+)\s*(?:=|\s+equ\s)\s*(.+)$/i.exec(text))) return define(m[1], value(m[2].trim()));
+    if ((m = /^(\.?\w+)\s*(?:=|\s+equ\s)\s*(.+)$/i.exec(text))) { kinds.set(m[1], ''); return define(m[1], value(m[2].trim())); }
     if ((m = /^(\.?\w+)(?::|(?=\s|$))\s*(.*)$/.exec(text))) {
       if (m[1][0] !== '.') scope = m[1];
-      define(m[1][0] === '.' ? scope + m[1] : m[1], pc);
+      const name = m[1][0] === '.' ? scope + m[1] : m[1];
+      define(name, pc);
+      waiting.push(name);
       text = ` ${m[2]}`;
     }
     text = text.trim();
@@ -205,9 +219,11 @@ export function assemble(source) {
     const [, full, rest] = /^(\S+)\s*(.*)$/.exec(text);
     const [name, suffix = ''] = full.toLowerCase().split('.');
     const args = split(rest);
+    const item = /^(dc|ds|dcb)$/.test(name) ? { b: 1, w: 2, l: 4 }[suffix || 'w'] : 0;
+    if (name !== 'even' && name !== 'section') for (const label of waiting.splice(0)) kinds.set(label, item);
     const write = { b: byte, w: word, l: long }[suffix || 'w'];
     switch (name) {
-      case 'org': pc = value(args[0]); return undefined;
+      case 'section': sections.push({ name: args[0], start: pc }); return undefined;
       case 'even': if (pc & 1) byte(0); return undefined;
       case 'dc': for (const a of args) { if (a[0] === '"') for (const c of a.slice(1, -1)) byte(c.charCodeAt(0)); else write(value(a)); } return undefined;
       case 'ds': for (let n = value(args[0]) << (SIZES[suffix || 'w']); n > 0; n--) byte(0); return undefined;
@@ -216,13 +232,39 @@ export function assemble(source) {
     }
   }
 
-  const lines = source.split(/\r?\n/).map(withoutComment);
+  const texts = source.split(/\r?\n/).map(withoutComment);
+  const translate = (text, i) => {
+    const start = pc;
+    line(text.trimEnd());
+    if (pc > start) lines.push([start, pc - start, i + 1]);
+  };
   do {
     pass++; changed = false; out = []; pc = 0; scope = '';
-    lines.forEach((text, i) => { try { if (text.trim()) line(text.trimEnd()); } catch (e) { throw new Error(`line ${i + 1}: ${e.message}\n  ${text.trim()}`); } });
+    kinds = new Map(); lines = []; waiting = []; sections = [{ name: 'boot', start: 0 }];
+    texts.forEach((text, i) => { try { if (text.trim()) translate(text, i); } catch (e) { throw new Error(`line ${i + 1}: ${e.message}\n  ${text.trim()}`); } });
     if (pass > 9) throw new Error('Labels do not settle');
   } while (changed || pass < 2);
-  return { code: Uint8Array.from(out), symbols };
+  for (const label of waiting) kinds.set(label, 0); // at the very end
+  const code = Uint8Array.from(out);
+  return { code, symbols, debug: (file) => debugInfo(file, { code, symbols, kinds, lines, sections }) };
+}
+
+/** Content of the file for the debugger. Labels: [name, address, bytes per item (0: code)], lines: [address, bytes, line]. */
+function debugInfo(file, { code, symbols, kinds, lines, sections }) {
+  const named = [...symbols].map(([name, v]) => [name, v, kinds.get(name)]);
+  return {
+    format: 'retro-emulator 68000',
+    version: 1,
+    file,
+    sections: sections.map(({ name, start }, i) => {
+      const end = sections[i + 1]?.start ?? code.length;
+      const entry = i ? start : BOOT_ENTRY;
+      return { name, start, size: end - start, entry, signature: Buffer.from(code.slice(entry, Math.min(end, entry + SIGNATURE))).toString('hex') };
+    }),
+    labels: named.filter(([, , kind]) => kind !== ''),
+    constants: named.filter(([, , kind]) => kind === '').map(([name, v]) => [name, v]),
+    lines,
+  };
 }
 
 /** The boot block needs a checksum: the sum with carry of its 256 longwords is $ffffffff. */
@@ -241,8 +283,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [source, target = source?.replace(/\.\w+$/, '.adf')] = process.argv.slice(2);
   if (!source) { console.error('Usage: node scripts/asm68k.mjs demo.asm [demo.adf]'); process.exit(2); }
   try {
-    const { code } = assemble(readFileSync(source, 'utf8'));
+    const { code, debug } = assemble(readFileSync(source, 'utf8'));
     writeFileSync(target, bootDisk(code));
+    // One line each for labels and lines, so that a new build gives a readable difference.
+    const info = JSON.stringify(debug(basename(source)), null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, items) => `[${items.replace(/\s+/g, ' ')}]`);
+    writeFileSync(target.replace(/\.\w+$/, '.dbg'), info + '\n');
     console.log(`${target}: ${code.length} bytes`);
   } catch (e) { console.error(`${source}, ${e.message}`); process.exit(1); }
 }

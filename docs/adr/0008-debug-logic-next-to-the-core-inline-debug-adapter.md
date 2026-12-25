@@ -35,4 +35,4 @@ runtime dependency.
   show wrong frames.
 - While debugging, the C64 also runs in a hidden tab, in larger steps.
 - The controller evaluates conditions and logpoints; the adapter sends them already parsed.
-- Follow-up: watchpoints, the same for the Amiga.
+- Follow-up: watchpoints; the same for the Amiga is ADR-EMU-0012.

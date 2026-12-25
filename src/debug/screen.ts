@@ -8,7 +8,7 @@ import { banksOf, describeVideo, type VideoState } from './video';
 export const chipOf = (core: LibretroCore, of: Columns): VideoChip => (core.chips.length > 1 && of === 80 ? 'vdc' : core.chips[0]);
 
 export const readVideo = (core: LibretroCore, chip: VideoChip): VideoState =>
-  describeVideo(chip, banksOf(chip).map((bank) => core.readMemory(0, 0x10000, bank)));
+  describeVideo(chip, banksOf(chip).map(({ addr, len, bank }) => core.readMemory(addr, len, bank)));
 
 /** The lines of the text screen; on the C128 those of one of its two chips. Graphics characters become ▒, solid cells █. */
 export function screenRows(core: LibretroCore, of = core.columns()): string[] {
@@ -23,8 +23,8 @@ export function screenRows(core: LibretroCore, of = core.columns()): string[] {
     return c === 0x60 ? ' ' : '▒';
   };
   const chip = chipOf(core, of);
-  if (!chip) throw new Error(t('The {0} has no text screen that could be read.', machineName(core.computer)));
   const { columns, rows, screen, attributes, lower } = readVideo(core, chip);
+  if (!rows) throw new Error(t('The {0} has no text screen that could be read.', machineName(core.computer)));
   const mem = core.readMemory(0, 0x10000, chip === 'vdc' ? 'vdc' : 'ram');
   return Array.from({ length: rows }, (_, y) => Array.from({ length: columns }, (_, x) => {
     const i = y * columns + x;

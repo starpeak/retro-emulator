@@ -175,7 +175,7 @@ class Client {
 
   await test('Expressions: precedence, memory, labels, error messages', async () => {
     const labels = new Map([['counter', 0x82c], ['zp', 0xfb]]);
-    const run = (t) => evaluateExpression(parseExpression(t, labels), { reg: (n) => ({ a: 5, x: 0x10, pc: 0x810 })[n], byte: (a) => a & 0xff });
+    const run = (t) => evaluateExpression(parseExpression(t, { labels }), { reg: (n) => ({ a: 5, x: 0x10, pc: 0x810 })[n], read: (a, len) => Uint8Array.from({ length: len }, (_, i) => a + i) });
     const cases = [['1 + 2 * 3', 7], ['(1 + 2) * 3', 9], ['A == $05 && x > %11', 1], ['a==5||[1/0', null], ['[counter]', 0x2c], ['w[$1234]', 0x3534], ['counter + 1', 0x82d],
       ['pc == counter', 0], ['!a', 0], ['-1', -1], ['a & 4 == 4', 1], ['a & 4 == 5', 0], ['(a & 4) == 4', 1], ['1 << 4', 16], ['[counter + x] == $3c', 1], ['0xff', 255], ['zp == 3', 0]];
     for (const [t, want] of cases) if (want === null) assert.throws(() => run(t)); else assert.equal(run(t), want, t);
@@ -227,8 +227,8 @@ class Client {
     assert.equal(vic['Character set'], '$1000 (ROM)');
     assert.match(vic.Size, /^40 columns, 25/);
     assert.match((await vars(4))['Sprite 7'], /^off, x 0/);
-    const inline = await c.req('inlineValues', { labels: ['counter', 'nosuchlabel'] });
-    assert.deepEqual(Object.keys(inline.labels), ['counter']);
+    const inline = await c.req('inlineValues', { expressions: ['[counter]', '[nosuchlabel]'] });
+    assert.deepEqual(Object.keys(inline.values), ['[counter]']);
     assert.match(inline.registers, /^A \$05  X \$/);
     await c.close();
   });

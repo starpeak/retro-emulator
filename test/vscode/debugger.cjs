@@ -277,7 +277,7 @@ exports.run = async () => {
       await stop();
     });
 
-    await test('Amiga: F5 on the source runs it without a debugger; configurations, also during a debug session', async () => {
+    await test('Amiga: F5 on the source debugs it once it is loaded; configurations, also during a debug session', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const posted = [];
       const { panel } = EmulatorPanel.active;
@@ -285,15 +285,32 @@ exports.run = async () => {
       const spy = (m) => { if (m.type === 'load') posted.push([path.basename(m.name), m.emulation.model, m.configuration]); return post(m); };
       panel.webview.postMessage = spy;
       try {
-        await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, 'amiga/demo-asm/demo.asm')), vscode.ViewColumn.One);
-        await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Amiga' });
-        await until('Amiga loaded', () => posted.length);
+        const uri = vscode.Uri.file(path.join(examples, 'amiga/demo-asm/demo.asm'));
+        await vscode.window.showTextDocument(uri, vscode.ViewColumn.One);
+        await until('language 68000', () => vscode.window.activeTextEditor?.document.languageId === 'asm68k');
+        const source = vscode.window.activeTextEditor.document;
+        const line = source.getText().split('\n').findIndex((l) => l.startsWith('showCube:'));
+        const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line, 0)));
+        vscode.debug.addBreakpoints([breakpoint]);
+        events.length = 0;
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Amiga' }));
+        assert.equal((await event('stopped', 40000)).reason, 'breakpoint');
         assert.deepEqual(posted, [['demo.adf', 'A500', 'OCS (A500)']]);
-        assert.equal(session(), undefined);
+        const frames = await top();
+        assert.deepEqual([frames[0].name, frames[0].line, frames[1].name], ['showCube', line + 1, 'irq']);
+        const { scopes } = await session().customRequest('scopes', { frameId: 1 });
+        assert.equal(scopes.length, 3);
+        assert.match((await session().customRequest('evaluate', { expression: 'frame(a5)' })).result, /0001/);
+        events.length = 0;
+        await vscode.commands.executeCommand('workbench.action.debug.stepOver');
+        assert.equal((await event('stopped')).reason, 'step');
+        assert.equal((await top())[0].line, line + 2);
+        await stop();
+        vscode.debug.removeBreakpoints([breakpoint]);
         EmulatorPanel.active.configure('AGA (A1200)');
         await until('other Amiga', () => posted.length > 1);
         assert.deepEqual(posted[1], ['demo.adf', 'A1200', 'AGA (A1200)']);
-        await sleep(3000); // until it really runs: its core has no debugger, but gets the breakpoints of the next session
+        await sleep(3000); // until it really runs: it must not get the breakpoints of the next session, which are for a C64
         // While debugging, another configuration starts a new session of the same program.
         posted.length = events.length = 0;
         assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64', program: path.join(demo, 'retro.json'), stopOnEntry: true }));

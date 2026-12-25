@@ -1,38 +1,82 @@
-// Values in the source while debugging: at the end of the line and on hover.
+// Values in the source while debugging: at the end of the line and on hover. Also decides which .asm is for the 68000.
+import * as path from 'path';
 import * as vscode from 'vscode';
+import { readManifest } from '../manifest';
 
-const LANGUAGES = ['asm6502', 'kickassembler', 'kickass', 'ca65', 'acme', 'asm', 'assembly'];
+const LANGUAGE_68000 = 'asm68k';
+const LANGUAGES = ['asm6502', LANGUAGE_68000, 'kickassembler', 'kickass', 'ca65', 'acme', 'asm', 'assembly'];
 const JUMPS = /^\s*(?:[\w!]*:\s*)?(?:jmp|jsr|b(?:cc|cs|eq|mi|ne|pl|vc|vs))\b/i;
 /** Instruction with a label as operand, after an optional label. */
 const OPERAND = /^\s*(?:[\w!]*:\s*)?([a-z]{3})\s+\(?([a-z_]\w*)/i;
 
+/** Size of an instruction, then what it accesses: name(a5), name(pc) or name. */
+const INSTRUCTION_68000 = /^\s*(?:\.?\w+:?)?\s+([a-z]+)(?:\.([bwl]))?\s+(.*)$/i;
+const JUMPS_68000 = /^(?:b(?!tst|chg|clr|set)\w+|db\w+|jmp|jsr|lea|pea|dc|ds|dcb|section|equ)$/i;
+const OPERANDS_68000 = /(?<![\w#.$(+*/-])([a-z_][\w.]*)(?:\((a[0-7]|pc)\))?(?=\s*(?:,|$))/gi;
+/** By convention these stay the same for the whole program, the others only mean something in the current line. */
+const STEADY = /^(?:a[56]|pc)$/i;
+const REGISTER_68000 = /^(?:[ad][0-7]|sp|sr|ccr|usp|pc)$/i;
+const DISPLACEMENT_68000 = /[\w.]+\((?:a[0-7]|sp)\)/i;
+
 const code = (line: string) => line.replace(/\/\/.*$|;.*$/, '');
 
+/** What to show at the end of a line: the text for the user and the expression with its value. */
+export function valuesIn(text: string, mc68000: boolean, current: boolean): { name: string; expression: string }[] {
+  if (!mc68000) {
+    const m = OPERAND.exec(text);
+    return m && !JUMPS.test(text) ? [{ name: m[2], expression: `[${m[2]}]` }] : [];
+  }
+  const m = INSTRUCTION_68000.exec(text);
+  if (!m || JUMPS_68000.test(m[1])) return [];
+  const size = { b: '', w: 'w', l: 'l' }[(m[2] ?? (/^(?:b(?:tst|chg|clr|set)|s\w\w?|tas)$/i.test(m[1]) ? 'b' : 'w')).toLowerCase() as 'b' | 'w' | 'l'];
+  return [...m[3].matchAll(OPERANDS_68000)].flatMap(([, name, register]) => {
+    if (REGISTER_68000.test(name) || (register && !current && !STEADY.test(register))) return [];
+    const place = register && !/^pc$/i.test(register) ? `${name}(${register})` : name;
+    return [{ name: place, expression: `${size}[${place}]` }];
+  });
+}
+
+/** The extension .asm belongs to the 6502, unless the retro.json next to the file says Amiga. */
+function chooseLanguage(document: vscode.TextDocument): void {
+  if (document.uri.scheme !== 'file' || !LANGUAGES.includes(document.languageId) || document.languageId === LANGUAGE_68000) return;
+  try {
+    if (readManifest(path.dirname(document.uri.fsPath))?.machine === 'amiga') void vscode.languages.setTextDocumentLanguage(document, LANGUAGE_68000);
+  } catch { /* a mistake in the retro.json is reported when the program starts */ }
+}
+
 export function registerEditorSupport(type: string): vscode.Disposable[] {
+  vscode.workspace.textDocuments.forEach(chooseLanguage);
   return [
+    vscode.workspace.onDidOpenTextDocument(chooseLanguage),
     vscode.languages.registerInlineValuesProvider(LANGUAGES, {
       async provideInlineValues(document, viewPort, context) {
         const session = vscode.debug.activeDebugSession;
         if (session?.type !== type) return [];
-        const found: { line: number; label: string }[] = [];
+        const found: { line: number; name: string; expression: string }[] = [];
+        const here = context.stoppedLocation.start.line;
         for (let n = viewPort.start.line; n <= Math.min(viewPort.end.line, document.lineCount - 1); n++) {
-          const text = code(document.lineAt(n).text);
-          const m = OPERAND.exec(text);
-          if (m && !JUMPS.test(text)) found.push({ line: n, label: m[2] });
+          found.push(...valuesIn(code(document.lineAt(n).text), document.languageId === LANGUAGE_68000, n === here).map((v) => ({ line: n, ...v })));
         }
-        const values = (await session.customRequest('inlineValues', { labels: [...new Set(found.map((f) => f.label))] }).then((v) => v, () => undefined)) as { registers: string; labels: Record<string, string> } | undefined;
-        if (!values) return []; // already running again
+        const answer = (await session.customRequest('inlineValues', { expressions: [...new Set(found.map((f) => f.expression))] }).then((v) => v, () => undefined)) as { registers: string; values: Record<string, string> } | undefined;
+        if (!answer) return []; // already running again
         const end = (line: number) => new vscode.Range(line, document.lineAt(line).text.length, line, document.lineAt(line).text.length);
         const out: vscode.InlineValue[] = found
-          .filter((f) => values.labels[f.label] !== undefined)
-          .map((f) => new vscode.InlineValueText(end(f.line), `${f.label} = ${values.labels[f.label]}`));
-        out.push(new vscode.InlineValueText(end(context.stoppedLocation.start.line), values.registers));
+          .filter((f) => answer.values[f.expression] !== undefined)
+          .map((f) => new vscode.InlineValueText(end(f.line), `${f.name} = ${answer.values[f.expression]}`));
+        out.push(new vscode.InlineValueText(end(here), answer.registers));
         return out;
       },
     }),
     vscode.languages.registerEvaluatableExpressionProvider(LANGUAGES, {
       provideEvaluatableExpression(document, position) {
         const text = document.lineAt(position).text;
+        if (document.languageId === LANGUAGE_68000) {
+          const whole = document.getWordRangeAtPosition(position, DISPLACEMENT_68000) ?? document.getWordRangeAtPosition(position, /#?(?:\$[0-9a-f]+|%[01]+)|[a-z_][\w.]*/i);
+          if (!whole || whole.start.character >= code(text).length) return undefined;
+          const m = INSTRUCTION_68000.exec(text);
+          const operands = m ? text.length - m[3].length : 0;
+          return whole.start.character < operands && whole.start.character > 0 ? undefined : new vscode.EvaluatableExpression(whole);
+        }
         const range = document.getWordRangeAtPosition(position, /#?(?:\$[0-9a-f]+|%[01]+)|[a-z_]\w*/i);
         if (!range || range.start.character >= code(text).length) return undefined; // inside a comment
         const word = document.getText(range);

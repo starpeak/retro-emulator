@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
 import { machineName, MACHINES, type Cores, type Emulation, type MachineKind } from '../core/libretro/machines';
-import { disassembleRange, flags, hex } from '../debug/disasm6502';
+import { hex } from '../debug/disasm6502';
+import { M68000, MOS6502, sized } from '../debug/cpu';
 import { describeAccess } from '../debug/access';
 import type { DataAccess, StepMode } from '../debug/protocol';
 import type { Columns } from '../core/libretro/LibretroCore';
@@ -42,7 +43,7 @@ const BREAKPOINTS: Property = {
       at: { type: 'string', description: AT },
       on: { type: 'string', enum: ['execute', 'write', 'read', 'access'], description: 'Default execute. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
       length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
-      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word; a label alone is its address. Data breakpoints also know new and old: new != old.' },
+      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
       log: { type: 'string', description: 'Logpoint: does not stop, writes this text. {expression} is replaced by its value.' },
     },
@@ -97,14 +98,15 @@ export function createTools(cores: Cores): Record<string, Tool> {
   }
 
   function listing(addr: number, offset: number, count: number): string[] {
-    const { core, symbols } = m();
+    const { symbols, core: { cpu } } = m();
     const pc = m().state().registers.pc;
-    return disassembleRange(core.readMemory(0, 0x10000), addr, offset, count).flatMap((i) => {
+    const width = cpu === MOS6502 ? 8 : 20;
+    return m().disassemble(addr, offset, count).flatMap((i) => {
       if (!i) return [];
       const label = symbols.labelAt(i.addr);
       const target = i.target !== undefined && symbols.labelAt(i.target);
       const bytes = i.bytes.map((b) => hex(b, 2)).join(' ');
-      return [...(label ? [`${label}:`] : []), `${i.addr === pc ? '>' : ' '} $${hex(i.addr, 4)}  ${bytes.padEnd(8)}  ${i.text}${target ? `  ; ${target}` : ''}`];
+      return [...(label ? [`${label}:`] : []), `${i.addr === pc ? '>' : ' '} ${cpu.address(i.addr)}  ${bytes.replace(/ /g, cpu === MOS6502 ? ' ' : '').padEnd(width)}  ${i.text}${target ? `  ; ${target}` : ''}`];
     });
   }
 
@@ -112,7 +114,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     const { registers: r, cycles, calls } = m().state();
     return [
       `PC ${place(r.pc)}`,
-      `A $${hex(r.a, 2)}  X $${hex(r.x, 2)}  Y $${hex(r.y, 2)}  SP $${hex(r.sp, 2)}  ${flags(r.p)}  raster line ${r.rasterLine}, cycle ${r.rasterCycle}, total ${cycles}`,
+      ...`${m().core.cpu.line(r)}  raster line ${r.rasterLine}, cycle ${r.rasterCycle}, total ${cycles}`.split(/  (?=A0-7|SR)/),
       ...(calls.length ? [`Calls (estimated): ${calls.slice(0, 8).map((c) => place(c.call)).join(' < ')}`] : []),
       '',
       ...source(r.pc),
@@ -148,10 +150,10 @@ export function createTools(cores: Cores): Record<string, Tool> {
 
   return {
     start: {
-      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET or Amiga without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf), then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. SuperCPU and Amiga have no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
+      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET or Amiga without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf), then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
         program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
-        symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler or cc65, VICE labels). If omitted, it is looked up next to the program.' },
+        symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
         model: { type: 'string', enum: MODELS, description: 'Variant of the computer, also without machine: ' + WITH_MODELS.map(([name, { models }]) => `${name}: ${models!.join(', ')}`).join('; ') },
@@ -215,8 +217,8 @@ export function createTools(cores: Cores): Record<string, Tool> {
           if (count > 1) {
             const { registers: g } = m().state();
             const line = m().symbols.lineAt(g.pc);
-            const text = !a.instruction && line ? source(g.pc, 0)[0].slice(8).trim() : listing(g.pc, 0, 1).at(-1)!.slice(19);
-            way.push(`  ${place(g.pc)}  ${text}  | A ${hex(g.a, 2)} X ${hex(g.x, 2)} Y ${hex(g.y, 2)} ${flags(g.p)}`);
+            const text = !a.instruction && line ? source(g.pc, 0)[0].slice(8).trim() : m().disassemble(g.pc, 0, 1)[0]!.text;
+            way.push(`  ${place(g.pc)}  ${text}  | ${m().core.cpu.line(g, true).replace(/\$/g, '').replace(/ {2}/g, ' ')}`);
           }
           const s = m().step((a.mode ?? 'over') as StepMode, Boolean(a.instruction));
           r = { ...s, frames: r.frames + s.frames, log: [...r.log, ...s.log], peak: Math.max(r.peak, s.peak) };
@@ -308,12 +310,11 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     state: { description: 'Registers, raster position, call chain and source at the current position.', properties: {}, readOnly: true, run: state },
     video: {
-      description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. As of the current raster position.',
+      description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. Amiga: the custom chips, with DMA, copper, blitter and audio. As of the current raster position.',
       properties: {},
       readOnly: true,
       run() {
         const { core } = m();
-        if (!core.chips.length) throw new Error(`The chips of the ${machineName(m().computer)} cannot be read yet.`);
         return core.chips.map((chip) => {
           const { general, sprites = [] } = readVideo(core, chip);
           const title = CHIP_NAMES[chip] + (chip === 'vdc' ? ' (addresses in its own memory, read_memory bank vdc)' : '');
@@ -322,14 +323,14 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     evaluate: {
-      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314].',
+      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314], on the Amiga l[4], w[frame(a5)].',
       properties: { expression: { type: 'string' } },
       required: ['expression'],
       readOnly: true,
       run(a) {
         const v = m().evaluate(a.expression);
-        const label = v >= 0 && v <= 0xffff && m().symbols.labelAt(v);
-        return `${v < 0 ? v : `$${hex(v, v > 0xff ? 4 : 2)} (${v})`}${label ? ` = ${label}` : ''}`;
+        const label = m().symbols.labelAt(v);
+        return `${v < 0 ? v : `${sized(v, v > 0xffff ? 4 : v > 0xff ? 2 : 1)} (${v})`}${label ? ` = ${label}` : ''}`;
       },
     },
     symbols: {
@@ -339,8 +340,8 @@ export function createTools(cores: Cores): Record<string, Tool> {
       run(a) {
         const f = (a.filter ?? '').toLowerCase();
         const list = [...m().symbols.labels].filter(([n]) => n.toLowerCase().includes(f)).sort((x, y) => x[1] - y[1]);
-        if (!list.length) return m().symbolFile ? 'No matching label.' : 'No symbol file loaded.';
-        return [...list.slice(0, 300).map(([n, v]) => `$${hex(v, 4)} ${n}`), ...(list.length > 300 ? [`… ${list.length - 300} more`] : [])].join('\n');
+        if (!list.length) return !m().symbolFile ? 'No symbol file loaded.' : m().symbols.complete ? 'No matching label.' : 'No matching label. The program is not completely in memory yet; its labels get their addresses then.';
+        return [...list.slice(0, 300).map(([n, v]) => `${m().core.cpu.address(v)} ${n}`), ...(list.length > 300 ? [`… ${list.length - 300} more`] : [])].join('\n');
       },
     },
     disassemble: {
@@ -360,9 +361,9 @@ export function createTools(cores: Cores): Record<string, Tool> {
       readOnly: true,
       run(a) {
         const start = m().address(a.at)[0];
-        const data = m().core.readMemory(start, Math.min(a.length ?? 64, 0x10000 - start), (a.bank ?? 'cpu') as MemoryBank);
+        const data = m().core.readMemory(start, Math.min(a.length ?? 64, m().core.cpu.memory - start), (a.bank ?? 'cpu') as MemoryBank);
         const rows: string[] = [];
-        for (let i = 0; i < data.length; i += 16) rows.push(`$${hex(start + i, 4)}  ${Array.from(data.subarray(i, i + 16), (b) => hex(b, 2)).join(' ')}`);
+        for (let i = 0; i < data.length; i += 16) rows.push(`${m().core.cpu.address(start + i)}  ${Array.from(data.subarray(i, i + 16), (b) => hex(b, 2)).join(' ')}`);
         return rows.join('\n');
       },
     },
@@ -379,11 +380,13 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     set_register: {
       description: 'Changes a CPU register.',
-      properties: { name: { type: 'string', enum: ['pc', 'a', 'x', 'y', 'sp', 'p'] }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
+      properties: { name: { type: 'string', enum: [...new Set([MOS6502, M68000].flatMap((c) => Object.keys(c.registers)))], description: '6502: pc, a, x, y, sp, p; Amiga: d0 to d7, a0 to a7, pc, sr, usp, ssp' }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
       required: ['name', 'value'],
       run(a) {
+        const size = m().core.cpu.registers[a.name];
+        if (!size) throw new Error(`The ${m().core.cpu.name} has no register ${a.name}.`);
         const v = m().evaluate(a.value);
-        if (v < 0 || v > (a.name === 'pc' ? 0xffff : 0xff)) throw new Error(`${a.value} does not fit into ${a.name}.`);
+        if (v < 0 || v >= 256 ** size) throw new Error(`${a.value} does not fit into ${a.name}.`);
         m().core.writeRegister(a.name, v);
         return state();
       },

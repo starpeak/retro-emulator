@@ -4,7 +4,8 @@
 
 import { t } from '../../l10n';
 import { MACHINES, machineName, type Computer, type VideoChip } from './machines';
-import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
+import { cpuOf, type Cpu, type Size } from '../../debug/cpu';
+import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason, WatchRange } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
 export interface CoreModule {
@@ -23,13 +24,19 @@ export interface CoreModule {
   _free(ptr: number): void;
   _frontend_log_callback(): number;
   _frontend_keyboard_event(fn: number, down: number, keycode: number, character: number, mods: number): void;
-  // Debugger, only in cores with our own exports (so far VICE, wasm/frontend/vice_debug.c).
+  // Debugger, only in cores with our own exports (wasm/frontend/vice_debug.c and puae_debug.c).
   _frontend_debug_state?(): number;
   _frontend_debug_halt?(): void;
   _frontend_debug_resume?(): void;
   _frontend_debug_step?(): number;
   _frontend_debug_breakpoint?(addr: number, on: number): void;
   _frontend_debug_watch?(addr: number, mode: number): void;
+  _frontend_debug_watch_range?(addr: number, len: number, mode: number): number;
+  _frontend_debug_unwatch_all?(): void;
+  _frontend_debug_section?(index: number, bytes: number, len: number): void;
+  _frontend_debug_section_found?(): number;
+  _frontend_debug_find?(from: number, bytes: number, len: number): number;
+  _frontend_debug_disassemble?(addr: number, out: number, size: number): number;
   _frontend_debug_take_accesses?(out: number): number;
   _frontend_debug_registers?(out: number): void;
   _frontend_debug_set_register?(index: number, value: number): void;
@@ -99,10 +106,15 @@ const MEMORY_SYSTEM_RAM = 2;
 /** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
 export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
 
-const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause', 'watch'];
+const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause', 'watch', 'section'];
 const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
-const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'];
-const WRITABLE_REGISTERS = 6;
+/** In the order of _frontend_debug_registers. */
+const REGISTERS: Record<string, string[]> = {
+  6502: ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'],
+  68000: [...'01234567'].map((n) => `d${n}`).concat([...'01234567'].map((n) => `a${n}`), 'pc', 'sr', 'usp', 'ssp', 'vbr', 'rasterLine', 'rasterCycle'),
+};
+const NOWHERE = 0xffffffff;
+const MAX_TEXT = 256;
 const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6 };
 
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
@@ -134,6 +146,11 @@ export class LibretroCore implements EmulatorCore {
   private readonly joystickPorts: [1 | 2, 1 | 2];
   readonly av: AvInfo;
   readonly computer: Computer;
+  readonly cpu: Cpu;
+  private readonly registers: string[];
+  /** Watched addresses of VICE: 1 read, 2 write. */
+  private watched = new Map<number, number>();
+  private sectionCount = 0;
 
   static async create(factory: CoreFactory, opts: LibretroOptions = {}): Promise<LibretroCore> {
     const log = opts.log ?? (() => {});
@@ -144,6 +161,8 @@ export class LibretroCore implements EmulatorCore {
   private constructor(private readonly M: CoreModule, opts: LibretroOptions) {
     const { FS } = M;
     this.computer = opts.computer ?? { machine: 'c64' };
+    this.cpu = cpuOf(this.computer.machine);
+    this.registers = REGISTERS[this.cpu.name];
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
     for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
@@ -284,8 +303,8 @@ export class LibretroCore implements EmulatorCore {
     this.debug('_frontend_debug_halt')();
   }
 
-  step(): void {
-    this.debug('_frontend_debug_step')();
+  step(): StopReason | null {
+    return STOP_REASONS[this.debug('_frontend_debug_step')()];
   }
 
   setBreakpoint(addr: number): void {
@@ -296,8 +315,22 @@ export class LibretroCore implements EmulatorCore {
     this.debug('_frontend_debug_breakpoint')(addr, 0);
   }
 
-  watch(addr: number, read: boolean, write: boolean): void {
-    this.debug('_frontend_debug_watch')(addr, (read ? 1 : 0) | (write ? 2 : 0));
+  watch(ranges: readonly WatchRange[]): void {
+    const mode = (r: WatchRange) => (r.read ? 1 : 0) | (r.write ? 2 : 0);
+    const { M } = this;
+    if (M._frontend_debug_unwatch_all) {
+      M._frontend_debug_unwatch_all();
+      for (const r of ranges) if (!M._frontend_debug_watch_range!(r.addr, r.len, mode(r))) throw new Error(t('Too much memory in data breakpoints.'));
+      return;
+    }
+    const watch = this.debug('_frontend_debug_watch');
+    const next = new Map<number, number>();
+    for (const r of ranges) {
+      for (let a = r.addr; a < Math.min(r.addr + r.len, this.cpu.memory); a++) next.set(a, (next.get(a) ?? 0) | mode(r));
+    }
+    for (const a of this.watched.keys()) if (!next.has(a)) watch(a, 0);
+    for (const [a, m] of next) watch(a, m);
+    this.watched = next;
   }
 
   takeAccesses(): MemoryAccess[] {
@@ -306,24 +339,71 @@ export class LibretroCore implements EmulatorCore {
     const ptr = M._malloc(MAX_ACCESSES * 5 * 4);
     try {
       return Array.from({ length: take(ptr) }, (_, i) => {
-        const [addr, write, value, old, pc] = [0, 1, 2, 3, 4].map((n) => M.getValue(ptr + (i * 5 + n) * 4, 'i32'));
-        return { addr, write: write !== 0, value, old, pc };
+        // kind: 1 write, above that the size if it is not a single byte
+        const [addr, kind, value, old, pc] = [0, 1, 2, 3, 4].map((n) => M.getValue(ptr + (i * 5 + n) * 4, 'i32') >>> 0);
+        return { addr, size: (kind >> 8 || 1) as Size, write: (kind & 1) !== 0, value, old, pc };
       });
     } finally {
       M._free(ptr);
     }
   }
 
-  /** pc, a, x, y, sp, p, plus rasterLine and rasterCycle (read-only). */
+  /**
+   * Makes the CPU halt, reason 'section', once it executes one of these parts of a program. They are recognised by their
+   * first bytes, because the operating system decides where they are. Each one is found once.
+   */
+  findSections(signatures: readonly Uint8Array[]): void {
+    const { M } = this;
+    const section = this.debug('_frontend_debug_section');
+    signatures.forEach((bytes, i) => this.withBytes(bytes, (ptr) => section(i, ptr, bytes.length)));
+    for (let i = signatures.length; i < this.sectionCount; i++) M._frontend_debug_section!(i, 0, 0);
+    this.sectionCount = signatures.length;
+  }
+
+  /** Which of them it was. */
+  sectionFound(): number {
+    return this.debug('_frontend_debug_section_found')();
+  }
+
+  /** Where these bytes are in RAM, for programs that already run. */
+  find(bytes: Uint8Array): number | undefined {
+    const at = this.withBytes(bytes, (ptr) => this.debug('_frontend_debug_find')(0, ptr, bytes.length)) >>> 0;
+    return at === NOWHERE ? undefined : at;
+  }
+
+  /** One instruction as text of the core. */
+  decode(addr: number): { length: number; text: string } {
+    const { M } = this;
+    const out = M._malloc(MAX_TEXT);
+    try {
+      const length = this.debug('_frontend_debug_disassemble')(addr, out, MAX_TEXT);
+      return { length, text: M.UTF8ToString(out) };
+    } finally {
+      M._free(out);
+    }
+  }
+
+  private withBytes<T>(bytes: Uint8Array, use: (ptr: number) => T): T {
+    const ptr = this.M._malloc(bytes.length || 1);
+    try {
+      this.M.HEAPU8.set(bytes, ptr);
+      return use(ptr);
+    } finally {
+      this.M._free(ptr);
+    }
+  }
+
+  /** Those that can be written are in {@link Cpu.registers}; plus rasterLine, rasterCycle and on the Amiga vbr. */
   readRegisters(): Registers {
     const { M } = this;
     const read = this.debug('_frontend_debug_registers');
     this.halt();
-    const ptr = M._malloc(REGISTERS.length * 4);
+    const ptr = M._malloc(this.registers.length * 4);
     try {
       read(ptr);
       const regs: Registers = { pc: 0 };
-      REGISTERS.forEach((name, i) => { regs[name] = M.getValue(ptr + i * 4, 'i32'); });
+      this.registers.forEach((name, i) => { regs[name] = M.getValue(ptr + i * 4, 'i32') >>> 0; });
+      regs.sp ??= regs.a7;
       return regs;
     } finally {
       M._free(ptr);
@@ -331,8 +411,8 @@ export class LibretroCore implements EmulatorCore {
   }
 
   writeRegister(name: string, value: number): void {
-    const index = REGISTERS.indexOf(name);
-    if (index < 0 || index >= WRITABLE_REGISTERS) throw new Error(t('Register {0} cannot be written.', name));
+    const index = this.registers.indexOf(name === 'sp' && this.cpu.bigEndian ? 'a7' : name);
+    if (index < 0 || !(name in this.cpu.registers)) throw new Error(t('Register {0} cannot be written.', name));
     this.debug('_frontend_debug_set_register')(index, value);
   }
 
@@ -391,7 +471,7 @@ export class LibretroCore implements EmulatorCore {
   readMemory(addr: number, len: number, bank: MemoryBank = 'cpu'): Uint8Array {
     const { M } = this;
     if (M._frontend_debug_peek) {
-      if (addr < 0 || addr + len > 0x10000) throw new RangeError(t('Address outside of $0000 to $FFFF'));
+      this.checkRange(addr, len);
       const out = M._malloc(len || 1);
       try {
         M._frontend_debug_peek(BANKS[bank], addr, len, out);
@@ -406,15 +486,15 @@ export class LibretroCore implements EmulatorCore {
     return M.HEAPU8.slice(ptr + addr, ptr + addr + len);
   }
 
+  private checkRange(addr: number, len: number): void {
+    if (addr < 0 || addr + len > this.cpu.memory) throw new RangeError(t('Outside of memory: {0}', this.cpu.address(Math.max(addr, 0))));
+  }
+
   writeMemory(addr: number, data: Uint8Array, bank: MemoryBank = 'ram'): void {
     if (bank !== 'ram') {
-      const { M } = this;
       const poke = this.debug('_frontend_debug_poke');
-      if (addr < 0 || addr + data.length > 0x10000) throw new RangeError(t('Address outside of $0000 to $FFFF'));
-      const ptr = M._malloc(data.length || 1);
-      M.HEAPU8.set(data, ptr);
-      poke(BANKS[bank], addr, data.length, ptr);
-      M._free(ptr);
+      this.checkRange(addr, data.length);
+      this.withBytes(data, (ptr) => poke(BANKS[bank], addr, data.length, ptr));
       return;
     }
     const { ptr, size } = this.ram();

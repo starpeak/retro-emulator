@@ -1,6 +1,7 @@
 // Between debug adapter (extension host) and DebugController (next to the core).
 import type { MemoryAccess, MemoryBank, Registers } from '../core/EmulatorCore';
-import type { VideoChip } from '../core/libretro/machines';
+import type { MachineKind, VideoChip } from '../core/libretro/machines';
+import type { Instruction } from './disasm6502';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 import type { Expr } from './expression';
 
@@ -23,6 +24,7 @@ export interface DataBreakpointSpec extends BreakpointSpec {
 export type DataAccess = 'read' | 'write' | 'readWrite';
 
 export type DebugRequest =
+  /** Answer: the MachineKind that runs, if any. */
   | { op: 'attach' }
   /** Removes breakpoints, the computer keeps running. */
   | { op: 'detach' }
@@ -32,6 +34,12 @@ export type DebugRequest =
    * the memory test of the KERNAL writes everywhere; null: a while after loading.
    */
   | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null }
+  /**
+   * The operating system decides where the parts of the program are. As soon as the CPU gets to one of them, the event
+   * 'section' follows and the computer waits for 'located'. running: look for them in memory, too; answer: where.
+   */
+  | { op: 'sections'; signatures: Uint8Array[]; running?: boolean }
+  | { op: 'located' }
   | { op: 'continue' }
   | { op: 'pause' }
   /**
@@ -48,21 +56,34 @@ export type DebugRequest =
   | { op: 'scriptBreakpoints'; lines: number[] }
   | { op: 'state' }
   | { op: 'read'; addr: number; len: number; bank?: MemoryBank }
+  /** Several pieces of memory at once; answer: Uint8Array[] */
+  | { op: 'cells'; list: [addr: number, len: number][] }
+  /** Answer: number[] */
+  | { op: 'evaluate'; list: Expr[] }
+  /** starts: places before addr where an instruction is known to begin. Answer: DisassembledCode */
+  | { op: 'disassemble'; addr: number; offset: number; count: number; starts?: number[] }
   | { op: 'write'; addr: number; data: Uint8Array }
   | { op: 'register'; name: string; value: number };
+
+/** undefined: outside of the address space */
+export type DisassembledCode = (Instruction | undefined)[];
+export type AttachedTo = MachineKind | undefined;
 
 export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'data';
 
 export type DebugEvent =
+  /** The first instruction of a part of the program is at entry; the computer waits. */
+  | { event: 'section'; index: number; entry: number }
   /** The test is over; after a failure the computer is halted, reason 'test'. */
   | { event: 'script'; failure?: ScriptFailure }
   | { event: 'stopped'; reason: StopCause; access?: MemoryAccess } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
 
 /** Call site of a subroutine, found on the stack. */
 export interface CallFrame {
-  /** address of the JSR */
+  /** address of the JSR or BSR */
   call: number;
-  target: number;
+  /** missing if it depended on registers */
+  target?: number;
   ret: number;
   /** stack pointer after the return */
   sp: number;

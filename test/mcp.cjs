@@ -125,6 +125,20 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal((await raw('screenshot', { scale: 1 })).content.length, 1);
     await fails('start', { columns: 60 }, /must be one of 40, 80, both/);
   });
+  await test('Amiga: breakpoints before the program is in memory, steps, disassembly, custom chips', async () => {
+    const program = path.join(root, 'examples', 'amiga', 'demo-asm', 'retro.json');
+    const text = await call('start', { program, breakpoints: [{ at: 'showCube' }, { at: 'w[0]', on: 'write', log: 'x' }] });
+    assert.match(text, /demo\.adf started on an Amiga 500, configuration "OCS \(A500\)"\. Symbols: demo\.dbg, \d+ labels/);
+    assert.match(text, /Stopped at breakpoint[^]*PC \$\w+ showCube \(demo\.asm:\d+\)[^]*Calls \(estimated\): \$\w+ irq[^]*> +\d+  showCube: tst\.b ready\(a5\)/);
+    assert.match(await call('evaluate', { expression: 'w[frame(a5)]' }), /^\$01 \(1\)/);
+    assert.match(await call('disassemble', { at: 'irq', count: 2 }), /irq:\n  \$\w+  48E7FFFE +movem\.l d0-d7\/a0-a6,-\(a7\)\n  \$\w+  4BFA\w{4} +lea\.l \$\w+\(pc\),a5  ; END/);
+    assert.match(await call('step', { mode: 'over', count: 3 }), /Path:\n  \$\w+ showCube \(demo\.asm:\d+\)  showCube: tst\.b ready\(a5\)  \| D0 /);
+    assert.match(await call('breakpoints', { list: [{ at: 'draw(a5)', on: 'write', length: 2 }] }), /write to \$\w+/);
+    assert.match(await call('run', { frames: 500 }), /Stopped at data breakpoint[^]*written: \$0000 → \$0001 by \$\w+ showCube/);
+    assert.match(await call('video', {}), /^Custom chips\nMode: .*\nWindow: 320 x 256 from line 44\n[^]*INTENA: \$4020 VERTB INTEN\n/);
+    await fails('start', { program, breakpoints: [{ at: 'nowhere' }] }, /Unknown: nowhere/);
+  });
+
   await test('Other machines: chosen, by model or by retro.json', async () => {
     assert.match(await call('start', { machine: 'vic20' }), /BASIC started on a VIC-20/);
     assert.match(await call('screen_text', {}), /\|\*{4} CBM BASIC V2 \*{4}\|/); // 22 columns
@@ -138,9 +152,12 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.match(await call('video', {}), /^TED\n/);
     await fails('start', { machine: 'atari' }, /must be one of c64, scpu64, c128, vic20/);
     await fails('start', { machine: 'c64', model: 'A1200' }, /the C64 has C64, C64C, SX-64/);
-    assert.match(await call('start', { model: 'A1200' }), /Kickstart started on an Amiga 1200\. No debugger for this one yet/);
+    assert.match(await call('start', { model: 'A1200' }), /Kickstart started on an Amiga 1200\. No symbol file/);
     assert.match(await call('mouse', { dx: 20, dy: 10, buttons: ['left'] }), /No stop after 5 frames/);
-    await fails('state', {}, /There is no debugger for the Amiga 1200 yet/);
+    assert.match(await call('state', {}), /^PC \$[0-9A-F]{6}.*\nD0-7 .*\nA0-7 .*\nSR \$/);
+    await fails('set_register', { name: 'x', value: '1' }, /The 68000 has no register x/);
+    assert.match(await call('start', { machine: 'scpu64' }), /No debugger for this one yet/);
+    await fails('state', {}, /There is no debugger for the C64 \+ SuperCPU yet/);
     await fails('mouse', { dx: 1, dy: 'x' }, /dy/);
     assert.match(await call('start', { program: path.join(root, 'examples', 'c64', 'demo-asm', 'retro.json'), configuration: 'C64C (SID 8580)' }), /demo\.prg started on a C64C, configuration "C64C \(SID 8580\)"/);
   });

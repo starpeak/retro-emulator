@@ -1,7 +1,7 @@
 # retro-emulator
 
 VS Code extension that emulates the computers of Commodore (C64, also with SuperCPU, C128, VIC-20, C16, C116, Plus/4,
-PET and Amiga), with debugger (8-bit computers), tests and MCP server. Working title. License: GPL-3.0-or-later (because of the emulator cores).
+PET and Amiga), with debugger, tests and MCP server. Working title. License: GPL-3.0-or-later (because of the emulator cores).
 
 - `src/panel/`, `src/webview/` emulator tab
 - `src/core/` interface `EmulatorCore`, adapter for the libretro cores
@@ -23,7 +23,7 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ or LHA (WHDLoad).
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
-  all of them, except that the Amiga and the SuperCPU have no debugger yet: F5 just runs their programs.
+  all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
 - C128: both video chips always run; the toolbar shows the picture of the VIC-II (40 columns), the VDC (80 columns)
   or both at the same time. Not covered: the Z80, so no debugging in CP/M.
@@ -115,7 +115,9 @@ program shows the boot screen.
   `RETRO_EMULATOR_KICKSTARTS`; the right version is found by content. So far this is only tested with made-up files, not
   with a real ROM.
 - **Mouse:** a click on the picture catches the pointer, Esc releases it. It is in port 1, the joystick in port 2.
-- **No debugger yet**: no breakpoints, registers or test files (`*.c64test`).
+- **Debugger:** see [below](#debugging). With source for disks of our assembler
+  [scripts/asm68k.mjs](scripts/asm68k.mjs), which writes `demo.adf` and `demo.dbg`; for all other programs registers,
+  memory and disassembly.
 
 What `retro.json` can change besides the model:
 
@@ -166,6 +168,7 @@ given with `symbols`:
 | KickAssembler | `-debugdump` | `.dbg` | yes |
 | cc65 | `ca65 -g`, `ld65 --dbgfile` | `.dbg` | yes |
 | ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
+| asm68k (Amiga) | `node scripts/asm68k.mjs demo.asm` | `.dbg` | yes |
 
 - Steps skip interrupts and subroutines without source (KERNAL). A breakpoint in an interrupt routine
   does stop.
@@ -177,12 +180,28 @@ given with `symbols`:
 - Expressions work in watch, debug console, conditions and logpoints (`X is {x}`):
   `a == $05 && [counter] > 3`. A label is its address, `[counter]` the byte there, `w[$0314]` the word.
   Hit count: `5` from the fifth time on, `% 50` every fiftieth time.
-- The call list is estimated: the 6502 has no stack frames, so return addresses are searched.
+- The call list is estimated: there are no stack frames, so return addresses are searched on the stack.
 - **Data breakpoints** answer "who writes to this address?": right-click a symbol or VIC register in the variables view
   and choose "Break on Value Change" (every write counts, even of the same value), "… Read" or "… Access"; or add an
   address with the button in the breakpoints view. The computer halts behind the instruction; the debug console names it,
   with the old and the new value. Conditions also know `new` and `old`: `new != old`. They are off while a program is
   loading, because the memory test of the KERNAL writes everywhere. Only the CPU is watched, not the video chip.
+
+### Amiga
+
+- The operating system decides where a program is in memory. Breakpoints therefore stay grey until the program is there,
+  and "Break on start" halts in the boot block. `section NAME` in the source marks every part that is loaded on its own;
+  it is recognised by its first 16 bytes.
+- Expressions: `d0`, `d0.w`, `a5`, `sr`; `[x]` byte, `w[x]` word, `l[x]` longword; `w[frame(a5)]` as in the source, with
+  constants such as `frame = 0`. Values are unsigned, only `d0 == -1` is understood.
+- Hovering `frame(a5)` shows address, byte, word and longword; at the end of the lines are the values behind `a5` and
+  `a6`, in the current line those of all registers.
+- The variables view has the custom chips: display mode, DMA, interrupts, copper lists, blitter, audio, colours, sprites;
+  also what the CPU cannot read. On AGA the colours are the first 32 with 12 bits.
+- `.asm` files get the language "68000 Assembler" if the `retro.json` next to them says `"machine": "amiga"`; `.m68k` and
+  `.68k` always.
+- Data breakpoints see only the CPU, not blitter, copper or disk.
+- Not covered: debug information of vasm or gcc, and programs started from Workbench.
 
 To try it, open a source file and press F5:
 
@@ -197,7 +216,7 @@ To try it, open a source file and press F5:
 | [examples/c16/demo-bas](examples/c16/demo-bas/demo.bas) | the graphics and sound commands of BASIC 3.5 |
 | [examples/pet/demo-asm](examples/pet/demo-asm/demo.asm) | CBM 8032: plasma in 80 columns, melody on the CB2 line; with tests |
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
-| [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube. Runs without debugger |
+| [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
 
 ## Testing programs
 
@@ -228,7 +247,7 @@ the SYS line; without one, shortly after the start).
 | `run to label`, `run to main.asm:42` | until the program gets there |
 | `run until [state] == 2` | checked after every frame |
 | `call sub a=5 x=$10` | registers are optional; interrupts keep running |
-| `set x = 3`, `set [addr] = 3`, `set w[addr] = $1234`, `set bytes addr = 1 2 $ff` | registers and memory |
+| `set x = 3`, `set [addr] = 3`, `set w[addr] = $1234`, `set l[addr] = 1`, `set bytes addr = 1 2 $ff` | registers and memory |
 | `type "run\n"` | special keys in braces: `{F1}`, `{HOME}`, `{ESC}`, `{HELP}` |
 | `joystick 2 up fire for 10 frames` | 10 frames and the usual port if omitted (1 on the VIC-20, otherwise 2), then released |
 | `expect [lives] == 2`, `expect a < 5 && x == 0` | expressions as in the debugger |
@@ -245,6 +264,9 @@ the SYS line; without one, shortly after the start).
   routine that `call` starts. If the test fails, the computer halts at that line, so that you can look at memory and
   registers; continuing ends the test.
 - If `retro.json` has `configurations`, every test runs in each of them.
+- Amiga: a test starts at the first instruction of the last `section`; registers are `d0` to `d7`, `a0` to `a7`, `pc`,
+  `sr`, `usp` and `ssp`: `call add d0=5`. There is no text screen to compare. While the program has not taken over the
+  computer yet, `cycles` includes the interrupts of the system.
 - Without VS Code, also for CI: `node out/test/cli.js main.c64test`, with `--configuration NAME` in only one. Exit code 1 if something fails.
 
 ## MCP server
@@ -272,7 +294,7 @@ absolute path to this repo:
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
     npm test
-    npm run build:amiga-demo   # assembles examples/amiga with scripts/asm68k.mjs, a small 68000 assembler
+    npm run build:amiga-demo   # assembles examples/amiga with scripts/asm68k.mjs, a small 68000 assembler; also demo.dbg
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`

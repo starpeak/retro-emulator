@@ -49,5 +49,5 @@ test, the same code runs in the emulator tab; the debug adapter shows the test a
 - Cost: the tests run the built program and do not assemble it. They warn if a source is newer.
 - A test behaves the same in the test run and in the debugger, down to the frame.
 - Debugging loads the program anew for every test instead of returning to a saved state, which takes longer.
-- Follow-up: move the parser to retro-tools, the same for the Amiga.
+- Follow-up: move the parser to retro-tools. The same format works for the Amiga (ADR-EMU-0012).
 - Affects **retro-tools**

@@ -63,7 +63,7 @@
         },
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(prg|d64|crt)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@91"
         }
       ],
@@ -76,7 +76,7 @@
       "editor/title/run": [
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(asm|s|a65)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(asm|s|a65|m68k|68k)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@1"
         },
         {
@@ -107,6 +107,17 @@
         "configuration": "./language-configuration.json"
       },
       {
+        "id": "asm68k",
+        "aliases": [
+          "68000 Assembler"
+        ],
+        "extensions": [
+          ".m68k",
+          ".68k"
+        ],
+        "configuration": "./asm68k-configuration.json"
+      },
+      {
         "id": "c64test",
         "aliases": [
           "C64 Test"
@@ -120,6 +131,9 @@
     "breakpoints": [
       {
         "language": "asm6502"
+      },
+      {
+        "language": "asm68k"
       },
       {
         "language": "kickassembler"
@@ -149,6 +163,7 @@
         "label": "Retro Emulator",
         "languages": [
           "asm6502",
+          "asm68k",
           "kickassembler",
           "kickass",
           "ca65",
@@ -224,6 +239,11 @@
         "path": "./syntaxes/asm6502.tmLanguage.json"
       },
       {
+        "language": "asm68k",
+        "scopeName": "source.asm68k",
+        "path": "./syntaxes/asm68k.tmLanguage.json"
+      },
+      {
         "language": "c64test",
         "scopeName": "source.c64test",
         "path": "./syntaxes/c64test.tmLanguage.json"
@@ -254,7 +274,7 @@
     "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/hardware.cjs && node test/manifest.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/amiga-debugger.cjs && node test/hardware.cjs && node test/manifest.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh",
     "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm"

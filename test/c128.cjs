@@ -39,11 +39,11 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
     assert.equal(core.framebuffer().length, width * height * 4);
     assert.deepEqual([screenRows(core).length, screenRows(core)[0].length], [25, 80]);
     core.columns(40);
-    core.watch(0xa2, false, true); // clock of the KERNAL
+    core.watch([{ addr: 0xa2, len: 1, read: false, write: true }]); // clock of the KERNAL
     assert.equal(core.runFrame(), 'watch');
     const [a] = core.takeAccesses();
     assert.deepEqual([a.addr, a.write, a.value], [0xa2, true, (a.old + 1) & 255]);
-    core.watch(0xa2, false, false);
+    core.watch([]);
     const snap = core.saveSnapshot();
     const before = core.readRegisters();
     run(core, 20);

@@ -10,6 +10,7 @@ const { nodeCores } = require('../out/headless/nodeCores');
 const { DIRECTIONS } = require('../out/input/joystick');
 const { DebugController } = require('../out/debug/DebugController');
 const { screenRows } = require('../out/debug/screen');
+const { banksOf, describeVideo } = require('../out/debug/video');
 const { findKickstart } = require('../out/kickstart');
 const { runTestFile } = require('../out/test/runner');
 
@@ -85,7 +86,7 @@ const PORTS = `
     const seen = {};
     for (const configuration of ['OCS (A500)', 'ECS (A600)', 'AGA (A1200)']) {
       const m = await start({ program: path.join(demo, 'retro.json'), configuration });
-      const { peak } = m.run(400);
+      const { peak } = m.run(850);
       assert.ok(peak > 0.2, `${configuration}: peak ${peak}`);
       // AROS writes to VPOSW on OCS; without wasm/patches/puae-sound-clock.patch the sound then has half the rate.
       m.core.takeAudio();
@@ -102,7 +103,12 @@ const PORTS = `
       m.loadSnapshot('here');
       m.run(1);
       assert.equal(m.core.frameSize().width, 720);
-      assert.throws(() => m.state(), /There is no debugger for the Amiga (500|600|1200) yet/);
+      const chips = describeVideo('custom', banksOf('custom').map((v) => m.core.readMemory(v.addr, v.len, v.bank))).general;
+      const value = (name) => chips.find((c) => c.name === name).value;
+      assert.match(value('DMACON'), /AUD0 AUD1 AUD2 (AUD3 )?SPRITE BLITTER COPPER BITPLANE DMA/);
+      assert.equal(value('Copper 1'), m.core.cpu.address(m.evaluate('END + copper')));
+      assert.equal(value('INTENA'), '$4020 VERTB INTEN');
+      assert.match(value('Audio 0'), /^on, \$\w{6}, 16 words, period \d+, volume \d+$/);
       assert.throws(() => screenRows(m.core), /no text screen/);
     }
     assert.ok(seen.OCS > 40 && seen.OCS < 200 && seen.ECS < 200, JSON.stringify(seen));

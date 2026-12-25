@@ -344,6 +344,7 @@ function togglePause(): void {
 function reset(): void {
   debug.resume();
   core?.reset(true);
+  debug.lookForSections();
 }
 
 function setDriveLed(on: boolean): void {

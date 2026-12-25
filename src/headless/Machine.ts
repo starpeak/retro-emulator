@@ -9,7 +9,7 @@ import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
 import type { MemoryAccess } from '../core/EmulatorCore';
-import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, StepMode, StopCause } from '../debug/protocol';
+import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, DisassembledCode, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression } from '../debug/expression';
 import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { Keyboard } from '../input/Keyboard';
@@ -45,6 +45,7 @@ export class Machine {
   private scriptEnd: { failure?: ScriptFailure } | undefined;
   private readonly controller = new DebugController((e) => {
     if (e.event === 'stopped') { this.stop = e.reason; this.access = e.access; }
+    else if (e.event === 'section') this.sectionReached(e.index, e.entry);
     else if (e.event === 'script') this.scriptEnd = { failure: e.failure };
     else if (e.event === 'log') {
       this.log.push(...e.lines.map((l) => l.text));
@@ -53,21 +54,26 @@ export class Machine {
   });
   private keyboard = new Keyboard(() => {});
   private readonly snapshots = new Map<string, Uint8Array>();
+  /** What to do while the operating system loads the program, see start. */
+  private loading: { entry: boolean | 'try'; breakpoints?: () => Breakpoints; error?: Error } | undefined;
   symbols = new SymbolTable();
   symbolFile: string | undefined;
   program: string | undefined;
   /** the variant of the retro.json that runs */
   configuration: string | undefined;
 
-  private constructor(readonly core: LibretroCore) {}
+  private constructor(readonly core: LibretroCore) {
+    this.symbols = new SymbolTable([], [], { cpu: core.cpu });
+  }
 
   get computer(): Computer { return this.core.computer; }
 
   /**
    * Starts and runs to the BASIC prompt, until the program is loaded or to the first stop.
-   * breakpoints is called once the symbols are loaded.
+   * breakpoints is called once the symbols are loaded; if the operating system decides where the program is, once its
+   * last part is in memory, or earlier if the breakpoints need no labels from there.
    */
-  static async start(cores: Cores, opts: { program?: string; /** variant of the retro.json */ configuration?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
+  static async start(cores: Cores, opts: { program?: string; /** variant of the retro.json */ configuration?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': where tests begin; without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
     const { program, manifest } = opts.program ? resolveProgram(opts.program, opts.configuration) : { program: undefined, manifest: undefined };
     const { program: _p, symbols: _s, configuration, configurations: _c, ...emulation } = manifest ?? {};
     const name = program && path.basename(program);
@@ -81,28 +87,59 @@ export class Machine {
     m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
     m.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
+    const parts = core.canDebug ? m.symbols.sections : [];
     const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
       if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
       entry = core.canDebug ? programStart : undefined;
-      if (entry === undefined && opts.entry !== 'try') throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code.');
+      if (entry === undefined && opts.entry !== 'try' && !parts.length) throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code, on the Amiga a disk with a file for the debugger.');
     }
     m.controller.setCore(core);
-    m.controller.handle({ op: 'breakpoints', ...(opts.breakpoints?.(m) ?? { list: [], data: [] }), entry: entry ?? null, start: (core.canDebug ? programStart : undefined) ?? null });
+    if (parts.length) {
+      m.loading = { entry: opts.entry ?? false, breakpoints: opts.breakpoints && (() => opts.breakpoints!(m)) };
+      m.controller.handle({ op: 'sections', signatures: parts.map((s) => s.signature) });
+    }
+    m.controller.handle({ op: 'breakpoints', ...((!parts.length && opts.breakpoints?.(m)) || { list: [], data: [] }), entry: entry ?? null, start: (core.canDebug ? programStart : undefined) ?? null });
     let started = false;
     let ready = 0;
     const boot = BOOT_FRAMES[computer.machine] ?? OTHER_BOOT_FRAMES;
     const autostart = data !== undefined && computer.machine !== 'amiga'; // the Amiga starts disks by itself
-    const result = m.advance(autostart ? LOAD_LIMIT : boot, (frame) => {
+    const result = m.advance(autostart || parts.length ? LOAD_LIMIT : boot, (frame) => {
+      if (parts.length) {
+        if (m.loading?.error) throw m.loading.error;
+        ready = m.symbols.complete ? ready + 1 : 0;
+        return ready > START_FRAMES;
+      }
       if (!autostart) return false;
       started ||= core.autostartBusy;
       // Wait for the autostart to begin and to end, then give the program a moment to start.
       ready = frame > 20 && !core.autostartBusy ? ready + 1 : 0;
       return entry === undefined && ready > START_FRAMES;
     });
+    if (m.loading?.error) throw m.loading.error;
+    if (parts.length && !result.stop && !m.symbols.complete) result.log.push('Note: the program did not start. Does the file for the debugger belong to this disk?');
     if (autostart && !started) result.log.push('Note: the autostart did not begin. Does the program have the right format?');
     return { machine: m, result };
+  }
+
+  /** The CPU is at the first instruction of a part of the program: from now on its labels have addresses. */
+  private sectionReached(index: number, entry: number): void {
+    this.symbols = this.symbols.located(index, entry);
+    const { loading } = this;
+    const { complete } = this.symbols;
+    let set: Breakpoints = { list: [], data: [] };
+    if (loading?.breakpoints) {
+      try {
+        set = loading.breakpoints();
+      } catch (e) {
+        if (complete) loading.error = e as Error; // otherwise a label may still follow
+      }
+    }
+    const begin = loading !== undefined && (loading.entry === 'try' ? complete : loading.entry && index === 0);
+    if (loading && (loading.breakpoints || begin)) this.controller.handle({ op: 'breakpoints', ...set, ...(begin && { entry }) });
+    if (complete && !loading?.error) this.loading = undefined;
+    this.controller.handle({ op: 'located' });
   }
 
   run(frames: number): RunResult {
@@ -136,7 +173,12 @@ export class Machine {
   }
 
   setBreakpoints(b: Breakpoints): void {
+    if (this.loading) this.loading.breakpoints = undefined;
     this.controller.handle({ op: 'breakpoints', ...b });
+  }
+
+  disassemble(addr: number, offset: number, count: number): DisassembledCode {
+    return this.controller.handle({ op: 'disassemble', addr, offset, count, starts: this.symbols.startsBefore(addr, -offset) }) as DisassembledCode;
   }
 
   state(): DebugState {
@@ -145,7 +187,7 @@ export class Machine {
 
   evaluate(text: string): number {
     const regs = this.core.readRegisters(); // also before the first stop, for breakpoints at the start
-    return evaluateExpression(parseExpression(text, this.symbols.labels), { reg: (n) => regs[n], byte: (a) => this.core.readMemory(a, 1)[0] });
+    return evaluateExpression(parseExpression(text, this.symbols), { reg: (n) => regs[n], read: (a, len) => this.core.readMemory(a, len) }, this.core.cpu);
   }
 
   /** Label, $address, expression or source line (demo.asm:42); a line can have several addresses. */
@@ -153,19 +195,19 @@ export class Machine {
     const line = this.symbols.sourceLine(at);
     if (line) return line;
     const v = this.evaluate(at);
-    if (v < 0 || v > 0xffff) throw new Error(t('Outside of memory: {0}', at));
+    if (v < 0 || v >= this.core.cpu.memory) throw new Error(t('Outside of memory: {0}', at));
     return [v];
   }
 
   breakpoint(at: string, conditions: ConditionInput = {}): BreakpointSpec[] {
-    const extra = parseConditions(conditions, this.symbols.labels);
+    const extra = parseConditions(conditions, this.symbols);
     return this.address(at).map((addr) => ({ addr, ...extra }));
   }
 
   dataBreakpoint(at: string, access: DataAccess, len: number, conditions: ConditionInput = {}): DataBreakpointSpec {
     const [addr] = this.address(at);
-    if (addr + len > 0x10000) throw new Error(t('Outside of memory: {0}', at));
-    return { addr, len, access, ...parseConditions(conditions, this.symbols.labels, ACCESS_NAMES) };
+    if (addr + len > this.core.cpu.memory) throw new Error(t('Outside of memory: {0}', at));
+    return { addr, len, access, ...parseConditions(conditions, this.symbols, ACCESS_NAMES) };
   }
 
   /** Plays the steps of a test; returns the failure, if any. */

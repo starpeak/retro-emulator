@@ -15,7 +15,7 @@ export type Step = { line: number } & (
   | { do: 'runUntil'; condition: string; frames: number }
   | { do: 'call'; at: string; registers: [string, string][]; frames: number }
   | { do: 'setRegister'; name: string; value: string }
-  | { do: 'setMemory'; at: string; word: boolean; value: string }
+  | { do: 'setMemory'; at: string; /** bytes */ size: 1 | 2 | 4; value: string }
   | { do: 'setBytes'; at: string; bytes: number[] }
   | { do: 'type'; text: string }
   | { do: 'joystick'; /** omitted: the usual one of the computer */ port?: 1 | 2; directions: string[]; frames: number }
@@ -31,7 +31,7 @@ export interface TestFile { program?: string; symbols?: string; setup: Step[]; t
 
 /** Frames until "run to", "run until" and "call" give up: ten seconds. */
 export const DEFAULT_LIMIT = 500;
-const REGISTER = 'pc|a|x|y|sp|p';
+const REGISTER = 'pc|a|x|y|sp|p|[ad][0-7]|sr|usp|ssp';
 
 class Problem extends Error { constructor(readonly code: FormatError['code'], readonly detail: string) { super(code); } }
 
@@ -72,7 +72,7 @@ function parseStep(text: string): StepBody {
   }
   if ((m = /^set\s+bytes\s+(.+?)\s*=\s*(.+)$/.exec(text))) return { do: 'setBytes', at: m[1], bytes: bytes(m[2]) };
   if ((m = new RegExp(`^set\\s+(${REGISTER})\\s*=(?!=)\\s*(.+)$`, 'i').exec(text))) return { do: 'setRegister', name: m[1].toLowerCase(), value: m[2] };
-  if ((m = /^set\s+(w?)\[(.+?)\]\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setMemory', at: m[2], word: Boolean(m[1]), value: m[3] };
+  if ((m = /^set\s+([wl]?)\[(.+?)\]\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setMemory', at: m[2], size: ({ '': 1, w: 2, l: 4 } as const)[m[1].toLowerCase() as '' | 'w' | 'l'], value: m[3] };
   if ((m = /^type\s+(.+)$/.exec(text))) return { do: 'type', text: quoted(m[1]) };
   if ((m = /^joystick(?:\s+([12]))?((?:\s+(?:up|down|left|right|fire))+)(?:\s+for\s+(\d+)(?:\s+frames?)?)?$/.exec(text))) {
     return { do: 'joystick', port: m[1] ? (Number(m[1]) as 1 | 2) : undefined, directions: m[2].trim().split(/\s+/), frames: Number(m[3] ?? 10) };

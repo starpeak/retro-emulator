@@ -78,13 +78,19 @@ vic20() { vice_core xvic __XVIC__ vic20; }
 superc64() { vice_core xscpu64 __XSCPU64__ scpu64 vicii c64; } # C64 with SuperCPU, without debugger
 plus4() { vice_core xplus4 __XPLUS4__ plus4; } # also C16 and C116
 
+PUAE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch_range","_frontend_debug_unwatch_all","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_section","_frontend_debug_section_found","_frontend_debug_find","_frontend_debug_disassemble"'
+
 puae() {
   patch_core puae libretro-uae
   rm -f libretro-uae/puae_libretro_emscripten.bc libretro-uae/puae_libretro_emscripten.wasm
   (cd libretro-uae && emmake make platform=emscripten STATIC_LINKING_LINK=1 -j"$JOBS")
   cp libretro-uae/puae_libretro_emscripten.bc "$BUILD/puae.a"
   common puae libretro-uae/libretro-common
-  link puae "$BUILD/puae.a" "$BUILD/puae-common.a"
+  U=libretro-uae
+  emcc -O3 -std=gnu99 -DINLINE=inline -D__LIBRETRO__ -DUSE_LIBRETRO_VFS -DHAVE_MEMALIGN -DHAVE_ASPRINTF -DHAVE_ZLIB -DHAVE_7ZIP \
+    -D_7ZIP_ST -DWITH_MPEG2 -DWITH_CHD -I$U/sources/src -I$U/sources/src/include -I$U -I$U/retrodep -I$U/libretro \
+    -I$U/deps/libz -I$U/deps/7zip -I$U/libretro-common/include -c frontend/puae_debug.c -o "$BUILD/puae_debug.o"
+  EXTRA="$PUAE_EXPORTS" link puae "$BUILD/puae_debug.o" "$BUILD/puae.a" "$BUILD/puae-common.a"
 }
 
 for core in "${@:-vice}"; do "$core"; done
