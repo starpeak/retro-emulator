@@ -1,0 +1,25 @@
+diff --git a/sources/src/memory.c b/sources/src/memory.c
+index 92e4e54..9b67b99 100644
+--- a/sources/src/memory.c
++++ b/sources/src/memory.c
+@@ -1774,6 +1774,20 @@ static bool load_kickstart_replacement(void)
+ 	kickmem_bank.mask = ROM_SIZE_512 - 1;
+ 	read_kickstart(f, kickmem_bank.baseaddr, ROM_SIZE_512, 1, 0);
+ 
++#ifdef __LIBRETRO__
++	/* AROS closes the display window at the top of its copper list with DIWSTRT $0181 and DIWSTOP $0281, which needs DIWHIGH.
++	   OCS has none: there the window is open from line 1 on, so bitplane DMA runs while the copper sets the pointers, and one of
++	   them is lost. With line 255 as the start it stays closed until the list of the screen sets its own. */
++	static const uae_u8 window[] = { 0x31, 0x7c, 0x01, 0x81, 0x00, 0x22, 0x31, 0x7c, 0x00, 0x90, 0x00, 0x24, 0x31, 0x7c, 0x02, 0x81, 0x00, 0x26 };
++	for (int i = 0; i + (int)sizeof window <= ROM_SIZE_512; i += 2) {
++		if (memcmp(kickmem_bank.baseaddr + i, window, sizeof window))
++			continue;
++		kickmem_bank.baseaddr[i + 2] = 0xff;
++		kickstart_fix_checksum(kickmem_bank.baseaddr, ROM_SIZE_512);
++		break;
++	}
++#endif
++
+ 	zfile_fclose(f);
+ 
+ 	seriallog = -1;

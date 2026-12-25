@@ -61,6 +61,8 @@ all libretro cores; what libretro does not cover is added through exports of our
   submodule, check whether the patch still applies or upstream has fixed it.
 - A second one, `wasm/patches/puae-sound-clock.patch`: after a write to VPOSW, as AROS does once on OCS, PUAE took one
   long frame for the refresh rate and produced only 55 % of the samples. The A500 stuttered, the A1200 did not.
+- A third one, `wasm/patches/puae-aros-ocs-window.patch`, corrects AROS when it is loaded: at the top of its copper list it needs
+  a register that OCS does not have, so on an A500 one bitplane lost its pointer and the shell was torn apart.
 - PUAE is large at 14.5 MB, which affects package size and loading time of the tab.
 - The tab runs our own OCS/AGA demo at full speed on A500 and A1200 with cycle-exact settings (2026-12-25). With real
   Kickstart ROMs (1.3 to 3.1), which we do not ship, the examples, the debugger and several disks work, among them a game.

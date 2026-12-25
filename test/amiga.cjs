@@ -5,6 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { computerFor, machineName } = require('../out/core/libretro/machines');
+const { coreOptions } = require('../out/core/libretro/coreOptions');
+const { LibretroCore } = require('../out/core/libretro/LibretroCore');
 const { Machine } = require('../out/headless/Machine');
 const { nodeCores } = require('../out/headless/nodeCores');
 const { DIRECTIONS } = require('../out/input/joystick');
@@ -176,6 +178,20 @@ const PORTS = `
       const m = await start({ program: path.join(demo, 'demo.adf') });
       assert.ok(m.run(50).peak === 0 && colours(m.core) < 5);
     } finally { delete process.env.RETRO_EMULATOR_KICKSTARTS; }
+  });
+
+  await test('The shell of AROS looks the same on OCS and ECS while a program loads', async () => {
+    const data = Uint8Array.from(Buffer.from('000003f3000000000000000100000000000000000000000100' + '0003e900000001' + '60fe4e71' + '000003f2', 'hex')); // an endless loop
+    const pictures = [];
+    for (const model of ['A500', 'A600']) {
+      const core = await LibretroCore.create(await nodeCores('amiga'), coreOptions({ machine: 'amiga', model, video: 'pal' }, { name: 'loop', data }));
+      for (let i = 0; i < 1100; i++) { core.runFrame(); core.takeAudio(); }
+      pictures.push(core.picture(core.shown[0]).data);
+    }
+    const colours = new Set(new Uint32Array(pictures[0].slice().buffer));
+    assert.ok(colours.size >= 4, 'the window is there');
+    const other = pictures[0].filter((v, i) => v !== pictures[1][i]).length; // the cursor may blink
+    assert.ok(other < pictures[0].length / 200, `${other} of ${pictures[0].length} bytes differ`);
   });
 
   await test('Tests run in every configuration, or only in one', async () => {
