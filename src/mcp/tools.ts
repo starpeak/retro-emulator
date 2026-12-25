@@ -3,10 +3,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
 import type { CoreFactory } from '../core/libretro/LibretroCore';
-import { flags } from '../debug/DebugSession';
-import { disassembleRange, hex } from '../debug/disasm6502';
+import { disassembleRange, flags, hex } from '../debug/disasm6502';
 import type { BreakpointSpec, StepMode } from '../debug/protocol';
-import { DIRECTIONS, KEY_NAMES, Machine, type RunResult } from '../headless/Machine';
+import { readVic, screenRows } from '../debug/screen';
+import { Machine, type RunResult } from '../headless/Machine';
+import { DIRECTIONS } from '../input/joystick';
+import { KEY_NAMES } from '../input/typing';
 import { runTestFile } from '../test/runner';
 import { encodePng } from './png';
 
@@ -65,7 +67,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
 
   // --- Texts
 
-  const place = (addr: number): string => m().place(addr);
+  const place = (addr: number): string => m().symbols.place(addr);
 
   function source(addr: number, around = 3): string[] {
     const line = m().symbols.lineAt(addr);
@@ -98,7 +100,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
     ].join('\n');
   }
 
-  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused' };
+  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed' };
   function report(r: RunResult): string {
     const log = r.log.slice(-50);
     return [
@@ -110,12 +112,12 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
   }
 
   function screenText(): string {
-    const vic = m().vic();
+    const vic = readVic(m().core);
     const notes = [
       ...(vic.bitmap ? ['Note: the VIC is showing a bitmap right now, the text is not visible.'] : []),
       ...(vic.romChars ? [] : [`Custom character set at $${hex(vic.chars, 4)}, the characters may look different.`]),
     ];
-    return [...notes, '+' + '-'.repeat(40) + '+', ...m().screenRows().map((r) => `|${r}|`), '+' + '-'.repeat(40) + '+'].join('\n');
+    return [...notes, '+' + '-'.repeat(40) + '+', ...screenRows(m().core).map((r) => `|${r}|`), '+' + '-'.repeat(40) + '+'].join('\n');
   }
 
   const frames = { type: 'integer', minimum: 1, maximum: MAX_FRAMES } as const;
@@ -249,7 +251,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       properties: {},
       readOnly: true,
       run() {
-        const v = m().vic();
+        const v = readVic(m().core);
         return [...v.general, ...v.sprites].map((x) => `${x.name}: ${x.value}`).join('\n');
       },
     },

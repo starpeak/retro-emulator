@@ -126,5 +126,10 @@
   "Not on the screen: {0}": "Nicht auf dem Bildschirm: {0}",
   "On the screen: {0}": "Auf dem Bildschirm: {0}",
   "Run C64 tests": "C64-Tests ausführen",
-  "The test process ended early (exit code {0}).": "Der Testprozess endete vorzeitig (Exit-Code {0})."
+  "The test process ended early (exit code {0}).": "Der Testprozess endete vorzeitig (Exit-Code {0}).",
+  "Test failed": "Test fehlgeschlagen",
+  "expected: {0}": "erwartet: {0}",
+  "There is no test \"{0}\".": "Es gibt keinen Test \"{0}\".",
+  "This line does not belong to the running test.": "Diese Zeile gehört nicht zum laufenden Test.",
+  "Debug C64 tests": "C64-Tests debuggen"
 }

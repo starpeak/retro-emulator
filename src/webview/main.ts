@@ -39,7 +39,7 @@ const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMes
 // When the debugger stops, the C64 stands still as with pause; the two states are separate.
 const debug = new DebugController((event) => {
   vscode.postMessage({ type: 'debugEvent', event });
-  if (event.event === 'log') return;
+  if (event.event === 'log' || event.event === 'script') return;
   audio.reset();
   updatePauseButton();
   if (event.event !== 'stopped' || !core) return;
@@ -167,7 +167,7 @@ setInterval(() => {
 /** catchUp: at most this many seconds may be caught up, otherwise four frames. */
 function advance(now: number, catchUp = 0): void {
   if (!core || !running || paused || debug.stopped) { lastTime = now; acc = 0; return; }
-  pollGamepads();
+  if (!debug.scripted) pollGamepads();
   const before = framesRun;
   // Load without waiting: the typed LOAD and RUN run as fast as possible, without sound.
   const loading = core.autostartBusy;

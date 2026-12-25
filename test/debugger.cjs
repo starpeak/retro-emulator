@@ -233,6 +233,88 @@ class Client {
     await c.close();
   });
 
+  await test('Test file in the debugger: breakpoints, steps into and over the test, failure, restart', async () => {
+    const own = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 're-debug.')), 'own.c64test');
+    const text = `program ${file('demo.prg')}
+setup
+  set [counter] = 5
+test "good"
+  call count
+  expect [counter] == 6
+  run to loop
+  run 2 frames
+test "bad"
+  call count x=1
+  expect [counter] == 9
+`;
+    fs.writeFileSync(own, text);
+    const start = async (name, testLines, codeLines = []) => {
+      const c = new Client();
+      await c.req('initialize', {});
+      await c.req('launch', { test: { file: own, name } });
+      await c.event('initialized');
+      const t = await c.req('setBreakpoints', { source: { path: own }, breakpoints: testLines.map((line) => ({ line })) });
+      await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: codeLines.map((line) => ({ line })) });
+      await c.req('configurationDone');
+      return [c, t.breakpoints.map((b) => b.verified && b.line)];
+    };
+    const where = async (c) => (await c.top()).slice(0, 2).map((f) => `${f.name}:${f.line}`);
+    const result = async (c) => { const e = await c.event('retroEmulator.test'); return [e.event, e.name, e.line, e.message]; };
+
+    // Without breakpoints: runs through and ends.
+    const [quiet] = await start('good', []);
+    assert.deepEqual((await result(quiet)).slice(0, 2), ['passed', 'good']);
+    await quiet.event('terminated');
+    assert.ok(!quiet.events.some((e) => e.event === 'stopped'));
+    await quiet.close();
+
+    // Line 4 is the head of the test: next step. Line 10 belongs to the other test.
+    const [c, lines] = await start('good', [4, 10], [20]);
+    assert.deepEqual(lines, [5, false]);
+    assert.equal((await c.event('stopped')).reason, 'breakpoint');
+    assert.deepEqual(await where(c), ['test "good":5', 'start:10']);
+    assert.equal(await c.step('stepIn'), 'step');
+    assert.deepEqual(await where(c), ['count:19', 'test "good":5']);
+    assert.equal(await c.step('next'), 'breakpoint'); // there is one, too
+    assert.equal(await c.line(), 20);
+    assert.equal(await c.step('stepOut'), 'step'); // the RTS leads back to the test
+    assert.deepEqual(await where(c), ['test "good":6', 'start:10']);
+    await c.step('next');
+    assert.deepEqual(await where(c), ['test "good":7', 'start:10']);
+    await c.step('next'); // run to loop
+    assert.deepEqual(await where(c), ['test "good":8', 'loop:5']);
+    await c.req('continue', { threadId: 1 });
+    assert.equal((await c.event('stopped')).reason, 'breakpoint'); // in the program, during "run 2 frames"
+    assert.equal((await c.top())[0].line, 20);
+    assert.equal((await c.top()).at(-1).name, 'test "good"');
+    await c.req('setBreakpoints', { source: { path: file('demo.asm') }, breakpoints: [] });
+    await c.req('continue', { threadId: 1 });
+    assert.equal((await result(c))[0], 'passed');
+    await c.close();
+
+    // On the very first instruction of the called routine.
+    const [first] = await start('good', [], [19]);
+    assert.equal((await first.event('stopped')).reason, 'breakpoint');
+    assert.deepEqual(await where(first), ['count:19', 'test "good":5']);
+    await first.close();
+
+    const [bad] = await start('bad', []);
+    assert.deepEqual(await result(bad), ['failed', 'bad', 11, '[counter] == 9: is $06 (6)']);
+    assert.equal((await bad.event('stopped')).reason, 'exception');
+    assert.match((await bad.req('exceptionInfo', { threadId: 1 })).description, /is \$06 \(6\)\nexpected: \$09/);
+    assert.deepEqual(await where(bad), ['test "bad":11', 'start:10']);
+    assert.equal((await bad.req('evaluate', { expression: '[counter]' })).result, '$06 (6)');
+    fs.writeFileSync(own, text.replace('== 9', '== 6'));
+    await bad.req('restart', {});
+    assert.equal((await result(bad))[0], 'passed');
+    await bad.close();
+
+    fs.writeFileSync(own, text.replace('call count x=1', 'call nowhere'));
+    const wrong = new Client();
+    assert.match((await wrong.raw('launch', { test: { file: own, name: 'bad' } })).message, /own\.c64test:10: Unknown: nowhere/);
+    fs.rmSync(path.dirname(own), { recursive: true });
+  });
+
   await test('Pause, continue, restart, disconnect; a stop in the KERNAL reports missing source', async () => {
     const c = new Client();
     await c.launch({ program: file('demo.prg'), stopOnEntry: true }, [], file('demo.asm'));

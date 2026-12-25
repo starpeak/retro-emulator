@@ -121,6 +121,10 @@ the SYS line; without one, shortly after the start).
 - As in C, `&` binds weaker than `==`: write `([$d800] & 15) == 1`.
 - The tests run the built program; assembling is up to you. With "continuous run" in the test explorer they
   start again after every build.
+- **Debug a test:** right-click its icon beside the line, "Debug Test". It runs in the emulator tab and stops at your
+  breakpoints, in the program and in the test file. F10 executes one step of the test, F11 goes into the
+  routine that `call` starts. If the test fails, the C64 halts at that line, so that you can look at memory and
+  registers; continuing ends the test.
 - Without VS Code, also for CI: `node out/test/cli.js main.c64test`. Exit code 1 if something fails.
 
 ## MCP server

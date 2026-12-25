@@ -6,6 +6,7 @@ import * as path from 'path';
 import * as readline from 'readline';
 import * as vscode from 'vscode';
 import { t } from '../l10n';
+import { TEST_EVENT } from '../debug/DebugSession';
 import { parseTestFile } from './format';
 import { describeFormatError, type TestEvent } from './runner';
 
@@ -14,7 +15,8 @@ const EXCLUDE = '**/node_modules/**';
 const CLI = path.join(__dirname, 'cli.js');
 const MAX_PROCESSES = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
 
-const finished = new vscode.EventEmitter<{ passed: string[]; failed: Map<string, string> }>();
+interface RunResult { passed: string[]; failed: Map<string, string> }
+const finished = new vscode.EventEmitter<RunResult>();
 /** For tests of the extension: VS Code does not hand out results. */
 export const onDidFinishRun = finished.event;
 
@@ -71,7 +73,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
       const tests = (item.parent ? [item] : [...item.children].map(([, i]) => i)).filter((i) => !excluded.has(i.id) && !excluded.has(file.id));
       wanted.set(file, [...new Set([...(wanted.get(file) ?? []), ...tests])]);
     }
-    const result = { passed: [] as string[], failed: new Map<string, string>() };
+    const result: RunResult = { passed: [], failed: new Map() };
     const queue = [...wanted];
     for (const [file, tests] of queue) for (const i of tests.length ? tests : [file]) run.enqueued(i);
     await Promise.all(Array.from({ length: MAX_PROCESSES }, async () => {
@@ -80,6 +82,22 @@ export function registerTests(context: vscode.ExtensionContext): void {
     run.end();
     finished.fire(result);
   }
+
+  controller.createRunProfile(t('Debug C64 tests'), vscode.TestRunProfileKind.Debug, async (request, token) => {
+    if (!request.include) await (found ??= findAll());
+    const run = controller.createTestRun(request);
+    const excluded = new Set(request.exclude?.map((i) => i.id));
+    const items = (request.include ?? [...controller.items].map(([, i]) => i)).flatMap((i) => (i.parent ? [i] : [...i.children].map(([, c]) => c)));
+    const tests = [...new Set(items)].filter((i) => !excluded.has(i.id) && !excluded.has(i.parent!.id));
+    for (const i of tests) run.enqueued(i);
+    const result: RunResult = { passed: [], failed: new Map() };
+    for (const i of tests) { // there is only one emulator tab
+      if (token.isCancellationRequested) break;
+      if (!await debugTest(run, i, token, result)) break;
+    }
+    run.end();
+    finished.fire(result);
+  }, true);
 
   const profile = controller.createRunProfile(t('Run C64 tests'), vscode.TestRunProfileKind.Run, async (request, token) => {
     if (!request.continuous) return run(request, token);
@@ -114,7 +132,47 @@ export function registerTests(context: vscode.ExtensionContext): void {
   context.subscriptions.push(controller, watcher, vscode.workspace.onDidOpenTextDocument(fromEditor), vscode.workspace.onDidChangeTextDocument((e) => fromEditor(e.document)));
 }
 
-function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestItem[], token: vscode.CancellationToken, result: { passed: string[]; failed: Map<string, string> }): Promise<void> {
+function failureMessage(e: Extract<TestEvent, { event: 'failed' }>, uri: vscode.Uri): vscode.TestMessage {
+  const text = e.state ? `${e.message}\n${e.state}` : e.message;
+  const message = e.expected !== undefined ? vscode.TestMessage.diff(text, e.expected, e.actual!) : new vscode.TestMessage(text);
+  message.location = new vscode.Location(uri, new vscode.Position(e.line - 1, 0));
+  return message;
+}
+
+/** One test in the emulator tab. False if the user ended it before there was a result. */
+function debugTest(run: vscode.TestRun, item: vscode.TestItem, token: vscode.CancellationToken, result: RunResult): Promise<boolean> {
+  const uri = item.uri!;
+  const config = { type: 'c64', request: 'launch', name: item.label, test: { file: uri.fsPath, name: item.label } };
+  return new Promise((resolve) => {
+    let session: vscode.DebugSession | undefined;
+    let known = false;
+    const mine = (s: vscode.DebugSession) => s.configuration.test?.file === uri.fsPath && s.configuration.test?.name === item.label;
+    const end = () => {
+      for (const s of subscriptions) s.dispose();
+      if (!known) run.skipped(item);
+      resolve(known);
+    };
+    const subscriptions = [
+      vscode.debug.onDidStartDebugSession((s) => { if (mine(s)) session = s; }),
+      vscode.debug.onDidReceiveDebugSessionCustomEvent(({ session: s, event, body }) => {
+        if (!mine(s) || event !== TEST_EVENT) return;
+        const e = body as TestEvent;
+        // After a restart the last result counts.
+        known = true;
+        result.passed = result.passed.filter((n) => n !== item.label);
+        result.failed.delete(item.label);
+        if (e.event === 'passed') { result.passed.push(item.label); run.passed(item, e.ms); }
+        if (e.event === 'failed') { result.failed.set(item.label, e.message); run.failed(item, failureMessage(e, uri), e.ms); }
+      }),
+      vscode.debug.onDidTerminateDebugSession((s) => { if (mine(s)) end(); }),
+      token.onCancellationRequested(() => { if (session) void vscode.debug.stopDebugging(session); }),
+    ];
+    run.started(item);
+    void vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(uri), config, { testRun: run }).then((ok) => { if (!ok) end(); }, end);
+  });
+}
+
+function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestItem[], token: vscode.CancellationToken, result: RunResult): Promise<void> {
   const uri = file.uri!;
   const byName = new Map(tests.map((i) => [i.label, i]));
   const open = new Set(tests);
@@ -146,10 +204,8 @@ function runFile(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestI
       run.passed(item, e.ms);
       output(`✓ ${e.name} (${e.ms} ms)`);
     } else {
-      const text = `${e.message}\n${e.state}`;
-      const message = e.expected !== undefined ? vscode.TestMessage.diff(text, e.expected, e.actual!) : new vscode.TestMessage(text);
-      message.location = at(e.line);
-      output(`✗ ${e.name}\n${text}`);
+      const message = failureMessage(e, uri);
+      output(`✗ ${e.name}\n${String(message.message)}`);
       fail(item, message, e.ms);
     }
   }

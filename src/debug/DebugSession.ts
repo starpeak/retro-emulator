@@ -1,9 +1,14 @@
 // Debug Adapter Protocol for the C64. No dependency on VS Code: also runs in tests.
 import { t } from '../l10n';
+import * as fs from 'fs';
 import * as path from 'path';
 import type { DebugProtocol as DAP } from '@vscode/debugprotocol';
+import { compileSteps, StepError } from '../test/compile';
+import { parseTestFile, type Step } from '../test/format';
+import { describeFormatError, describeState, type TestEvent } from '../test/runner';
+import type { ScriptFailure } from '../test/script';
 import { parseConditions } from './conditions';
-import { disassembleRange, hex, type Instruction } from './disasm6502';
+import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
 import { evaluateExpression, parseExpression, type Expr } from './expression';
 import type { BreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
 import { describeVic, type HardwareValue } from './vic';
@@ -13,16 +18,21 @@ export interface LaunchArguments {
   program?: string;
   symbols?: string;
   stopOnEntry?: boolean;
+  /** Plays this test of a *.c64test file; program and symbols then come from the file. */
+  test?: { file: string; name: string };
 }
+
+/** Our own event with the result of the test, body: TestEvent. */
+export const TEST_EVENT = 'retroEmulator.test';
+/** Frame of the test in the call list. */
+const TEST_FRAME = 1000;
 
 const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
-const FLAGS = 'NV-BDIZC';
-const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused') })[r];
+const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
-export const flags = (p: number) => [...FLAGS].map((f, i) => (p & (0x80 >> i) ? f : f.toLowerCase())).join('');
 
 /** $FF, 0xFF, #$FF, %1010 or decimal. */
 export function parseNumber(text: string): number | undefined {
@@ -56,6 +66,9 @@ export class DebugSession {
   private readonly sourceBreakpoints = new Map<string, BreakpointSpec[]>();
   private instructionBreakpoints: BreakpointSpec[] = [];
   private state: Promise<DebugState> | null = null;
+  private steps: Step[] = [];
+  private failure: ScriptFailure | undefined;
+  private testStarted = 0;
 
   constructor(
     private readonly target: DebugTarget,
@@ -113,9 +126,31 @@ export class DebugSession {
       if (e.dropped) this.log(t('… {0} more log lines skipped in this frame', e.dropped));
       return;
     }
+    if (e.event === 'script') {
+      this.failure = e.failure;
+      if (e.failure) return; // the stop follows and shows it
+      this.result({ event: 'passed', name: this.args.test!.name, ms: Date.now() - this.testStarted });
+      this.log(`✓ ${this.args.test!.name}`);
+      this.terminate();
+      return;
+    }
     this.state = null;
+    if (e.event === 'stopped' && e.reason === 'test') { void this.testFailed(); return; }
     if (e.event === 'continued') this.event('continued', { threadId: THREAD, allThreadsContinued: true });
     else this.event('stopped', { reason: e.reason, description: reasonText(e.reason), threadId: THREAD, allThreadsStopped: true });
+  }
+
+  private result(e: TestEvent): void {
+    this.event(TEST_EVENT, e);
+  }
+
+  /** Halts at the failing line; the program stays as it is, to look around. */
+  private async testFailed(): Promise<void> {
+    const { registers } = await this.current();
+    const { name } = this.args.test!;
+    this.result({ event: 'failed', name, ms: Date.now() - this.testStarted, ...this.failure!, state: describeState(registers, this.symbols) });
+    this.log(`✗ ${name}\n${this.failure!.message}`);
+    this.event('stopped', { reason: 'exception', description: reasonText('test'), text: this.failure!.message, threadId: THREAD, allThreadsStopped: true });
   }
 
   private async dispatch(command: string, a: any): Promise<{ body?: unknown; after?: () => void } | void> {
@@ -135,6 +170,7 @@ export class DebugSession {
             supportsSetVariable: true,
             supportsEvaluateForHovers: true,
             supportsRestartRequest: true,
+            supportsExceptionInfoRequest: true,
           } satisfies DAP.Capabilities,
         };
       case 'launch':
@@ -148,6 +184,8 @@ export class DebugSession {
       case 'restart':
         if (this.launched) {
           this.readSymbols(); // maybe rebuilt
+          this.failure = undefined;
+          if (this.args.test) { this.readTest(); await this.sendTest(); }
           for (const [file, list] of this.requested) this.resolveBreakpoints(file, list);
           await this.run();
         }
@@ -161,6 +199,10 @@ export class DebugSession {
       case 'setBreakpoints': return { body: { breakpoints: await this.setBreakpoints(a) } };
       case 'setInstructionBreakpoints': return { body: { breakpoints: await this.setInstructionBreakpoints(a) } };
       case 'setExceptionBreakpoints': return;
+      case 'exceptionInfo': {
+        const { message, expected } = this.failure ?? { message: '' };
+        return { body: { exceptionId: t('Test failed'), description: expected === undefined ? message : `${message}\n${t('expected: {0}', expected)}`, breakMode: 'always' } };
+      }
       case 'threads': return { body: { threads: [{ id: THREAD, name: '6510' }] } };
       case 'stackTrace': return this.stackTrace(a);
       case 'scopes':
@@ -179,6 +221,7 @@ export class DebugSession {
       case 'inlineValues': return { body: await this.inlineValues(a.labels) }; // our own request, see editor.ts
       case 'evaluate': return { body: await this.evaluate(a.expression) };
       case 'continue':
+        if (this.failure) return { after: () => this.terminate() }; // the test is over
         this.resumed();
         await this.target.request({ op: 'continue' });
         return { body: { allThreadsContinued: true } };
@@ -201,18 +244,47 @@ export class DebugSession {
   }
 
   private async start(launch: boolean, args: LaunchArguments): Promise<void> {
-    this.args = args;
+    this.args = args = { ...args };
+    if (args.test) this.readTest();
     this.launched = launch;
     if (launch) {
       if (!args.program) throw new Error(t('"program" is missing in the launch configuration.'));
       const data = await this.readFile(args.program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
-      if (args.stopOnEntry) {
+      if (args.stopOnEntry || args.test) {
         this.entry = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
-        if (this.entry === undefined) this.log(t('No program start found (no SYS line), the C64 will not stop at entry.'));
+        if (this.entry === undefined && !args.test) this.log(t('No program start found (no SYS line), the C64 will not stop at entry.'));
       }
     }
     this.readSymbols();
+    if (args.test) await this.sendTest(); // reports unknown labels before anything starts
     await this.target.request({ op: 'attach' });
+  }
+
+  private readTest(): void {
+    const test = this.args.test!;
+    const parsed = parseTestFile(fs.readFileSync(test.file, 'utf8'));
+    if (parsed.errors.length) throw new Error(`${path.basename(test.file)}:${parsed.errors[0].line}: ${describeFormatError(parsed.errors[0])}`);
+    const found = parsed.tests.find((x) => x.name === test.name);
+    if (!found) throw new Error(t('There is no test "{0}".', test.name));
+    const near = (f: string) => path.resolve(path.dirname(test.file), f);
+    this.args.program = near(parsed.program!);
+    this.args.symbols = parsed.symbols && near(parsed.symbols);
+    this.steps = [...parsed.setup, ...found.steps];
+  }
+
+  /** Hands the test to the controller, it starts with the next program. */
+  private async sendTest(): Promise<void> {
+    this.testStarted = Date.now();
+    let steps;
+    try {
+      steps = compileSteps(this.steps, this.symbols);
+    } catch (e) {
+      const { name } = this.args.test!;
+      const failure = e instanceof StepError ? e.failure : { line: 1, message: (e as Error).message };
+      this.result({ event: 'failed', name, ms: 0, ...failure, state: '' });
+      throw new Error(`${path.basename(this.args.test!.file)}:${failure.line}: ${failure.message}`);
+    }
+    await this.target.request({ op: 'script', steps });
   }
 
   private readSymbols(): void {
@@ -238,9 +310,22 @@ export class DebugSession {
   }
 
   private async setBreakpoints(a: DAP.SetBreakpointsArguments): Promise<DAP.Breakpoint[]> {
+    if (this.args.test && this.isTestFile(a.source.path)) return this.setTestBreakpoints(a.breakpoints ?? []);
     const result = this.resolveBreakpoints(a.source.path ?? '', a.breakpoints ?? []);
     await this.applyBreakpoints();
     return result;
+  }
+
+  private isTestFile(file = ''): boolean {
+    return path.relative(this.args.test!.file, file) === '';
+  }
+
+  /** At the step itself or the next one of this test. */
+  private async setTestBreakpoints(list: DAP.SourceBreakpoint[]): Promise<DAP.Breakpoint[]> {
+    const lines = this.steps.map((s) => s.line).sort((a, b) => a - b);
+    const found = list.map((b) => (b.line < lines[0] ? undefined : lines.find((l) => l >= b.line)));
+    await this.target.request({ op: 'scriptBreakpoints', lines: found.filter((l) => l !== undefined) });
+    return found.map((line) => (line ? { verified: true, line } : { verified: false, message: t('This line does not belong to the running test.') }));
   }
 
   private resolveBreakpoints(file: string, list: DAP.SourceBreakpoint[]): DAP.Breakpoint[] {
@@ -321,7 +406,7 @@ export class DebugSession {
   }
 
   private async stackTrace(a: DAP.StackTraceArguments): Promise<{ body: unknown; after: () => void }> {
-    const { registers, calls } = await this.current();
+    const { registers, calls, test } = await this.current();
     // Per frame: the instruction and the routine it is in (target of the JSR that led there).
     const places = [registers.pc, ...calls.map((c) => c.call)];
     const frames = places.map((addr, i): DAP.StackFrame => {
@@ -337,6 +422,19 @@ export class DebugSession {
         instructionPointerReference: ref(addr),
       };
     });
+    if (test && this.args.test) {
+      const { file, name } = this.args.test;
+      const frame = { id: TEST_FRAME, name: `test "${name}"`, line: test.line, column: 1, source: { name: path.basename(file), path: file }, instructionPointerReference: ref(registers.pc) };
+      // In front of a step the test is on top. During a call it is the caller; otherwise the program runs by itself.
+      const { callSp } = test;
+      if (test.before) frames.unshift(frame);
+      else if (callSp === undefined) frames.push(frame);
+      else {
+        const inside = calls.filter((c) => c.sp < callSp).length;
+        const pushed = calls.filter((c) => c.sp === callSp).length; // our return address, if it looks like one
+        frames.splice(1 + inside, pushed, frame);
+      }
+    }
     const from = a.startFrame ?? 0;
     return {
       body: { stackFrames: frames.slice(from, from + (a.levels || frames.length)), totalFrames: frames.length },

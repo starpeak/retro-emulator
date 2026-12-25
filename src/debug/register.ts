@@ -85,6 +85,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
           void vscode.window.showWarningMessage(t('Retro Emulator: a debug session is already running in the C64.'));
           return undefined;
         }
+        if (config.test) return config; // from the test explorer
         if (config.request === 'launch' && !config.program) {
           config.program = programFor(vscode.window.activeTextEditor?.document.uri) ?? await pickProgram();
           if (!config.program) return undefined;

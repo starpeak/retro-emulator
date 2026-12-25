@@ -4,6 +4,7 @@ import { t } from '../l10n';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import type { Registers } from '../core/EmulatorCore';
 import { evaluateExpression, type Expr } from './expression';
+import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
 import type { BreakpointSpec, CallFrame, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
 
 const JSR = 0x20;
@@ -11,6 +12,8 @@ const JSR = 0x20;
 const STEP_BUDGET = 20000;
 /** Log lines per frame; a logpoint in a tight loop must not flood the console. */
 const LOG_LIMIT = 100;
+/** A program without a known start: frames after the autostart until the test begins. */
+const START_FRAMES = 25;
 /** What an instruction does to the stack pointer; needed to detect interrupts. */
 const SP_DELTA: Record<number, number> = { 0x20: -2, 0x60: 2, 0x40: 3, 0x48: -1, 0x08: -1, 0x68: 1, 0x28: 1 };
 
@@ -31,6 +34,13 @@ export class DebugController {
   private dropped = 0;
   private entry: number | undefined;
   private goal: Goal | null = null;
+  private steps: ScriptStep[] | null = null;
+  private breakLines: ReadonlySet<number> = new Set();
+  private script: Script | null = null;
+  /** The test waits for the program: frames so far, and frames since the autostart ended. */
+  private pending: { frames: number; ready: number } | null = null;
+  private failedLine: number | undefined;
+  private watched: ReadonlySet<number> = new Set();
   attached = false;
   stopped = false;
 
@@ -45,6 +55,10 @@ export class DebugController {
       core.setBreakpoint(b.addr);
     }
     if (this.entry !== undefined) core.setBreakpoint(this.entry);
+    this.script = null;
+    this.failedLine = undefined;
+    this.watched = new Set();
+    this.pending = this.steps && { frames: 0, ready: 0 };
     this.resume();
   }
 
@@ -57,6 +71,7 @@ export class DebugController {
         this.setBreakpoints([], null);
         this.setUntil(undefined);
         this.goal = null;
+        this.endScript();
         this.stopped = false;
         this.attached = false;
         return;
@@ -64,6 +79,19 @@ export class DebugController {
       case 'continue': return this.resume();
       case 'pause': return this.pause();
       case 'step': return this.step(req);
+      case 'script':
+        this.endScript();
+        this.steps = req.steps;
+        if (req.now) {
+          this.halted();
+          this.stopped = false;
+          this.startScript();
+        }
+        return;
+      case 'scriptBreakpoints':
+        this.breakLines = new Set(req.lines);
+        if (this.script) this.script.breakLines = this.breakLines;
+        return;
       case 'state': return this.state();
       case 'read': return this.running().readMemory(req.addr, req.len, req.bank);
       case 'write': return this.running().writeMemory(req.addr, req.data, 'cpu');
@@ -83,13 +111,17 @@ export class DebugController {
   private frame(): boolean {
     const core = this.running();
     if (this.stopped) return true;
+    if (this.script?.isParked) {
+      this.script.proceed();
+      if (this.stopped) return true;
+    }
     for (;;) {
       if (this.goal && !this.goal.until) {
         this.advance(this.goal);
         if (this.stopped) return true;
         if (this.goal && !this.goal.until) return false; // rest with the next frame
       }
-      if (!core.runFrame()) return false;
+      if (!core.runFrame()) return this.frameDone();
       const { pc, sp } = core.readRegisters();
       if (this.checkBreakpoint(pc)) return true;
       const until = this.goal?.until;
@@ -101,6 +133,57 @@ export class DebugController {
     }
   }
 
+  /** Returns true if the C64 is halted afterwards. */
+  private frameDone(): boolean {
+    this.script?.frame();
+    if (this.pending && this.entry === undefined) {
+      const p = this.pending;
+      p.ready = ++p.frames > 20 && !this.core!.autostartBusy ? p.ready + 1 : 0;
+      if (p.ready > START_FRAMES) this.startScript();
+    }
+    return this.stopped;
+  }
+
+  // --- Test
+
+  /** A test is playing keys and joystick; the user's joystick would interfere. */
+  get scripted(): boolean { return this.script !== null; }
+
+  private startScript(): void {
+    this.pending = null;
+    const script = new Script(this.core!, this.steps!, {
+      watch: (addrs) => {
+        const old = this.watched;
+        this.watched = addrs;
+        for (const a of old) if (!this.wanted(a)) this.core!.clearBreakpoint(a);
+        for (const a of addrs) this.core!.setBreakpoint(a);
+      },
+      stop: (reason) => this.stop(reason),
+      stepping: () => this.goal !== null,
+      moved: () => {
+        const b = this.user.get(this.core!.readRegisters().pc);
+        if (b && this.hits(b)) this.stop('breakpoint');
+      },
+      done: (failure) => this.scriptDone(failure),
+    });
+    script.breakLines = this.breakLines;
+    this.script = script;
+    script.proceed();
+  }
+
+  private scriptDone(failure?: ScriptFailure): void {
+    this.script = null;
+    this.failedLine = failure?.line;
+    this.emit({ event: 'script', failure });
+    if (failure) this.stop('test');
+  }
+
+  private endScript(): void {
+    this.script?.dispose();
+    this.script = this.pending = this.steps = null;
+    this.failedLine = undefined;
+  }
+
   pause(): void {
     if (this.stopped) return;
     this.running().halt();
@@ -109,12 +192,15 @@ export class DebugController {
 
   resume(): void {
     if (!this.stopped) return;
+    this.failedLine = undefined;
+    if (this.script) this.script.stopNext = false;
     this.stopped = false;
     this.emit({ event: 'continued' });
   }
 
   private step(req: { mode: StepMode; range?: [number, number]; code?: [number, number][] }): void {
     this.halted();
+    if (this.script?.isParked) { this.stepScript(req.mode); return; }
     this.goal = { mode: req.mode, range: req.range, code: req.code };
     if (req.mode === 'out') {
       const frame = this.calls()[0];
@@ -123,6 +209,18 @@ export class DebugController {
     }
     this.stopped = false; // runFrame does the rest, a short step is already done here
     if (req.mode !== 'out') this.advance(this.goal);
+  }
+
+  /** Halted in the test file: one step of the test, or into the program that it runs. */
+  private stepScript(mode: StepMode): void {
+    const script = this.script!;
+    script.stopNext = true;
+    this.stopped = false; // the next frame does the rest
+    if (mode !== 'in') return;
+    script.proceed();
+    if (this.stopped || !script.isWaiting) return;
+    script.stopNext = false;
+    this.stop('step');
   }
 
   /** Instruction by instruction until the goal is reached or a stretch has to run at full speed. */
@@ -166,8 +264,14 @@ export class DebugController {
     if (pc === this.entry) {
       this.entry = undefined;
       if (!this.user.has(pc)) this.core!.clearBreakpoint(pc);
-      this.stop('entry');
-      return true;
+      if (!this.pending) { this.stop('entry'); return true; }
+      this.startScript();
+      // The test may already have sent the CPU somewhere else.
+      if (this.stopped || this.script?.callSp !== undefined || this.core!.readRegisters().pc !== pc) return this.stopped;
+    } else if (this.script?.arrives(pc, this.core!.readRegisters().sp)) {
+      const b = this.user.get(pc);
+      this.script.arrived(b !== undefined && this.hits(b));
+      return this.stopped;
     }
     const b = this.user.get(pc);
     if (!b || !this.hits(b)) return false;
@@ -229,12 +333,16 @@ export class DebugController {
   }
 
   private wanted(addr: number): boolean {
-    return this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr;
+    return this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr || this.watched.has(addr);
   }
 
   private state(): DebugState {
     const core = this.halted();
-    return { registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls() };
+    const line = this.failedLine ?? this.script?.line;
+    return {
+      registers: core.readRegisters(), cycles: core.cycles(), calls: this.calls(),
+      ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
+    };
   }
 
   /**

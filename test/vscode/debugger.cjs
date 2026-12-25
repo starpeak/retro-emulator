@@ -154,6 +154,49 @@ exports.run = async () => {
       }
     });
 
+    await test('Debug a test at the cursor: breakpoints in the test and in the program, failure, pass', async () => {
+      const { onDidFinishRun } = require('../../out/test/explorer');
+      const file = vscode.Uri.file(path.join(demo, 'temporary.c64test'));
+      vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+      const debugTest = async (line) => {
+        vscode.window.activeTextEditor.selection = new vscode.Selection(line, 0, line, 0);
+        events.length = 0;
+        const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
+        await vscode.commands.executeCommand('testing.debugAtCursor');
+        return Promise.race([done, sleep(15000).then(() => 'not finished')]);
+      };
+      const go = () => vscode.commands.executeCommand('workbench.action.debug.continue');
+      try {
+        await vscode.workspace.fs.writeFile(file, Buffer.from('program demo.prg\ntest "good"\n  call nextColumn\ntest "bad"\n  call nextColumn\n  expect [half] == 9\n'));
+        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        const inTest = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(4, 0)));
+        const inProgram = new vscode.SourceBreakpoint(new vscode.Location(asm, new vscode.Position(lineAfter('nextColumn'), 0)));
+        vscode.debug.addBreakpoints([inTest, inProgram]);
+        await sleep(500);
+        const bad = debugTest(5);
+        assert.equal((await event('stopped')).reason, 'breakpoint');
+        assert.deepEqual((await top()).slice(0, 1).map((f) => [f.name, f.line, f.source.path]), [['test "bad"', 5, file.fsPath]]);
+        await go();
+        assert.equal((await event('stopped')).reason, 'breakpoint');
+        assert.deepEqual((await top()).slice(0, 2).map((f) => f.name), ['nextColumn', 'test "bad"']);
+        await go();
+        const stopped = await event('stopped');
+        assert.equal(stopped.reason, 'exception');
+        assert.equal((await top())[0].line, 6);
+        await until('cursor on the failing line', () => vscode.window.activeTextEditor?.document.uri.fsPath === file.fsPath && vscode.window.activeTextEditor.selection.active.line === 5);
+        await go(); // ends the test
+        assert.deepEqual([...(await bad).failed.keys()], ['bad']);
+        vscode.debug.removeBreakpoints([inTest, inProgram]);
+        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        assert.deepEqual((await debugTest(2)).passed, ['good']);
+      } finally {
+        vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await vscode.workspace.fs.delete(file);
+      }
+    });
+
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;

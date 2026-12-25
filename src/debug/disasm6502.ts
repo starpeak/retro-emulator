@@ -103,3 +103,6 @@ export function disassembleRange(mem: Uint8Array, addr: number, offset: number, 
   }
   return out;
 }
+
+/** Processor status as letters, set flags in upper case. */
+export const flags = (p: number) => [...'NV-BDIZC'].map((f, i) => (p & (0x80 >> i) ? f : f.toLowerCase())).join('');

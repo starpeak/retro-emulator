@@ -5,6 +5,8 @@
 //   KickAssembler  -symbolfile  .sym            labels only
 import * as fs from 'fs';
 import * as path from 'path';
+import { t } from '../l10n';
+import { hex } from './disasm6502';
 
 export interface LineRange {
   file: string;
@@ -68,6 +70,25 @@ export class SymbolTable {
     if (!Number.isFinite(target)) return undefined;
     // One line can produce code several times (macro, assembler loop).
     return { line: target, addrs: [...new Set(ranges.filter((r) => r.line === target).map((r) => r.start))] };
+  }
+
+  /** Address with label and source line, as far as known. */
+  place(addr: number): string {
+    const line = this.lineAt(addr);
+    const name = this.nearest(addr);
+    return `$${hex(addr, 4)}${name ? ` ${name}` : ''}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
+  }
+
+  /** Addresses for "demo.asm:42"; undefined if the text is not a source line. */
+  sourceLine(at: string): number[] | undefined {
+    const m = /^(.+):(\d+)$/.exec(at.trim());
+    if (!m) return undefined;
+    const files = [...new Set(this.ranges.map((r) => r.file))];
+    const file = files.find((f) => f === m[1]) ?? files.find((f) => f.endsWith(path.sep + m[1]));
+    if (!file) throw new Error(t('No source file {0} in the symbols. Available: {1}', m[1], files.map((f) => path.basename(f)).join(', ') || '-'));
+    const found = this.addressesFor(file, Number(m[2]));
+    if (!found) throw new Error(t('{0} has no code from line {1} on.', m[1], m[2]));
+    return found.addrs;
   }
 
   /** Contiguous areas with source. */

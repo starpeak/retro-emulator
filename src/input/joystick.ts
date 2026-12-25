@@ -26,3 +26,6 @@ export function gamepadState(pad: PadState): number {
   if (on(0) || on(2)) s |= JOY.B;
   return s;
 }
+
+/** Names for tests and the MCP server. */
+export const DIRECTIONS: Record<string, number> = { up: JOY.UP, down: JOY.DOWN, left: JOY.LEFT, right: JOY.RIGHT, fire: JOY.B };

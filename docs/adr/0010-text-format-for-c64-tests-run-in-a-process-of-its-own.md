@@ -35,6 +35,10 @@ Deviating from ADR-EMU-0002, the parser lives here for now, because retro-tools 
 included yet. It has no dependencies, contains no GPL code and is marked MIT in its header, so that it can
 move without a licensing question.
 
+The steps themselves are played by [`script.ts`](../../src/test/script.ts) as part of the debug controller,
+next to the core (see [ADR-EMU-0008](0008-debug-logic-next-to-the-core-inline-debug-adapter.md)). To debug a
+test, the same code runs in the emulator tab; the debug adapter shows the test as a frame of the call list.
+
 ## Consequences
 
 - Tests are independent of each other and fast: loading happens once per file, after that a test costs
@@ -43,5 +47,7 @@ move without a licensing question.
 - Single subroutines can be tested without a frame around them; `call` pushes a return address and waits
   for the RTS. Routines that manipulate the stack or never return fail.
 - Cost: the tests run the built program and do not assemble it. They warn if a source is newer.
-- Follow-up: debug a single test in the tab, move the parser to retro-tools, the same for the Amiga.
+- A test behaves the same in the test run and in the debugger, down to the frame.
+- Debugging loads the program anew for every test instead of returning to a saved state, which takes longer.
+- Follow-up: move the parser to retro-tools, the same for the Amiga.
 - Affects **retro-tools**
