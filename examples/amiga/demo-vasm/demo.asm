@@ -3,7 +3,7 @@
 ; 14 balls that the blitter draws into two alternating pictures, a sky and a mirror image in the water by the copper,
 ; three voices. Runs on every Amiga with PAL; the left mouse button returns to the shell.
 ;
-; Build: vasmm68k_mot -Fhunkexe -linedebug -o demo demo.asm
+; Build: vasmm68k_mot -Fhunkexe -kick1hunks -linedebug -o demo demo.asm
 ; "Retro Emulator: Install Amiga Tools" installs vasm. F5 starts the program in the debugger.
 
 ROW      = 40                   ; bytes in a line of one plane
@@ -11,6 +11,7 @@ DEPTH    = 3                    ; planes with balls; their lines alternate in me
 STRIDE   = ROW*DEPTH
 HEIGHT   = 192                  ; lines above the water
 WATER    = 64                   ; lines of the mirror image
+SKY      = 24                   ; lines at the top that no ball reaches
 TOP      = $2c                  ; first line on the screen
 BALLS    = 14
 BALL     = 32                   ; width and height
@@ -28,6 +29,9 @@ InitRastPort = -198
 LoadView     = -222
 WaitBlit     = -228
 Move         = -240
+SetFont      = -66
+OpenFont     = -72
+CloseFont    = -78
 WaitTOF      = -270
 SetAPen      = -342
 InitBitMap   = -390
@@ -110,14 +114,14 @@ takeOver:
         clr.w   8(a0)
         lea     16(a0),a0
         dbf     d0,.voice
-        move.w  #$83c7,DMACON(a5)       ; planes, copper, blitter, three voices
+        move.w  #$87c7,DMACON(a5)       ; planes, copper, blitter before the processor, three voices
         rts
 
 giveBack:
         lea     $dff000,a5
         bsr     waitBlitter
         bsr     waitPicture
-        move.w  #$01ff,DMACON(a5)
+        move.w  #$05ff,DMACON(a5)
         clr.w   AUD0+8(a5)
         clr.w   AUD0+16+8(a5)
         clr.w   AUD0+32+8(a5)
@@ -183,10 +187,12 @@ showPicture:                            ; the finished one gets visible, the oth
 
 clearPicture:
         bsr     waitBlitter
-        move.l  back,BLTDPT(a5)
+        move.l  back,d0                 ; only where balls fly: an A500 has no time for more
+        add.l   #SKY*STRIDE,d0
+        move.l  d0,BLTDPT(a5)
         move.l  #$01000000,BLTCON0(a5)
         clr.w   BLTDMOD(a5)
-        move.w  #(HEIGHT*DEPTH)<<6+ROW/2,BLTSIZE(a5)
+        move.w  #((HEIGHT-SKY)*DEPTH)<<6+ROW/2,BLTSIZE(a5)
         rts
 
 drawBalls:
@@ -435,7 +441,7 @@ shade:                                  ; d0 x, d1 y -> d2 colour, 0 outside
         moveq   #0,d2
         rts
 
-writeText:                              ; with the font of the system into a plane of its own
+writeText:                              ; into a plane of its own
         move.l  graphics,a6
         lea     bitMap,a0
         moveq   #1,d0
@@ -449,11 +455,25 @@ writeText:                              ; with the font of the system into a pla
         lea     rastPort,a1
         moveq   #1,d0
         jsr     SetAPen(a6)
-        lea     title,a2
+        lea     topaz,a0                ; the font of the user may be too wide for a line
+        jsr     OpenFont(a6)
+        move.l  d0,font
+        beq.s   .write
+        move.l  d0,a0
+        lea     rastPort,a1
+        jsr     SetFont(a6)
+.write: lea     title,a2
         moveq   #14,d2
         bsr.s   .centre
         lea     hint,a2
         moveq   #26,d2
+        bsr.s   .centre
+        move.l  font,d0
+        beq.s   .done
+        move.l  d0,a1
+        jsr     CloseFont(a6)
+.done:  rts
+
 .centre:
         move.l  a2,a0
         moveq   #-1,d3
@@ -575,10 +595,14 @@ mixColour:                              ; d7 line, a1 colours 32 lines apart -> 
         section tables,data
 
 graphicsName: dc.b "graphics.library",0
+topazName: dc.b "topaz.font",0
 title:  dc.b    "ASSEMBLED WITH VASM",0
 hint:   dc.b    "left mouse button: back to the shell",0
 pattern: dc.b   4,20,12,28
         even
+topaz:  dc.l    topazName               ; TextAttr
+        dc.w    8                       ; height
+        dc.b    0,1                     ; no style, from the ROM
 sky:    dc.w    $001,$013,$025,$216,$427,$a36,$f94
 water:  dc.w    $147,$025,$012
 waterColours:
@@ -624,6 +648,7 @@ copperLines:
 
 graphics: ds.l  1
 oldView: ds.l   1
+font:   ds.l    1
 waterStart: ds.l 1
 oldInterrupts: ds.w 1
 oldDma: ds.w    1

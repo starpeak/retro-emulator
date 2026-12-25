@@ -113,8 +113,8 @@ program shows the boot screen.
 - **Kickstart:** the ROMs may not be shipped. Without one the free replacement [AROS](https://aros.org) starts, which is
   enough for demos and programs that boot by themselves, but not for many games. The setting
   `retroEmulator.kickstartFolder` names a folder with your own ROMs, for tests and MCP server the environment variable
-  `RETRO_EMULATOR_KICKSTARTS`; the right version is found by content. So far this is only tested with made-up files, not
-  with a real ROM.
+  `RETRO_EMULATOR_KICKSTARTS`; the right version is found by content. Tested with 1.3, 2.04, 2.05 and 3.1
+  on A500, A500+, A600, A1200 and A4000: examples, debugger and a handful of disks.
 - **Mouse:** a click on the picture catches the pointer, Esc releases it. It is in port 1, the joystick in port 2.
 - **Debugger:** see [below](#debugging). With source for disks of our assembler
   [scripts/asm68k.mjs](scripts/asm68k.mjs), which writes `demo.adf` and `demo.dbg`; for all other programs registers,
@@ -170,7 +170,7 @@ given with `symbols`:
 | cc65 | `ca65 -g`, `ld65 --dbgfile` | `.dbg` | yes |
 | ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
 | asm68k (Amiga) | `node scripts/asm68k.mjs demo.asm` | `.dbg` | yes |
-| vasm (Amiga) | `vasmm68k_mot -Fhunkexe -linedebug -o demo demo.asm` | the program | yes |
+| vasm (Amiga) | `vasmm68k_mot -Fhunkexe -kick1hunks -linedebug -o demo demo.asm` | the program | yes |
 | gcc (Amiga) | `m68k-amigaos-gcc -mcrt=nix13 -g -o demo demo.c` | the program | yes |
 | vlink and others (Amiga) | executable with HUNK_SYMBOL | the program | no, names only |
 
@@ -208,6 +208,8 @@ given with `symbols`:
 - Executables start without a disk: the emulator puts them on one that boots and runs them from the shell, at most about
   850 KB. Unless `ramExpansion` says otherwise, they get 8 MB of fast memory with AROS, which leaves little room on an
   A500. The extension `.exe` appears in the menus; F5 in a source file also finds a program without extension.
+- Kickstart 1.x loads only the older kinds of hunks. "Unable to load program: Error code 121" means that vasm needs
+  `-kick1hunks`, for gcc `-mcrt=nix13` is the right library. AROS and Kickstart 2.0 or later do not mind.
 - Labels and lines of executables are read from the program itself: HUNK_SYMBOL, HUNK_DEBUG in the format LINE (vasm) and
   DWARF (gcc). C programs stop in `main()`; functions, global and static variables have the names of the source.
 - **Assembler and C compiler:** "Retro Emulator: Install Amiga Tools" downloads vasm, vlink and gcc from

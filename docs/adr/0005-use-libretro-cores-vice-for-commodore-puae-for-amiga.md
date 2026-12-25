@@ -62,8 +62,8 @@ all libretro cores; what libretro does not cover is added through exports of our
 - A second one, `wasm/patches/puae-sound-clock.patch`: after a write to VPOSW, as AROS does once on OCS, PUAE took one
   long frame for the refresh rate and produced only 55 % of the samples. The A500 stuttered, the A1200 did not.
 - PUAE is large at 14.5 MB, which affects package size and loading time of the tab.
-- The tab runs our own OCS/AGA demo at full speed on A500 and A1200 with cycle-exact settings (2026-12-25). Still open:
-  a real Kickstart ROM and commercial software, which we do not ship.
+- The tab runs our own OCS/AGA demo at full speed on A500 and A1200 with cycle-exact settings (2026-12-25). With real
+  Kickstart ROMs (1.3 to 3.1), which we do not ship, the examples, the debugger and several disks work, among them a game.
 - The SuperCPU (xscpu64) is one more VICE core, 2.4 MB. Its 65816 has another CPU loop, so there is no debugger.
   That of the Amiga: ADR-EMU-0012.
 - The frontend sets the core options itself (defaults from `SET_VARIABLES`); without them VICE

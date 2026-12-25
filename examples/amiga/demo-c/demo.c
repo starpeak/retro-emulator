@@ -298,7 +298,7 @@ static void makeCopper(Picture *p)
 
 /* --- Beginning and end */
 
-static void writeText(const char *text, WORD y)
+static void writeText(struct TextFont *font, const char *text, WORD y)
 {
     struct BitMap bitMap;
     struct RastPort port;
@@ -308,6 +308,8 @@ static void writeText(const char *text, WORD y)
     bitMap.Planes[0] = textPlane;
     InitRastPort(&port);
     port.BitMap = &bitMap;
+    if (font)
+        SetFont(&port, font);
     SetAPen(&port, 1);
     Move(&port, (WIDTH - TextLength(&port, text, length)) / 2, y);
     Text(&port, text, length);
@@ -315,6 +317,9 @@ static void writeText(const char *text, WORD y)
 
 static BOOL prepare(void)
 {
+    struct TextAttr topaz = { (STRPTR)"topaz.font", 8, FS_NORMAL, FPF_ROMFONT };
+    struct TextFont *font;
+
     for (UWORD i = 0; i < 2; i++) {
         pictures[i].planes = AllocMem(STRIDE * HEIGHT, MEMF_CHIP | MEMF_CLEAR);
         pictures[i].copper = AllocMem(HEIGHT * 8 + 256, MEMF_CHIP);
@@ -331,8 +336,11 @@ static BOOL prepare(void)
     makeBars();
     for (UWORD i = 0; i < 32; i++)               /* a soft tone with its octave */
         wave[i] = (sin8(i * 8) * 5 + sin8(i * 16) * 2) / 15;
-    writeText("COMPILED WITH GCC", 14);
-    writeText("left mouse button: back to the shell", 250);
+    font = OpenFont(&topaz);                     /* the font of the user may be too wide for a line */
+    writeText(font, "COMPILED WITH GCC", 14);
+    writeText(font, "left mouse button: back to the shell", 250);
+    if (font)
+        CloseFont(font);
     for (UWORD i = 0; i < 2; i++)
         makeCopper(&pictures[i]);
     return TRUE;

@@ -8,6 +8,9 @@ const { Machine } = require('../out/headless/Machine');
 const { nodeCores } = require('../out/headless/nodeCores');
 const { screenRows } = require('../out/debug/screen');
 
+// Always AROS: Kickstart 3.1 does not see the FPU of a 68060 without 68060.library.
+delete process.env.RETRO_EMULATOR_KICKSTARTS;
+
 const root = path.join(__dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 're-hardware-'));
 const at = (f) => path.join(dir, f);

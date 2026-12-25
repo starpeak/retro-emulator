@@ -298,7 +298,7 @@
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh",
     "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm",
-    "build:amiga-programs": "(cd examples/amiga/demo-vasm && vasmm68k_mot -quiet -Fhunkexe -linedebug -o demo demo.asm) && cd examples/amiga/demo-c && m68k-amigaos-gcc -mcrt=nix13 -O2 -fno-inline -g -Wall -o demo demo.c"
+    "build:amiga-programs": "(cd examples/amiga/demo-vasm && vasmm68k_mot -quiet -Fhunkexe -kick1hunks -linedebug -o demo demo.asm) && cd examples/amiga/demo-c && m68k-amigaos-gcc -mcrt=nix13 -O2 -fno-inline -g -Wall -o demo demo.c"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
