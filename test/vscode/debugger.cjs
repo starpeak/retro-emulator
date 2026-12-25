@@ -5,7 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
-const demo = path.resolve(__dirname, '../../examples/c64/demo-asm');
+const examples = process.env.RETRO_EXAMPLES; // a copy, see run.sh
+const demo = path.join(examples, 'c64/demo-asm');
 const asm = vscode.Uri.file(path.join(demo, 'demo.asm'));
 const lines = fs.readFileSync(asm.fsPath, 'utf8').split('\n');
 const lineAfter = (label) => lines.indexOf(`${label}:`) + 1; // 0-based, first line after the label
@@ -33,7 +34,8 @@ const stop = async () => {
   await until('no session', () => !session());
 };
 const top = async () => (await session().customRequest('stackTrace', { threadId: 1 })).stackFrames;
-const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
+const only = process.env.ONLY && new RegExp(process.env.ONLY); // single steps
+const test = async (name, fn) => { if (only && !only.test(name)) return; const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
 
 exports.run = async () => {
   try {
@@ -167,6 +169,7 @@ exports.run = async () => {
       vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
       const debugTest = async (line) => {
         vscode.window.activeTextEditor.selection = new vscode.Selection(line, 0, line, 0);
+        await sleep(300); // until VS Code itself knows the new position
         events.length = 0;
         const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         await vscode.commands.executeCommand('testing.debugAtCursor');
@@ -196,6 +199,16 @@ exports.run = async () => {
         vscode.debug.removeBreakpoints([inTest, inProgram]);
         await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
         assert.deepEqual((await debugTest(2)).passed, ['good']);
+        // Several in a row: the next session starts right after the end of the one before.
+        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await sleep(300);
+        events.length = 0;
+        const all = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
+        void vscode.commands.executeCommand('testing.debugCurrentFile'); // returns only at the end of the run
+        assert.equal((await event('stopped')).reason, 'exception');
+        await go();
+        const { passed, failed } = await Promise.race([all, sleep(15000).then(() => { throw new Error('not finished'); })]);
+        assert.deepEqual([passed, [...failed.keys()]], [['good'], ['bad']]);
       } finally {
         vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
         await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
@@ -235,6 +248,28 @@ exports.run = async () => {
       }
     });
 
+    await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
+      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const launch = async (expected) => {
+        received.length = 0;
+        // As in launch.json: neither program nor stopOnEntry
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Open file' }));
+        await until('launched', () => received.some(([c, ok]) => c === '-> launch' && ok));
+        assert.equal(received.find(([c]) => c === 'launch')[1].program, path.join(examples, expected));
+        await stop();
+      };
+      for (const [source, program] of [['c64/demo-bas/demo.bas', 'c64/demo-bas/demo.prg'], ['c128/demo-asm/demo.asm', 'c128/demo-asm/demo.prg'], ['c64/demo-asm/demo.asm', 'c64/demo-asm/demo.prg'], ['c64/demo-bas/demo.bas', 'c64/demo-bas/demo.prg']]) {
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, source)), vscode.ViewColumn.One);
+        await launch(program);
+      }
+      // In the same group as the emulator tab, which then covers it: independent of the focus of the window.
+      const { panel } = EmulatorPanel.active;
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, 'c64/demo-bas/demo.bas')), panel.viewColumn);
+      panel.reveal(undefined, false);
+      await until('emulator tab is active', () => !vscode.window.activeTextEditor);
+      await launch('c64/demo-bas/demo.prg');
+    });
+
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;
@@ -271,7 +306,7 @@ exports.run = async () => {
     const stack = vscode.debug.activeStackItem;
     console.log(`  editor: ${vscode.window.activeTextEditor?.document.uri}, all: ${vscode.window.visibleTextEditors.map((e) => e.document.uri)}, stack: ${stack?.frameId ?? stack?.threadId ?? 'none'}`);
     console.log(`  window active: ${vscode.window.state.active}, focused: ${vscode.window.state.focused}`);
-    console.log(`  messages: ${JSON.stringify(received.filter((r) => r[0] !== 'initialize')).slice(0, 2500)}`);
+    console.log(`  messages: ${JSON.stringify(received.filter(([c]) => !/^->|initialize|inlineValues|threads/.test(c)).slice(-20))}`);
     throw e;
   }
 };

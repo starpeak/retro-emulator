@@ -6,7 +6,7 @@
   "command.debug": "Debug Program",
   "command.fullscreen": "Toggle Fullscreen",
   "debug.symbols": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program.",
-  "debug.program": "PRG, D64 or CRT.",
+  "debug.program": "PRG, D64, CRT or retro.json. If omitted: the program that belongs to the open file.",
   "debug.stopOnEntry": "Stop at the first instruction of the program (address from the SYS line).",
   "debug.snippet.launch": "C64: Launch program",
   "debug.snippet.attach": "C64: Attach to the running tab"

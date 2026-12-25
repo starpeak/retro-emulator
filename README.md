@@ -73,12 +73,12 @@ Gamepads: the first one on the selected port (otherwise port 2), the second one 
 
 ## Debugging in the C64
 
-The bug button at the top right of an assembler file (or F5 without a `launch.json`) starts the `.prg`
-of the same name next to it. Without breakpoints it stops at the first instruction. As a launch
-configuration:
+The bug button at the top right of an assembler file (or F5) starts the program that belongs to the open
+file: the one named by `retro.json`, otherwise the `.prg` of the same name next to it. Without breakpoints
+it stops at the first instruction. With a `launch.json`, F5 starts the selected configuration; it also takes
+the open file as long as `program` is missing:
 
-    { "type": "c64", "request": "launch", "name": "C64", "program": "${workspaceFolder}/main.prg",
-      "stopOnEntry": true, "preLaunchTask": "build" }
+    { "type": "c64", "request": "launch", "name": "C64: Debug the open file", "preLaunchTask": "build" }
 
 `"request": "attach"` attaches to the running tab. The symbol file is looked up next to the program or
 given with `symbols`:

@@ -2,18 +2,9 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "C64: Debug demo",
+      "name": "C64/C128: Debug the open file",
       "type": "c64",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/c64/demo-asm/retro.json",
-      "stopOnEntry": true
-    },
-    {
-      "name": "C128: Debug demo",
-      "type": "c64",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/c128/demo-asm/retro.json",
-      "stopOnEntry": true
+      "request": "launch"
     },
     {
       "name": "Develop extension (opens a second VS Code)",

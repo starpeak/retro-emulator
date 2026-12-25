@@ -49,6 +49,10 @@ function programFor(file: vscode.Uri | undefined): string | undefined {
   return file?.scheme === 'file' ? builtProgram(file.fsPath) : undefined;
 }
 
+/** The text editor used last: activeTextEditor is empty while the emulator tab has the focus. */
+let lastFile: vscode.Uri | undefined;
+const openFile = () => vscode.window.activeTextEditor?.document.uri ?? lastFile;
+
 async function pickProgram(): Promise<string | undefined> {
   const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug C64 program'), filters: { [t('C64 programs')]: ['prg', 'd64', 'crt'] } });
   return picked?.[0].fsPath;
@@ -67,7 +71,9 @@ function warnIfStale(program: string): void {
 }
 
 export function registerDebugger(context: vscode.ExtensionContext): void {
+  lastFile = (vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0])?.document.uri;
   context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((e) => { if (e) lastFile = e.document.uri; }),
     ...registerEditorSupport(TYPE),
     vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, {
       createDebugAdapterDescriptor: () => new vscode.DebugAdapterInlineImplementation(new InlineAdapter(context.extensionUri)),
@@ -75,7 +81,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
     vscode.debug.registerDebugConfigurationProvider(TYPE, {
       resolveDebugConfiguration(_folder, config) {
         // F5 without launch.json passes an empty configuration.
-        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'C64', stopOnEntry: noBreakpoints() });
+        if (!config.type) Object.assign(config, { type: TYPE, request: 'launch', name: 'C64' });
         return config;
       },
       async resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
@@ -85,15 +91,16 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
         }
         if (config.test) return config; // from the test explorer
         if (config.request === 'launch' && !config.program) {
-          config.program = programFor(vscode.window.activeTextEditor?.document.uri) ?? await pickProgram();
+          config.program = programFor(openFile()) ?? await pickProgram();
           if (!config.program) return undefined;
+          config.stopOnEntry ??= noBreakpoints();
         }
         if (config.request === 'launch') warnIfStale(config.program);
         return config;
       },
     }),
     vscode.commands.registerCommand('retroEmulator.debug', async (file?: vscode.Uri) => {
-      const program = programFor(file instanceof vscode.Uri ? file : vscode.window.activeTextEditor?.document.uri) ?? await pickProgram();
+      const program = programFor(file instanceof vscode.Uri ? file : openFile()) ?? await pickProgram();
       if (program) await vscode.debug.startDebugging(undefined, { type: TYPE, request: 'launch', name: 'C64', program, stopOnEntry: noBreakpoints() });
     })
   );

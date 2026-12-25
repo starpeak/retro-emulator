@@ -89,6 +89,7 @@ export class DebugController {
         this.setUntil(undefined);
         this.goal = null;
         this.endScript();
+        this.breakLines = new Set(); // the next session only sends lines if there are any
         this.stopped = false;
         this.attached = false;
         return;

@@ -153,9 +153,6 @@
         ],
         "configurationAttributes": {
           "launch": {
-            "required": [
-              "program"
-            ],
             "properties": {
               "program": {
                 "type": "string",
@@ -185,9 +182,7 @@
           {
             "type": "c64",
             "request": "launch",
-            "name": "C64",
-            "program": "${workspaceFolder}/main.prg",
-            "stopOnEntry": true
+            "name": "C64: Debug the open file"
           }
         ],
         "configurationSnippets": [
