@@ -1,9 +1,10 @@
 // Runs the tests of one file, each from the same state: program loaded, stopped at its first instruction.
-import { CHECKOUT } from '../build';
+import { basicInMemory, CHECKOUT } from '../build';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Cores } from '../core/libretro/machines';
-import type { Registers } from '../core/EmulatorCore';
+import { BasicTable } from '../debug/basicProgram';
+import type { DebugState } from '../debug/protocol';
 import type { SymbolTable } from '../debug/symbols';
 import { Machine } from '../headless/Machine';
 import { t } from '../l10n';
@@ -40,7 +41,6 @@ export async function runTestFile(cores: Cores, file: string, names: readonly st
     for (const e of parsed.errors) emit({ event: 'error', line: e.line, message: describeFormatError(e) });
     if (parsed.errors.length) return;
     const program = path.resolve(path.dirname(file), parsed.program!);
-    if (!fs.existsSync(program)) throw new Error(t('Program not found: {0}', program));
     const all = configurationsOf(path.dirname(program));
     const variants = wanted !== undefined ? [wanted] : all.length ? all : [undefined];
     for (const [i, configuration] of variants.entries()) await runIn(cores, file, parsed, program, configuration, i === variants.length - 1, names, emit);
@@ -53,10 +53,12 @@ async function runIn(cores: Cores, file: string, parsed: TestFile, program: stri
   const variant = configuration === undefined ? {} : { configuration };
   let machine: Machine;
   try {
-    const started = await Machine.start(cores, { program, configuration, symbols: parsed.symbols && path.resolve(path.dirname(file), parsed.symbols), entry: 'try' });
+    const basic = basicInMemory(program, configuration);
+    if (!basic && !fs.existsSync(program)) throw new Error(t('Program not found: {0}', program));
+    const started = await Machine.start(cores, { program, data: basic?.data, configuration, symbols: parsed.symbols && path.resolve(path.dirname(file), parsed.symbols), entry: 'try' });
     machine = started.machine;
     for (const message of started.result.log) emit({ event: 'note', message });
-    const built = fs.statSync(program).mtimeMs;
+    const built = basic ? Infinity : fs.statSync(program).mtimeMs;
     const newer = [...new Set(machine.symbols.ranges.map((r) => r.file))].filter((f) => fs.existsSync(f) && fs.statSync(f).mtimeMs > built + CHECKOUT);
     if (newer.length) emit({ event: 'note', message: t('{0} is newer than {1}: the tests run the old program until it is assembled again.', newer.map((f) => path.basename(f)).join(', '), path.basename(program)) });
     machine.saveSnapshot('start');
@@ -76,11 +78,12 @@ async function runIn(cores: Cores, file: string, parsed: TestFile, program: stri
     } catch (e) {
       failure = e instanceof StepError ? e.failure : { line: test.line, message: (e as Error).message };
     }
-    emit(failure ? { event: 'failed', name: test.name, ms: ms(), ...variant, ...failure, state: machine.core.canDebug ? describeState(machine.state().registers, machine.symbols) : '' } : { event: 'passed', name: test.name, ms: ms(), ...variant, last });
+    emit(failure ? { event: 'failed', name: test.name, ms: ms(), ...variant, ...failure, state: machine.core.canDebug ? describeState(machine.state(), machine.symbols) : '' } : { event: 'passed', name: test.name, ms: ms(), ...variant, last });
   }
 }
 
 /** Where the computer is, for a failed test. */
-export function describeState(r: Registers, symbols: SymbolTable): string {
+export function describeState({ registers: r, basic }: DebugState, symbols: SymbolTable): string {
+  if (symbols instanceof BasicTable && basic) return basic.map((p) => symbols.nameOf(p)).join(' < ');
   return `PC ${symbols.place(r.pc)}  ${symbols.cpu.line(r)}`;
 }

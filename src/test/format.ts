@@ -15,6 +15,8 @@ export type Step = { line: number } & (
   | { do: 'runUntil'; condition: string; frames: number }
   | { do: 'call'; at: string; registers: [string, string][]; frames: number }
   | { do: 'setRegister'; name: string; value: string }
+  /** variable of BASIC */
+  | { do: 'setVariable'; name: string; value: string }
   | { do: 'setMemory'; at: string; /** bytes */ size: 1 | 2 | 4; value: string }
   | { do: 'setBytes'; at: string; bytes: number[] }
   | { do: 'type'; text: string }
@@ -66,12 +68,13 @@ function parseStep(text: string): StepBody {
   if ((m = /^run\s+(\d+)(?:\s+frames?)?$/.exec(text))) return { do: 'run', frames: Number(m[1]) };
   if ((m = /^run\s+to\s+(.+)$/.exec(body))) return { do: 'runTo', at: m[1], frames };
   if ((m = /^run\s+until\s+(.+)$/.exec(body))) return { do: 'runUntil', condition: m[1], frames };
-  if ((m = new RegExp(`^call\\s+(\\S+)((?:\\s+(?:${REGISTER})=\\S+)*)$`, 'i').exec(body))) {
+  if ((m = new RegExp(`^call\\s+(line\\s+\\d+|\\S+)((?:\\s+(?:${REGISTER})=\\S+)*)$`, 'i').exec(body))) {
     const registers = m[2].trim().split(/\s+/).filter(Boolean).map((r): [string, string] => [r.slice(0, r.indexOf('=')).toLowerCase(), r.slice(r.indexOf('=') + 1)]);
     return { do: 'call', at: m[1], registers, frames };
   }
   if ((m = /^set\s+bytes\s+(.+?)\s*=\s*(.+)$/.exec(text))) return { do: 'setBytes', at: m[1], bytes: bytes(m[2]) };
   if ((m = new RegExp(`^set\\s+(${REGISTER})\\s*=(?!=)\\s*(.+)$`, 'i').exec(text))) return { do: 'setRegister', name: m[1].toLowerCase(), value: m[2] };
+  if ((m = /^set\s+([a-z][a-z0-9]*[$%]?(?:\s*\(.+?\))?)\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setVariable', name: m[1], value: m[2] };
   if ((m = /^set\s+([wl]?)\[(.+?)\]\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setMemory', at: m[2], size: ({ '': 1, w: 2, l: 4 } as const)[m[1].toLowerCase() as '' | 'w' | 'l'], value: m[3] };
   if ((m = /^type\s+(.+)$/.exec(text))) return { do: 'type', text: quoted(m[1]) };
   if ((m = /^joystick(?:\s+([12]))?((?:\s+(?:up|down|left|right|fire))+)(?:\s+for\s+(\d+)(?:\s+frames?)?)?$/.exec(text))) {

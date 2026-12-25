@@ -118,7 +118,7 @@ export interface DebugState {
    * Running test: its current step. before: halted in front of it (or at the failure), not in the program.
    * callSp: stack pointer after the return of a running `call`; what lies above was there before the test.
    */
-  test?: { line: number; before: boolean; callSp?: number };
+  test?: { line: number; before: boolean; callSp?: number; /** the same for a GOSUB: how many were open before */ callDepth?: number };
 }
 
 /** first, last: where its text is. */

@@ -1,14 +1,12 @@
 // The variables of a BASIC program while it is halted: read, change, evaluate. For the debug adapter and the MCP server.
 import { t } from '../l10n';
 import { fromBasic, type BasicTable } from './basicProgram';
-import { hex } from './disasm6502';
 import { parseExpression, parseNumber, type Expr } from './expression';
-import { areaOf, elementOf, floatBytes, floatFrom, indexText, integerFrom, shortName, SIZE, variablesIn, type Variable } from './interpreter';
+import { areaOf, elementOf, floatFrom, fromPetscii, indexText, integerFrom, numberBytes, shortName, SIZE, variablesIn, type Variable } from './interpreter';
 import type { DebugRequest } from './protocol';
 
 const MEMORY = 0x10000;
 
-const fromPetscii = (bytes: Uint8Array) => Array.from(bytes, (b) => (b >= 0x41 && b <= 0x5a ? String.fromCharCode(b + 0x20) : b >= 0xc1 && b <= 0xda ? String.fromCharCode(b - 0x80) : b >= 0x20 && b <= 0x5f ? String.fromCharCode(b) : b === 0xff ? '~' : `{$${hex(b, 2).toLowerCase()}}`)).join('');
 const asText = (value: number) => String(Number(value.toPrecision(9))); // what the ROM shows at most
 
 export class BasicVariables {
@@ -65,8 +63,7 @@ export class BasicVariables {
     const value = parseNumber(text) ?? (text.trim() ? Number(text) : NaN);
     if (v.kind === 'text' || v.array) throw new Error(t('{0} cannot be changed.', v.name));
     if (Number.isNaN(value)) throw new Error(t('Not a number: {0}', text));
-    const fits = v.kind === 'number' || (Number.isInteger(value) && value >= -32768 && value <= 32767);
-    const data = !fits ? undefined : v.kind === 'number' ? floatBytes(value) : Uint8Array.of((value >> 8) & 255, value & 255);
+    const data = numberBytes(v.kind, value);
     if (!data) throw new Error(t('{0} does not fit into {1}.', text, v.name));
     await this.request({ op: 'write', addr: v.at, data, bank: this.table.interpreter.bank });
     return this.value(v);

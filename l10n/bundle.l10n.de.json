@@ -45,6 +45,8 @@
   "There is no element {0}.": "Es gibt kein Element {0}.",
   "Not a number: {0}": "Keine Zahl: {0}",
   "Only numbers can be compared here: {0}": "Hier lassen sich nur Zahlen vergleichen: {0}",
+  "The program has no line {0}.": "Das Programm hat keine Zeile {0}.",
+  "A GOSUB has no registers; set the variables before it.": "Ein GOSUB hat keine Register; die Variablen vorher setzen.",
   "Building {0}": "{0} wird gebaut",
   "Building {0} failed.": "{0} ließ sich nicht bauen.",
   "The command has ended without writing {0}.": "Der Befehl ist durchgelaufen, hat aber {0} nicht geschrieben.",

@@ -7,7 +7,7 @@ export type Expr =
   | { t: 'num'; v: number; label?: string }
   | { t: 'reg'; name: string }
   /** variable of BASIC */
-  | { t: 'var'; name: string }
+  | { t: 'var'; name: string; /** element of an array */ indices?: Expr[] }
   | { t: 'mem'; at: Expr; size: Size }
   | { t: 'un'; op: string; a: Expr }
   /** address: written as frame(a5) */
@@ -16,7 +16,7 @@ export type Expr =
 export interface ExprEnv {
   reg(name: string): number;
   read(addr: number, len: number): Uint8Array;
-  variable?(name: string): number;
+  variable?(name: string, indices?: number[]): number;
 }
 
 /** The names that an expression can use; a SymbolTable is one. */
@@ -32,7 +32,7 @@ export interface Scope {
 /** Precedence as in C, weakest first. */
 const LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<=', '>=', '<', '>'], ['<<', '>>'], ['+', '-'], ['*']];
 const COMPARE = new Set(['==', '!=', '<', '>', '<=', '>=']);
-const TOKEN = /\s*(\$[0-9a-f]+|0x[0-9a-f]+|%[01]+|\d+|[wl]\[|[a-z_][\w.]*|\|\||&&|==|!=|<=|>=|<<|>>|[-+*&|^~!<>()[\]])/iy;
+const TOKEN = /\s*(\$[0-9a-f]+|0x[0-9a-f]+|%[01]+|\d+|[wl]\[|[a-z_][\w.]*|\|\||&&|==|!=|<=|>=|<<|>>|[-+*&|^~!<>()[\],])/iy;
 
 /** names: further values that env.reg knows, besides the registers */
 export function parseExpression(text: string, { labels, constants, cpu = MOS6502, values }: Scope, names: readonly string[] = []): Expr {
@@ -79,6 +79,12 @@ export function parseExpression(text: string, { labels, constants, cpu = MOS6502
     if (names.includes(token)) return { t: 'reg', name: token };
     const label = labels.get(token);
     const value = brackets && label !== undefined ? undefined : values?.get(token);
+    if (value?.t === 'var' && tokens[i] === '(') {
+      const indices: Expr[] = [];
+      do { i++; indices.push(binary(0)); } while (tokens[i] === ',');
+      expect(')');
+      return { ...value, indices };
+    }
     if (value) return value;
     if (label !== undefined) return { t: 'num', v: label, label: token };
     const constant = constants?.get(token);
@@ -112,7 +118,7 @@ export function evaluateExpression(e: Expr, env: ExprEnv, cpu: Cpu = MOS6502): n
     switch (x.t) {
       case 'num': return x.v;
       case 'reg': return env.reg(x.name);
-      case 'var': return env.variable?.(x.name) ?? 0;
+      case 'var': return env.variable?.(x.name, x.indices?.map(run)) ?? 0;
       case 'mem': {
         const at = bits(wide ? run(x.at) : run(x.at) & 0xffff);
         if (at + x.size <= cpu.memory) return numberFrom(cpu, env.read(at, x.size));

@@ -34,6 +34,9 @@ const write = (name, text) => { const f = path.join(dir, name); fs.writeFileSync
       ['type "a // \\"b\\"\\n" // c', { do: 'type', text: 'a // "b"\n' }],
       ['joystick up fire', { do: 'joystick', port: undefined, directions: ['up', 'fire'], frames: 10 }],
       ['joystick 1 left for 3 frames', { do: 'joystick', port: 1, directions: ['left'], frames: 3 }],
+      ['set score% = 3', { do: 'setVariable', name: 'score%', value: '3' }],
+      ['set b(i, 2) = c + 1', { do: 'setVariable', name: 'b(i, 2)', value: 'c + 1' }],
+      ['call line 200 within 3', { do: 'call', at: 'line 200', registers: [], frames: 3 }],
       ['expect [a] == 1', { do: 'expect', condition: '[a] == 1' }],
       ['expect bytes t == 1 2', { do: 'expectBytes', at: 't', bytes: [1, 2] }],
       ['expect screen contains "x"', { do: 'expectScreen', text: 'x', present: true }],
@@ -112,6 +115,95 @@ test "good"
     const events = await run(write('c.c64test', 'program demo.prg\ntest "a"\n  call count'));
     assert.match(events[0].message, /demo\.asm is newer than demo\.prg/);
     assert.equal(events.at(-1).event, 'passed');
+  });
+
+  await test('BASIC on every computer: GOSUB, lines, variables, texts, without a .prg', async () => {
+    const SOURCE = `10 dim a(4,2):t$="Hello":s=0:goto 300
+100 rem add i to s
+110 s=s+i:if s>9 then s=0:t$="over"
+120 a(i,1)=s
+130 return
+300 for i=1 to 3:gosub 110:next:gosub 400
+310 print "title":x=0.1
+320 get k$:if k$="" then 320
+330 print "key ";k$:n%=7
+340 goto 340
+400 gosub 110:return
+`;
+    const TESTS = `program game.prg
+test "a subroutine alone"
+  set i = 2
+  set s = 5
+  call 110
+  expect s == 7
+  call line 110 within 20 frames
+  expect s = 9
+  expect cycles > 100
+  call 110
+  expect s = 0 and i = 2
+  expect t$ == "OVER"
+  expect t$ <> "hello"
+test "the whole program"
+  run to 110
+  expect i == 1 && s == 0
+  run to game.bas:5
+  run to line 310
+  expect a(1,1) == 1
+  expect a(i-1,1) >= 6
+  expect t$ = "over"
+  expect screen lacks "title"
+  run until x = 0.1 within 50 frames
+  expect screen contains "title"
+  run 7 frames
+  set s = 1.5
+  set a(3,2) = 4
+  call 400
+  expect s == 5.5
+  expect a(3,2) + a(4,1) == 9.5
+  expect a(5,1) == 0
+  type "z"
+  run until n% == 7
+  expect k$ == "z"
+  expect screen contains "key z"
+`.replace(/  expect s == 5\.5\n/, '  expect s == 5.5\n');
+    for (const [machine, model] of [['c64'], ['vic20'], ['c16'], ['plus4'], ['c128'], ['pet', '2001'], ['pet', '3032'], ['pet', '4032'], ['pet', '8032']]) {
+      const folder = fs.mkdtempSync(path.join(dir, 'b-'));
+      fs.writeFileSync(path.join(folder, 'game.bas'), SOURCE);
+      fs.writeFileSync(path.join(folder, 'retro.json'), JSON.stringify({ machine, model }));
+      fs.writeFileSync(path.join(folder, 'game.c64test'), TESTS);
+      const events = await run(path.join(folder, 'game.c64test'));
+      assert.deepEqual(events.filter((e) => e.event !== 'started').map((e) => [e.event, e.name ?? e.message, e.line, e.message]), [['passed', 'a subroutine alone', undefined, undefined], ['passed', 'the whole program', undefined, undefined]], `${machine} ${model}`);
+      assert.deepEqual(fs.readdirSync(folder).sort(), ['game.bas', 'game.c64test', 'retro.json']);
+    }
+    const folder = fs.mkdtempSync(path.join(dir, 'b-'));
+    fs.writeFileSync(path.join(folder, 'game.bas'), SOURCE);
+    fs.writeFileSync(path.join(folder, 'bad.c64test'), `program game.prg
+test "value"
+  run to 110
+  expect s == 3
+test "text"
+  run to 300
+  expect t$ = "x"
+test "no line"
+  run to 105
+test "registers"
+  call 110 a=1
+test "range"
+  set n% = 40000
+test "too long"
+  call 340 within 5 frames
+test "text cannot be set"
+  set t$ = 3
+test "good"
+  run to 310
+`);
+    const failed = (await run(path.join(folder, 'bad.c64test'))).filter((e) => e.event === 'failed');
+    assert.deepEqual(failed.map((e) => [e.name, e.line, e.message]), [
+      ['value', 4, 's == 3: is 0'], ['text', 7, 't$ = "x": is "Hello"'], ['no line', 9, 'The program has no line 105.'],
+      ['registers', 11, 'A GOSUB has no registers; set the variables before it.'], ['range', 13, '40000 does not fit into n%.'],
+      ['too long', 15, '340 did not return within 5 frames.'], ['text cannot be set', 17, 't$ cannot be changed.'],
+    ]);
+    assert.deepEqual([failed[0].expected, failed[0].actual, failed[0].state], ['3', '0', 'line 110 (game.bas:3) < line 300 (game.bas:6)']);
   });
 
   await test('Command line: text, JSON, exit codes, translation', () => {

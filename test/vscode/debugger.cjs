@@ -403,6 +403,38 @@ exports.run = async () => {
       }
     });
 
+    await test('BASIC in the test explorer: run at the cursor, debug with a breakpoint in a line', async () => {
+      const { onDidFinishRun } = require('../../out/test/explorer');
+      const folder = path.join(examples, 'c64/demo-bas');
+      const [file, source] = ['demo.c64test', 'demo.bas'].map((f) => vscode.Uri.file(path.join(folder, f)));
+      const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+      const row = (text) => editor.document.getText().split('\n').findIndex((l) => l.includes(text));
+      const at = async (text, command) => {
+        vscode.window.activeTextEditor.selection = new vscode.Selection(row(text), 0, row(text), 0);
+        await sleep(300);
+        events.length = 0;
+        const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
+        await vscode.commands.executeCommand(command);
+        return Promise.race([done, sleep(15000).then(() => 'not finished')]);
+      };
+      const shape = await at('test "sprite shape', 'testing.runAtCursor');
+      assert.deepEqual([shape.passed.length, shape.failed.size], [1, 0]);
+      const line = fs.readFileSync(source.fsPath, 'utf8').split('\n').findIndex((l) => l.startsWith('490 '));
+      const bp = new vscode.SourceBreakpoint(new vscode.Location(source, new vscode.Position(line, 0)), true, 'x>150');
+      vscode.debug.addBreakpoints([bp]);
+      try {
+        const moves = at('test "the joystick', 'testing.debugAtCursor');
+        assert.equal((await event('stopped', 15000)).reason, 'breakpoint');
+        const frames = await top();
+        assert.deepEqual([frames[0].line, frames.at(-1).name], [line + 1, 'test "the joystick moves the ball by six"']);
+        vscode.debug.removeBreakpoints([bp]);
+        await sleep(300);
+        await vscode.commands.executeCommand('workbench.action.debug.continue');
+        assert.equal((await moves).passed.length, 1);
+        await until('no session', () => !session());
+      } finally { vscode.debug.removeBreakpoints([bp]); if (session()) await stop(); }
+    });
+
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const launch = async (expected) => {

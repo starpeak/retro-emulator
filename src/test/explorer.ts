@@ -2,6 +2,7 @@
 // computes without a break and would block the extension host.
 import { ensureBuilt } from '../buildCommand';
 import { spawn } from 'child_process';
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -22,6 +23,12 @@ interface RunResult { passed: string[]; failed: Map<string, string> }
 const finished = new vscode.EventEmitter<RunResult>();
 /** For tests of the extension: VS Code does not hand out results. */
 export const onDidFinishRun = finished.event;
+
+/** What to watch for a program: the source if it is in BASIC, because the run builds it, otherwise the program. */
+function sourceOf(program: string | undefined): string | undefined {
+  const source = program?.replace(/\.prg$/i, '.bas');
+  return source !== program && fs.existsSync(source!) ? source : program;
+}
 
 export function registerTests(context: vscode.ExtensionContext): void {
   const controller = vscode.tests.createTestController('retroEmulator.c64', 'Retro Emulator');
@@ -118,7 +125,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
     let timer: NodeJS.Timeout | undefined;
     const changed = (uri: vscode.Uri) => {
       for (const [id, file] of controller.items) {
-        if (uri.toString() !== id && uri.fsPath !== programs.get(id)) continue;
+        if (uri.toString() !== id && uri.fsPath !== sourceOf(programs.get(id))) continue;
         const items = request.include?.filter((i) => i.id === id || i.parent?.id === id) ?? [file];
         for (const i of items) pending.add(i);
       }
@@ -130,7 +137,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
         void run(new vscode.TestRunRequest(include, request.exclude, profile, true), token);
       }, 300);
     };
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,prg,d64,t64,tap,crt,p00,adf}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,bas,prg,d64,t64,tap,crt,p00,adf}');
     watcher.onDidChange(changed);
     watcher.onDidCreate(changed);
     token.onCancellationRequested(() => { clearTimeout(timer); watcher.dispose(); });

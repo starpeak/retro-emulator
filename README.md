@@ -101,7 +101,8 @@ The command runs in a shell in the folder of the `retro.json` and finds the Amig
 `$KICKASS` is the path of [KickAssembler](https://www.theweb.dk/KickAssembler), which "Retro Emulator: Install KickAssembler" downloads
 to `~/.retro-emulator`, unless the environment names another one; it needs Java (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
 Messages of gcc, vasm, KickAssembler, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
-files in a trusted workspace. Tests on the command line do not build, and the MCP server only BASIC, which needs no command.
+files in a trusted workspace. Tests on the command line and the MCP server do not build; only BASIC, which needs no command, and
+that in memory.
 
 **BASIC** needs no command: `demo.bas` becomes the `demo.prg` next to it, for the computer that `retro.json` or the name says
 (BASIC 2, 3.5, 4 or 7). It is text with line numbers in small letters, or in capitals throughout; `{clr}`, `{5 down}` and
@@ -225,8 +226,9 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
 - The variables view has the variables of the program with their arrays; numbers can be changed, texts not. Their values are also at
   the end of the lines and on hover. As in the ROM, only the first two letters of a name count.
 - Watch, conditions and logpoints take numbers and elements as BASIC writes them: `i=5 and a(i,2)<>0`, `x is {x*2}`. Texts can be
-  shown, but not compared.
-- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"` and tests do not know the lines; the [MCP server](#mcp-server) does.
+  shown, but only tests can compare them.
+- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"` does not know the lines; [tests](#testing-programs) and the
+  [MCP server](#mcp-server) do.
 
 ### Amiga
 
@@ -311,6 +313,7 @@ the SYS line; without one, shortly after the start).
 |---|---|
 | `run 50 frames` | 50 frames are one second |
 | `run to label`, `run to main.asm:42` | until the program gets there |
+| `run to 100`, `call 200`, `set score = 3`, `expect t$ == "over"` | in [BASIC](#tests-of-a-basic-program) |
 | `run until [state] == 2` | checked after every frame |
 | `call sub a=5 x=$10` | registers are optional; interrupts keep running |
 | `set x = 3`, `set [addr] = 3`, `set w[addr] = $1234`, `set l[addr] = 1`, `set bytes addr = 1 2 $ff` | registers and memory |
@@ -324,7 +327,7 @@ the SYS line; without one, shortly after the start).
 - `cycles` are the CPU cycles of the last `run` or `call`, including interrupts and what the video chip takes.
 - As in C, `&` binds weaker than `==`: write `([$d800] & 15) == 1`.
 - The tests run the built program; assembling is up to you. With "continuous run" in the test explorer they
-  start again after every build.
+  start again after every build, in BASIC whenever the source is saved.
 - **Debug a test:** right-click its icon beside the line, "Debug Test". It runs in the emulator tab and stops at your
   breakpoints, in the program and in the test file. F10 executes one step of the test, F11 goes into the
   routine that `call` starts. If the test fails, the computer halts at that line, so that you can look at memory and
@@ -333,6 +336,12 @@ the SYS line; without one, shortly after the start).
 - Amiga: a test starts at the first instruction of the last `section`; registers are `d0` to `d7`, `a0` to `a7`, `pc`,
   `sr`, `usp` and `ssp`: `call add d0=5`. There is no text screen to compare. While the program has not taken over the
   computer yet, `cycles` includes the interrupts of the system.
+- <a id="tests-of-a-basic-program"></a>**Tests of a BASIC program** name the `.prg` as usual; without it, or if the `.bas` next to it is newer, that is built in memory.
+  Places are numbers of lines: `run to 100`, and `call 200` is a `GOSUB 200`, at the next statement of the program.
+  `set score = 3` and `set n%(2) = 3` change variables and add missing ones, so that a subroutine can be tested alone; arrays
+  must have been dimensioned. Conditions are written as in BASIC (`x=3 and a(i,2)>0`), and texts can be compared with a
+  text in quotes, where case does not count. There are no registers: `a` and `x` are variables. Example:
+  [examples/c64/demo-bas/demo.c64test](examples/c64/demo-bas/demo.c64test).
 - Without VS Code, also for CI: `node out/test/cli.js main.c64test`, with `--configuration NAME` in only one. Exit code 1 if something fails.
 
 ## MCP server
@@ -342,7 +351,7 @@ the screen as text or picture, set breakpoints and logpoints, step, read and cha
 registers, save and restore the state, run test files. The computer is halted between calls, so results do not depend on
 how fast the model answers. It is separate from the one in the tab.
 
-`start` also takes a `.bas` and builds the `.prg` next to it if the source is newer. Breakpoints are then numbers of lines, `step`
+`start` also takes a `.bas`, and builds it in memory if the `.prg` next to it is older or missing. Breakpoints are then numbers of lines, `step`
 goes line by line, and the answers have the variables, which `set_variable` changes. More on this [above](#basic).
 
 In this repo [.mcp.json](.mcp.json) sets it up (after `npm run compile`). In other projects, with the

@@ -6,7 +6,7 @@ import { isBasicStart, type Computer } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { parseConditions, type ConditionInput } from './conditions';
 import type { Expr } from './expression';
-import { interpreterOf, type Interpreter } from './interpreter';
+import { floatBytes, floatFrom, interpreterOf, type Interpreter } from './interpreter';
 import type { BasicProgram } from './protocol';
 import { SymbolTable, type LineRange } from './symbols';
 
@@ -37,8 +37,14 @@ export class BasicTable extends SymbolTable {
     return `line ${place.number}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
   }
 
-  /** Address of the line with this number. */
-  addressOf(number: number): number | undefined { return this.numbers.get(number)?.start; }
+  /** Address of "100" or "line 100"; undefined if the text is something else. */
+  addressOf(text: string): number | undefined {
+    const number = /^(?:line\s*)?(\d+)$/i.exec(text.trim())?.[1];
+    if (number === undefined) return undefined;
+    const line = this.numbers.get(Number(number));
+    if (!line) throw new Error(t('The program has no line {0}.', number));
+    return line.start;
+  }
 }
 
 /** The source next to a program: demo.bas for demo.prg. undefined if this is no program in BASIC with its source. */
@@ -73,12 +79,18 @@ export function basicProgram(program: string, data: Uint8Array, computer: Comput
 
 const WORDS: Record<string, string> = { and: '&&', or: '||', not: '!', '=': '==', '<>': '!=', '><': '!=' };
 
-/** From an expression as in BASIC, i=5 and a%<>3, to the one of the debugger; values gets the variables in it. */
-export function fromBasic(text: string, values: Map<string, Expr>): string {
-  return text.replace(/\$[0-9a-f]+(?![a-z])|\d+|w\[|[a-z][a-z0-9]*[$%]?|==|!=|<>|><|<=|>=|=|"[^"]*"/gi, (token) => {
+/** From an expression as in BASIC, i=5 and a%<>3, to the one of the debugger; values gets the variables in it. keep: names that are no variables. */
+export function fromBasic(text: string, values: Map<string, Expr>, keep: readonly string[] = []): string {
+  return text.replace(/\$[0-9a-f]+(?![a-z])|\d*\.\d+|\d+|w\[|[a-z][a-z0-9]*[$%]?|==|!=|<>|><|<=|>=|=|"[^"]*"/gi, (token) => {
+    if (keep.includes(token)) return token;
     const word = WORDS[token.toLowerCase()];
     if (word) return word;
     if (/^"|\$$/.test(token)) throw new Error(t('Only numbers can be compared here: {0}', token));
+    if (/^\d*\./.test(token)) { // with the precision of BASIC, otherwise 0.1 is not 0.1
+      const name = `basic_n${token.replace('.', '_')}`;
+      values.set(name, { t: 'num', v: floatFrom(floatBytes(Number(token))!) });
+      return name;
+    }
     if (!/^[a-z]/i.test(token) || token.endsWith('[')) return token;
     const name = `basic_${token.toLowerCase().replace('%', '_i')}`;
     values.set(name, { t: 'var', name: token });

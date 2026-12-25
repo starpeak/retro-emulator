@@ -183,9 +183,9 @@ export class DebugSession {
 
   /** Halts at the failing line; the program stays as it is, to look around. */
   private async testFailed(): Promise<void> {
-    const { registers } = await this.current();
+    const state = await this.current();
     const { name } = this.args.test!;
-    this.result({ event: 'failed', name, ms: Date.now() - this.testStarted, ...this.failure!, state: describeState(registers, this.symbols) });
+    this.result({ event: 'failed', name, ms: Date.now() - this.testStarted, ...this.failure!, state: describeState(state, this.symbols) });
     this.log(`✗ ${name}\n${this.failure!.message}`);
     this.event('stopped', { reason: 'exception', description: reasonText('test'), text: this.failure!.message, threadId: THREAD, allThreadsStopped: true });
   }
@@ -308,7 +308,7 @@ export class DebugSession {
       const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
       const computer = computerFor(path.basename(program), data, manifest);
       this.cpu = cpuOf(computer.machine);
-      const basic = !args.symbols && !args.test && !findSymbolFile(program) ? () => basicProgram(program, fs.readFileSync(program), computer) : undefined;
+      const basic = !args.symbols && !findSymbolFile(program) ? () => basicProgram(program, fs.readFileSync(program), computer) : undefined;
       if (basic?.()) this.basic = basic;
       this.programStart = !this.basic && /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
@@ -318,7 +318,7 @@ export class DebugSession {
     const machine = (await this.target.request({ op: 'attach' })) as AttachedTo;
     if (!launch && machine) this.cpu = cpuOf(machine);
     this.readSymbols();
-    if (args.stopOnEntry && this.symbols instanceof BasicTable) this.entry = this.symbols.basic.first;
+    if ((args.stopOnEntry || args.test) && this.symbols instanceof BasicTable) this.entry = this.symbols.basic.first;
     if (args.stopOnEntry && this.entry === undefined && !this.symbols.sections.length) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
     if (args.test && this.symbols.complete) await this.sendTest(); // reports unknown labels before anything starts
     if (!launch && this.symbols.sections.length) {
@@ -581,6 +581,11 @@ export class DebugSession {
     await this.target.request({ op: 'write', addr, data: new Uint8Array(data) });
   }
 
+  private testFrame(line: number, pc: number): DAP.StackFrame {
+    const { file, name } = this.args.test!;
+    return { id: TEST_FRAME, name: `test "${name}"`, line, column: 1, source: { name: path.basename(file), path: file }, instructionPointerReference: ref(pc) };
+  }
+
   private async stackTrace(a: DAP.StackTraceArguments): Promise<{ body: unknown; after: () => void }> {
     const { registers, calls, test, basic } = await this.current();
     if (this.symbols instanceof BasicTable && basic) {
@@ -589,6 +594,13 @@ export class DebugSession {
         const line = symbols.lineOf(place);
         return { id: i + 1, name: t('Line {0}', place.number), line: line?.line ?? 0, column: line ? 1 : 0, source: line && { name: path.basename(line.file), path: line.file }, instructionPointerReference: ref(registers.pc) };
       });
+      if (test && this.args.test) {
+        const frame = this.testFrame(test.line, registers.pc);
+        // The place that our GOSUB returns to is the test.
+        if (test.before) frames.unshift(frame);
+        else if (test.callDepth === undefined) frames.push(frame);
+        else frames.splice(Math.max(1, frames.length - 1 - test.callDepth), 1, frame);
+      }
       const from = a.startFrame ?? 0;
       return { body: { stackFrames: frames.slice(from, from + (a.levels || frames.length)), totalFrames: frames.length }, after: () => {} };
     }
@@ -612,8 +624,7 @@ export class DebugSession {
       };
     });
     if (test && this.args.test) {
-      const { file, name } = this.args.test;
-      const frame = { id: TEST_FRAME, name: `test "${name}"`, line: test.line, column: 1, source: { name: path.basename(file), path: file }, instructionPointerReference: ref(registers.pc) };
+      const frame = this.testFrame(test.line, registers.pc);
       // In front of a step the test is on top. During a call it is the caller; otherwise the program runs by itself.
       const { callSp } = test;
       if (test.before) frames.unshift(frame);

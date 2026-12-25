@@ -58,7 +58,7 @@ export class Machine {
     }
   });
   private keyboard = new Keyboard(() => {});
-  private readonly snapshots = new Map<string, Uint8Array>();
+  private readonly snapshots = new Map<string, { data: Uint8Array; basicSp: number }>();
   /** What to do while the operating system loads the program, see start. */
   private loading: { entry: boolean | 'try'; breakpoints?: () => Breakpoints; error?: Error } | undefined;
   symbols = new SymbolTable();
@@ -78,11 +78,11 @@ export class Machine {
    * breakpoints is called once the symbols are loaded; if the operating system decides where the program is, once its
    * last part is in memory, or earlier if the breakpoints need no labels from there.
    */
-  static async start(cores: Cores, opts: { program?: string; /** variant of the retro.json */ configuration?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': where tests begin; without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
+  static async start(cores: Cores, opts: { program?: string; /** instead of what is in the file */ data?: Uint8Array; /** variant of the retro.json */ configuration?: string; /** beats the retro.json */ emulation?: Emulation; symbols?: string; /** 'try': where tests begin; without a known program start just run */ entry?: boolean | 'try'; breakpoints?: (m: Machine) => Breakpoints }): Promise<{ machine: Machine; result: RunResult }> {
     const { program, manifest } = opts.program ? resolveProgram(opts.program, opts.configuration) : { program: undefined, manifest: undefined };
     const { program: _p, symbols: _s, configuration, configurations: _c, ...emulation } = manifest ?? {};
     const name = program && path.basename(program);
-    const data = program ? new Uint8Array(await fs.readFile(program)) : undefined;
+    const data = opts.data ?? (program ? new Uint8Array(await fs.readFile(program)) : undefined);
     const computer = computerFor(name, data, { ...emulation, ...opts.emulation });
     const core = await LibretroCore.create(await cores(computer.machine), coreOptions(computer, name && data ? { name, data } : undefined, findKickstart(process.env.RETRO_EMULATOR_KICKSTARTS, computer)));
     const m = new Machine(core);
@@ -276,9 +276,7 @@ export class Machine {
   breakpoint(at: string, conditions: ConditionInput = {}): BreakpointSpec[] {
     if (this.symbols instanceof BasicTable) {
       const { symbols } = this;
-      const number = /^(?:line\s*)?(\d+)$/i.exec(at.trim())?.[1];
-      const line = number === undefined ? undefined : symbols.addressOf(Number(number));
-      if (number !== undefined && line === undefined) throw new Error(`The program has no line ${number}.`);
+      const line = symbols.addressOf(at);
       return (line !== undefined ? [line] : this.address(at)).map((addr) => ({ addr, ...conditionsFromBasic(conditions, symbols) }));
     }
     return this.address(at).map((addr) => ({ addr, ...parseConditions(conditions, this.scopeAt(addr)) }));
@@ -339,13 +337,14 @@ export class Machine {
 
   saveSnapshot(name: string): number {
     const data = this.core.saveSnapshot();
-    this.snapshots.set(name, data);
+    this.snapshots.set(name, { data, basicSp: this.controller.basicSp });
     return data.length;
   }
 
   loadSnapshot(name: string): void {
-    const data = this.snapshots.get(name);
-    if (!data) throw new Error(`No snapshot "${name}". Available: ${[...this.snapshots.keys()].join(', ') || 'none'}`);
-    this.core.loadSnapshot(data);
+    const saved = this.snapshots.get(name);
+    if (!saved) throw new Error(`No snapshot "${name}". Available: ${[...this.snapshots.keys()].join(', ') || 'none'}`);
+    this.core.loadSnapshot(saved.data);
+    this.controller.basicSp = saved.basicSp;
   }
 }

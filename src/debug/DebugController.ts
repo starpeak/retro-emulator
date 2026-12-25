@@ -52,7 +52,7 @@ export class DebugController {
   private entry: number | undefined;
   private basic: BasicProgram | null = null;
   /** The stack pointer at the last statement of BASIC: above it are its GOSUBs and loops. */
-  private basicSp = 0xff;
+  basicSp = 0xff;
   private goal: Goal | null = null;
   private steps: ScriptStep[] | null = null;
   private breakLines: ReadonlySet<number> = new Set();
@@ -296,11 +296,12 @@ export class DebugController {
       stop: (reason) => this.stop(reason),
       stepping: () => this.goal !== null,
       moved: () => {
-        const b = this.user.get(this.core!.readRegisters().pc);
+        const { pc } = this.core!.readRegisters();
+        const b = this.user.get((pc === this.basic?.interpreter.statement ? statementAt(this.core!, this.basic) : undefined) ?? pc);
         if (b && this.hits(b)) this.stop('breakpoint');
       },
       done: (failure) => this.scriptDone(failure),
-    });
+    }, this.basic);
     script.breakLines = this.breakLines;
     this.script = script;
     script.proceed();
@@ -349,7 +350,21 @@ export class DebugController {
     if (text === undefined) return false;
     if (this.loading && text === basic!.first) this.dataReady();
     this.basicSp = core!.readRegisters().sp;
-    if (text === this.entry) { this.entry = undefined; this.stop('entry'); return true; }
+    if (text === this.entry) {
+      this.entry = undefined;
+      if (!this.pending) { this.stop('entry'); return true; }
+      this.startScript();
+      if (this.stopped || statementAt(core!, basic!) !== text) return this.stopped; // the test may have begun with a call
+    } else {
+      const reached = this.script?.statement(text, this.gosubs());
+      if (reached === 'moved') return this.stopped;
+      if (reached) {
+        const b = this.user.get(text);
+        this.script!.arrived((b !== undefined && this.hits(b)) || this.access !== undefined);
+        this.access = undefined;
+        return this.stopped;
+      }
+    }
     const b = this.user.get(text);
     if (this.access || (b && this.hits(b))) { this.stop('breakpoint'); return true; }
     if (goal?.basic === undefined) return false;
@@ -495,7 +510,7 @@ export class DebugController {
 
   private evaluate(e: Expr, reg: (name: string) => number): number {
     const core = this.running();
-    return evaluateExpression(e, { reg, read: (a, len) => core.readMemory(a, len), variable: (name) => (this.basic ? numberIn(core, this.basic.interpreter, name) : 0) }, core.cpu);
+    return evaluateExpression(e, { reg, read: (a, len) => core.readMemory(a, len), variable: (name, indices) => (this.basic ? numberIn(core, this.basic.interpreter, name, indices) : 0) }, core.cpu);
   }
 
   private flushLog(): void {
@@ -552,7 +567,7 @@ export class DebugController {
     const registers = core.readRegisters();
     return {
       registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips, basic: this.basic && !isReady(core, this.basic.interpreter, registers.sp) ? basicPlaces(core, this.basic, this.basicSp) : undefined,
-      ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
+      ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp, callDepth: this.script?.callDepth } }),
     };
   }
 

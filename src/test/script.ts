@@ -1,6 +1,8 @@
 // Plays the steps of a test on the core, frame by frame. Runs next to the core (webview or headless) as
 // part of the DebugController, so that a test behaves the same in the test run and in the debugger.
 // No dependency on Node, VS Code or the DOM.
+import { assign, basicPlaces, gosub, numberIn, statementAt, textIn } from '../debug/interpreter';
+import type { BasicProgram } from '../debug/protocol';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import { MACHINES, machineName } from '../core/libretro/machines';
 import { bytesOf, type Size } from '../debug/cpu';
@@ -14,10 +16,13 @@ import { t } from '../l10n';
 /** Steps with labels resolved (compile.ts); text is what the user wrote, for messages. */
 export type ScriptStep = { line: number } & (
   | { do: 'run'; frames: number }
-  | { do: 'runTo'; at: Expr[]; text: string; frames: number }
+  /** basic: to a line of the program */
+  | { do: 'runTo'; at: Expr[]; text: string; frames: number; basic?: true }
   | { do: 'runUntil'; condition: Expr; text: string; frames: number }
-  | { do: 'call'; at: Expr; text: string; registers: [string, Expr, string][]; frames: number }
+  | { do: 'call'; at: Expr; text: string; registers: [string, Expr, string][]; frames: number; /** a GOSUB */ basic?: true }
   | { do: 'setRegister'; name: string; value: Expr; text: string }
+  | { do: 'setVariable'; name: string; indices?: Expr[]; value: Expr; text: string }
+  | { do: 'expectText'; name: string; indices?: Expr[]; value: string; equal: boolean; text: string }
   | { do: 'setMemory'; at: Expr; size: Size; value: Expr; text: string }
   | { do: 'setBytes'; at: Expr; bytes: number[] }
   | { do: 'type'; keys: KeyInput[] }
@@ -38,6 +43,8 @@ interface Wait {
   addrs: ReadonlySet<number>;
   /** only at this stack depth: the return of a call, not a visit of the same address */
   sp?: number;
+  /** addrs are statements of BASIC. depth: only with this many GOSUBs open. begin: at the next statement, whichever it is, start the call. */
+  basic?: { depth?: number; begin?: () => void };
   /** After a frame: true ends the step, an exception fails the test. */
   frame(): boolean;
 }
@@ -74,7 +81,7 @@ export class Script {
   /** Halt before the next step. */
   stopNext = false;
 
-  constructor(private readonly core: LibretroCore, private readonly steps: readonly ScriptStep[], private readonly host: ScriptHost) {
+  constructor(private readonly core: LibretroCore, private readonly steps: readonly ScriptStep[], private readonly host: ScriptHost, private readonly basic: BasicProgram | null = null) {
     this.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
   }
 
@@ -82,6 +89,8 @@ export class Script {
   get isParked(): boolean { return this.parked === this.index; }
   /** Stack pointer after the return of the running call. */
   get callSp(): number | undefined { return this.wait?.sp; }
+  /** GOSUBs that were open when the running call began. */
+  get callDepth(): number | undefined { return this.wait?.basic?.depth; }
   /** Does the current step let the computer run? */
   get isWaiting(): boolean { return this.wait !== null; }
 
@@ -99,7 +108,7 @@ export class Script {
       try {
         this.wait = this.begin(s);
       } catch (e) { this.end(e as Error); return; }
-      if (s.do === 'call' || (s.do === 'setRegister' && s.name === 'pc')) this.moved = true;
+      if ((s.do === 'call' && !this.wait?.basic?.begin) || (s.do === 'setRegister' && s.name === 'pc')) this.moved = true;
       if (this.wait) {
         this.host.watch(this.wait.addrs);
         if (this.moved) { this.moved = false; this.host.moved(); }
@@ -121,12 +130,23 @@ export class Script {
 
   /** The CPU is at pc. True if the step ends here. */
   arrives(pc: number, sp: number): boolean {
-    return Boolean(this.wait?.addrs.has(pc) && (this.wait.sp === undefined || this.wait.sp === sp));
+    return Boolean(this.wait && !this.wait.basic && this.wait.addrs.has(pc) && (this.wait.sp === undefined || this.wait.sp === sp));
+  }
+
+  /** BASIC begins a statement: does the step end here, or did its call begin, so that another statement is next? */
+  statement(text: number, depth: number): 'arrived' | 'moved' | undefined {
+    const { basic, addrs } = this.wait ?? {};
+    if (basic?.begin) {
+      basic.begin();
+      this.host.moved();
+      return 'moved';
+    }
+    return basic && addrs!.has(text) && (basic.depth === undefined || basic.depth === depth) ? 'arrived' : undefined;
   }
 
   /** After arrives(). userStop: there is a breakpoint of the user here, too. */
   arrived(userStop: boolean): void {
-    this.complete(userStop && this.wait!.sp === undefined);
+    this.complete(userStop && this.wait!.sp === undefined && this.wait!.basic?.depth === undefined);
   }
 
   /** Releases keys and joysticks. */
@@ -167,13 +187,14 @@ export class Script {
     const limit = (message: () => string) => () => { if (--left <= 0) throw new Error(message()); return false; };
     switch (s.do) {
       case 'run': return { addrs: NONE, frame: () => --left <= 0 };
-      case 'runTo': return { addrs: new Set(s.at.map((e) => this.address(e, s.text))), frame: limit(() => t('{0} was not reached within {1} frames.', s.text, s.frames)) };
+      case 'runTo': return { ...(s.basic && { basic: {} }), addrs: new Set(s.at.map((e) => this.address(e, s.text))), frame: limit(() => t('{0} was not reached within {1} frames.', s.text, s.frames)) };
       case 'runUntil': {
         if (this.value(s.condition)) { this.cycles = 0; return null; }
         const tick = limit(() => t('Not true within {0} frames: {1}', s.frames, s.text));
         return { addrs: NONE, frame: () => Boolean(this.value(s.condition)) || tick() };
       }
       case 'call': {
+        if (s.basic) return this.gosub(this.address(s.at, s.text), limit(() => t('{0} did not return within {1} frames.', s.text, s.frames)));
         // As if a call stood at the current place.
         const addr = this.address(s.at, s.text);
         const registers = s.registers.map(([name, e, text]): [string, number] => [name, this.fits(e, text, core.cpu.registers[name])]);
@@ -188,6 +209,18 @@ export class Script {
       }
       case 'setRegister': core.writeRegister(s.name, s.name === 'pc' ? this.address(s.value, s.text) : this.fits(s.value, s.text, core.cpu.registers[s.name])); return null;
       case 'setMemory': core.writeMemory(this.address(s.at, s.text), bytesOf(core.cpu, this.fits(s.value, s.text, s.size), s.size), 'cpu'); return null;
+      case 'setVariable': {
+        const done = assign(core, this.basic!.interpreter, s.name, s.indices?.map((e) => this.value(e)), this.value(s.value));
+        if (done === 'missing') throw new Error(s.indices ? t('There is no element {0}.', s.text) : t('The variable {0} does not exist yet.', s.text));
+        if (done === 'range') throw new Error(t('{0} does not fit into {1}.', this.show(this.value(s.value)), s.text));
+        return null;
+      }
+      case 'expectText': {
+        const actual = textIn(core, this.basic!.interpreter, s.name, s.indices?.map((e) => this.value(e)));
+        // As on the screen, case does not count.
+        if ((actual.toLowerCase() === s.value.toLowerCase()) === s.equal) return null;
+        throw new Unexpected(t('{0}: is {1}', s.text, `"${actual}"`), ...(s.equal ? [`"${s.value}"`, `"${actual}"`] : []));
+      }
       case 'setBytes': core.writeMemory(this.address(s.at, ''), Uint8Array.from(s.bytes), 'cpu'); return null;
       case 'type': return this.type(s.keys);
       case 'joystick': {
@@ -220,6 +253,21 @@ export class Script {
     }
   }
 
+  /** Only between two statements; if a frame ended within one, from the next one on. */
+  private gosub(target: number, frame: () => boolean): Wait {
+    const { core } = this;
+    const basic = this.basic!;
+    const begin = () => {
+      const { sp } = core.readRegisters();
+      const text = statementAt(core, basic)!;
+      const depth = basicPlaces(core, basic, sp)!.length - 1;
+      core.writeRegister('sp', gosub(core, basic, sp, target));
+      this.wait = { addrs: new Set([text]), basic: { depth }, frame };
+      return this.wait;
+    };
+    return core.readRegisters().pc === basic.interpreter.statement && statementAt(core, basic) !== undefined ? begin() : { addrs: NONE, basic: { begin }, frame };
+  }
+
   private type(keys: readonly KeyInput[]): Wait | null {
     let n = 0;
     let frames = 0;
@@ -244,16 +292,19 @@ export class Script {
     if (this.value(e)) return;
     // For a comparison the actual value says more than "false".
     if (e.t === 'bin' && e.op === '==') {
-      const [actual, expected] = [show(this.value(e.a)), show(this.value(e.b))];
+      const [actual, expected] = [this.show(this.value(e.a)), this.show(this.value(e.b))];
       throw new Unexpected(t('{0}: is {1}', text, actual), expected, actual);
     }
-    const sides = e.t === 'bin' && /^([<>]=?|!=)$/.test(e.op) ? `${show(this.value(e.a))} ${e.op} ${show(this.value(e.b))}` : show(this.value(e));
+    const sides = e.t === 'bin' && /^([<>]=?|!=)$/.test(e.op) ? `${this.show(this.value(e.a))} ${e.op} ${this.show(this.value(e.b))}` : this.show(this.value(e));
     throw new Error(t('{0}: is {1}', text, sides));
   }
 
+  /** Numbers of BASIC have no use for hexadecimal. */
+  private show(v: number): string { return this.basic ? String(Number(v.toPrecision(9))) : show(v); }
+
   private value(e: Expr): number {
     const regs = this.core.readRegisters();
-    return evaluateExpression(e, { reg: (n) => (n === 'cycles' ? this.cycles : regs[n]), read: (a, len) => this.core.readMemory(a, len) }, this.core.cpu);
+    return evaluateExpression(e, { reg: (n) => (n === 'cycles' ? this.cycles : regs[n]), read: (a, len) => this.core.readMemory(a, len), variable: (name, indices) => (this.basic ? numberIn(this.core, this.basic.interpreter, name, indices) : 0) }, this.core.cpu);
   }
 
   private address(e: Expr, text: string): number {

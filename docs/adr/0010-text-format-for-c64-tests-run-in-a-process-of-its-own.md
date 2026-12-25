@@ -46,7 +46,9 @@ test, the same code runs in the emulator tab; the debug adapter shows the test a
 - An endless loop in a program ends with its frame limit, a crash of the core with its process.
 - Single subroutines can be tested without a frame around them; `call` pushes a return address and waits
   for the RTS. Routines that manipulate the stack or never return fail.
-- Cost: the tests run the built program and do not assemble it. They warn if a source is newer.
+- In BASIC, `call 200` puts a GOSUB in front of the next statement, with the entry on the stack that the ROM would make; the
+  variables it needs can be added before. This depends on the ROM like the debugger does (ADR-EMU-0008).
+- Cost: the tests run the built program and do not assemble it; only BASIC is built, in memory. They warn if a source is newer.
 - A test behaves the same in the test run and in the debugger, down to the frame.
 - Debugging loads the program anew for every test instead of returning to a saved state, which takes longer.
 - Follow-up: move the parser to retro-tools. The same format works for the Amiga (ADR-EMU-0012).

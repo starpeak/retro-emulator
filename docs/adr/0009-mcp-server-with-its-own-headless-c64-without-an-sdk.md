@@ -35,6 +35,6 @@ VS Code.
 - The server is part of the package and starts with `node out/mcp/server.js`; it needs no VS Code.
 - Cost: new protocol versions are ours to follow. Resources, prompts and progress messages are missing.
 - The server reads every program and symbol file the model names, with the rights of the user.
-- It writes one kind of file by itself: the `.prg` next to a BASIC source. It never runs the `build` command of a `retro.json`; a
-  folder that a model opens is not trusted.
+- It builds only BASIC, in memory and without writing a file. It never runs the `build` command of a `retro.json`; a folder that
+  a model opens is not trusted.
 - Follow-up: access to the live tab, if watching turns out to matter; the Amiga.

@@ -13,7 +13,7 @@ import { CHIP_NAMES } from '../debug/video';
 import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
 import { DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
-import { needsBuild, planFor } from '../build';
+import { basicInMemory } from '../build';
 import { arrayName } from '../debug/basicVariables';
 import type { LineRange } from '../debug/symbols';
 import { programFor } from '../manifest';
@@ -65,7 +65,8 @@ test "name"
   set x = 3 | set [addr] = 3 | set w[addr] = $1234 | set bytes addr = 1 2 $ff
   type "run\\n" | joystick 2 up fire for 10 frames
   expect ([addr] & 15) == 1 | expect cycles < 200 | expect bytes addr == 1 2 $ff | expect screen contains "text" | expect screen lacks "text"
-Every test starts with the program loaded, before its first instruction.`;
+Every test starts with the program loaded, before its first instruction.
+A BASIC program with its .bas next to it (program game.prg; the .prg need not exist): call 200 does GOSUB 200, run to 100 goes to line 100, set score = 3 | set n%(2) = 3 sets variables, expect score == 3 | expect a(i,2) > 0 | expect t$ == "hello". All names are variables, there are no registers.`;
 
 export function createTools(cores: Cores): Record<string, Tool> {
   let machine: Machine | undefined;
@@ -152,21 +153,6 @@ export function createTools(cores: Cores): Record<string, Tool> {
     return [...out, ...(all.length > limit ? [`… ${all.length - limit} more`] : [])];
   }
 
-  /** What each program was last built for, as another machine needs another program. */
-  const builds = new Map<string, string>();
-  /** The program for a file; one in BASIC is built if its source is newer. Commands from a retro.json do not run here. */
-  async function prepare(file: string, configuration: string | undefined, emulation: Emulation): Promise<{ program: string; note?: string }> {
-    const program = /\.bas$/i.test(file) ? programFor(file, configuration) ?? file : file;
-    const plan = planFor(program, configuration, emulation);
-    if (!plan || plan.command !== undefined) return { program };
-    const last = builds.get(plan.program) ?? (Object.keys(emulation).length ? '' : undefined);
-    if (!needsBuild(plan, last, new Set(plan.sources()))) return { program };
-    const { code, output } = await plan.run(undefined, new AbortController().signal, () => {});
-    if (code !== 0) throw new Error(`${path.basename(plan.sources()[0])} has mistakes:\n${output.trim()}`);
-    builds.set(plan.program, plan.key);
-    return { program, note: `${path.basename(plan.program)} built from ${path.basename(plan.sources()[0])}.` };
-  }
-
   const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint' };
   async function report(r: RunResult): Promise<string> {
     const log = r.log.slice(-50);
@@ -198,7 +184,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     start: {
       description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET or Amiga without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text, becomes the .prg next to it), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program. A BASIC program without one is debugged by its lines if its .bas is next to it: breakpoints at line numbers, step per line, variables in evaluate.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
@@ -214,9 +200,12 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const machineFor = a.machine ?? (a.model && WITH_MODELS.find(([, { models }]) => models!.includes(a.model))![0]);
         if (a.model && !MACHINES[machineFor as MachineKind].models?.includes(a.model)) throw new Error(`model: the ${MACHINES[machineFor as MachineKind].name} has ${MACHINES[machineFor as MachineKind].models?.join(', ') ?? 'no variants'}.`);
         const emulation = { ...(machineFor && { machine: machineFor }), ...pick(a, 'model', 'video', 'sid') } as Emulation;
-        const prepared = a.program ? await prepare(path.resolve(a.program), a.configuration, emulation) : undefined;
+        const file = a.program && path.resolve(a.program);
+        const program = file && /\.bas$/i.test(file) ? programFor(file, a.configuration) ?? file : file;
+        const basic = program && basicInMemory(program, a.configuration, emulation);
         const { machine: next, result } = await Machine.start(cores, {
-          program: prepared?.program,
+          program,
+          data: basic?.data,
           symbols: a.symbols && path.resolve(a.symbols),
           configuration: a.configuration,
           emulation,
@@ -228,7 +217,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : next.basic ? `BASIC: ${next.symbols.ranges.length} lines with source` : 'No symbol file';
         const what = next.program ? path.basename(next.program) : next.computer.machine === 'amiga' ? 'Kickstart' : 'BASIC';
         const configuration = next.configuration === undefined ? '' : `, configuration "${next.configuration}"`;
-        return `${prepared?.note ? `${prepared.note} ` : ''}${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${await report(result)}`;
+        return `${basic ? `Built from ${path.basename(basic.source)}: ` : ''}${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${await report(result)}`;
       },
     },
     run: {

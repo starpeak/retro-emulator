@@ -27,6 +27,8 @@ export interface Plan {
   program: string;
   /** shell command from the retro.json; without one it is BASIC */
   command?: string;
+  /** a source in BASIC, which we build ourselves */
+  dialect?: Dialect;
   /** changes if the same sources give another program */
   key: string;
   sources: () => string[];
@@ -47,13 +49,28 @@ export function planFor(file: string, configuration?: string, /** beats the retr
   const dialect = source !== program && fs.existsSync(source) ? dialectOf(computerFor(path.basename(program), undefined, { ...manifest, ...emulation })) : undefined;
   if (!dialect || !isText(fs.readFileSync(source))) return undefined;
   return {
-    folder: path.dirname(program), program, key: `basic ${dialect.version} ${dialect.address}`, sources: () => [source],
+    folder: path.dirname(program), program, dialect, key: `basic ${dialect.version} ${dialect.address}`, sources: () => [source],
     run: async () => {
       const built = tokenize(fs.readFileSync(source, 'utf8'), dialect);
       if (!built.mistakes.length) fs.writeFileSync(program, built.program);
       return { code: built.mistakes.length ? 1 : 0, output: built.mistakes.map((m) => `${path.basename(source)}:${m.line}: error: ${m.message}\n`).join('') };
     },
   };
+}
+
+/**
+ * The program from a BASIC source next to it, without writing a file: for tests and MCP server. undefined if there is no such
+ * source or the program is up to date. variant: it may have been built for another computer.
+ */
+export function basicInMemory(program: string, configuration: string | undefined, emulation: Emulation = {}): { data: Uint8Array; source: string } | undefined {
+  const plan = planFor(program, configuration, emulation);
+  if (!plan?.dialect) return undefined;
+  const [source] = plan.sources();
+  const variant = configuration !== undefined || Object.keys(emulation).length > 0;
+  if (!variant && !needsBuild(plan, undefined, new Set([source]))) return undefined;
+  const built = tokenize(fs.readFileSync(source, 'utf8'), plan.dialect);
+  if (built.mistakes.length) throw new Error(built.mistakes.map((m) => `${path.basename(source)}:${m.line}: ${m.message}`).join('\n'));
+  return { data: built.program, source };
 }
 
 /** Which BASIC a source file is written in. */
