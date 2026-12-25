@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { registerAmigaHover } from './amigaHover';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
+import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import { setBundle, t } from './l10n';
 import { MANIFEST, programFor } from './manifest';
@@ -23,8 +24,16 @@ export function activate(context: vscode.ExtensionContext): void {
       deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),
     }),
     vscode.commands.registerCommand('retroEmulator.open', () => {
-      EmulatorPanel.show(uri);
+      const opened = EmulatorPanel.active !== undefined;
+      const tab = EmulatorPanel.show(uri);
+      const name = vscode.workspace.getConfiguration('retroEmulator').get<string>('defaultComputer');
+      const computer = COMPUTERS.find((c) => machineName(c) === name);
+      if (!opened && computer) tab.boot(computer);
     }),
+    // Also links in the descriptions of the settings. The new ROMs are used from the next start on.
+    vscode.commands.registerCommand('retroEmulator.chooseKickstartFolder', async () => { await chooseKickstarts(); }),
+    vscode.commands.registerCommand('retroEmulator.chooseAutodocFolder', chooseAutodocs),
+    vscode.commands.registerCommand('retroEmulator.settings', () => vscode.commands.executeCommand('workbench.action.openSettings', 'retroEmulator')),
     vscode.commands.registerCommand('retroEmulator.boot', async () => {
       const items = COMPUTERS.map((computer) => ({ label: machineName(computer), description: computer.ramExpansion ? `+${computer.ramExpansion} KB` : undefined, computer }));
       const picked = await vscode.window.showQuickPick(items, { placeHolder: t('Which computer?') });

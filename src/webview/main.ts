@@ -130,7 +130,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
       joystickSelect.value = saved.joystick ?? joystickSelect.value;
       speedSelect.value = saved.speed ?? '1';
       speed = Number(speedSelect.value);
-      soundWanted = saved.sound ?? true;
+      soundWanted = saved.sound ?? soundWanted;
     }
     setPaused(saved?.paused ?? false);
     configureAudio();
@@ -296,7 +296,7 @@ function drawRaster(c: LibretroCore, ctx: CanvasRenderingContext2D): void {
 }
 
 // --- Sound. The browser allows it only after a user action.
-let soundWanted = true;
+let soundWanted = root.dataset.sound !== 'false';
 
 function configureAudio(): void {
   // At 200 % twice as many samples are produced; they are played faster and thus higher.

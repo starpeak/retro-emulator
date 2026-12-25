@@ -49,6 +49,21 @@
         "icon": "$(debug-alt)"
       },
       {
+        "command": "retroEmulator.chooseKickstartFolder",
+        "category": "Retro Emulator",
+        "title": "%command.chooseKickstartFolder%"
+      },
+      {
+        "command": "retroEmulator.chooseAutodocFolder",
+        "category": "Retro Emulator",
+        "title": "%command.chooseAutodocFolder%"
+      },
+      {
+        "command": "retroEmulator.settings",
+        "category": "Retro Emulator",
+        "title": "%command.settings%"
+      },
+      {
         "command": "retroEmulator.installAmigaTools",
         "title": "%command.installAmigaTools%",
         "category": "Retro Emulator"
@@ -272,17 +287,50 @@
     "configuration": {
       "title": "Retro Emulator",
       "properties": {
+        "retroEmulator.defaultComputer": {
+          "type": "string",
+          "enum": [
+            "C64",
+            "C64C",
+            "C64 + SuperCPU",
+            "C128",
+            "Amiga 500",
+            "Amiga 600",
+            "Amiga 1200",
+            "Amiga 4000",
+            "VIC-20",
+            "C16",
+            "C116",
+            "Plus/4",
+            "PET 2001",
+            "PET 3032",
+            "PET 4032",
+            "PET 8032",
+            "PET 8296"
+          ],
+          "default": "C64",
+          "order": 1,
+          "markdownDescription": "%setting.defaultComputer%"
+        },
+        "retroEmulator.sound": {
+          "type": "boolean",
+          "default": true,
+          "order": 2,
+          "markdownDescription": "%setting.sound%"
+        },
         "retroEmulator.kickstartFolder": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "%setting.kickstartFolder%"
+          "markdownDescription": "%setting.kickstartFolder%",
+          "order": 3
         },
         "retroEmulator.autodocFolder": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "markdownDescription": "%setting.autodocFolder%"
+          "markdownDescription": "%setting.autodocFolder%",
+          "order": 4
         }
       }
     }

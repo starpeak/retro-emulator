@@ -49,6 +49,16 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
 const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) return; await new Promise((r) => setTimeout(r, 5)); } throw new Error(`timeout: ${what}; ${JSON.stringify(said)}`); };
 
 (async () => {
+  await test('Settings of the extension: every computer to start with exists, links lead to commands', () => {
+    const { contributes } = require('../package.json');
+    const { COMPUTERS, machineName } = require('../out/core/libretro/machines');
+    assert.deepEqual([...contributes.configuration.properties['retroEmulator.defaultComputer'].enum].sort(), [...new Set(COMPUTERS.map(machineName))].sort());
+    const commands = contributes.commands.map((c) => c.command);
+    for (const f of ['package.nls.json', 'package.nls.de.json']) {
+      for (const [, command] of fs.readFileSync(path.join(__dirname, '..', f), 'utf8').matchAll(/\(command:([\w.]+)\)/g)) assert.ok(commands.includes(command), command);
+    }
+  });
+
   await test('Names in a line of C for the values behind it', () => {
     const { namesInC } = require('../out/debug/editor');
     assert.deepEqual(namesInC('    x += f(p->next, m.y[i]) * "text i"; // later'), ['x', 'p', 'm', 'i']);

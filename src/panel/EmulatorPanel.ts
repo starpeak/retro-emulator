@@ -381,7 +381,7 @@ export class EmulatorPanel {
 </style>
 </head>
 <body>
-<div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
+<div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
 <form id="settings" aria-label="${text(t('Settings'))}" hidden>
   <div class="fields" id="fields"></div>
   <div class="row" id="kickstart"><span id="rom"></span>

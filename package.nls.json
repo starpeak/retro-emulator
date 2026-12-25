@@ -12,7 +12,12 @@
   "debug.stopOnEntry": "Stop at the first instruction of the program (address from the SYS line).",
   "debug.snippet.launch": "Retro Emulator: Launch program",
   "debug.snippet.attach": "Retro Emulator: Attach to the running tab",
-  "setting.kickstartFolder": "Folder with Kickstart ROMs for the Amiga. The files are recognised by their content, whatever they are called. If empty, the free replacement AROS starts, which many games do not run on.",
-  "setting.autodocFolder": "Folder with autodocs of the Amiga system (exec.doc, graphics.doc …), for example `Autodocs` of the NDK 3.2. Hovering a system function then shows its description. Prototype and registers are always shown once the Amiga tools are installed.",
-  "debug.configuration": "Which of the `configurations` of the retro.json. If omitted: the one chosen in the tab, otherwise the first one."
+  "setting.kickstartFolder": "Folder with Kickstart ROMs for the Amiga. The files are recognised by their content, whatever they are called. If empty, the free replacement AROS starts, which many games do not run on.\n\n[Choose folder …](command:retroEmulator.chooseKickstartFolder)\n\nTakes effect at the next start.",
+  "setting.autodocFolder": "Folder with autodocs of the Amiga system (exec.doc, graphics.doc …), for example `Autodocs` of the NDK 3.2. Hovering a system function then shows its description. Prototype and registers are always shown once the Amiga tools are installed.\n\n[Choose folder …](command:retroEmulator.chooseAutodocFolder) · [Install Amiga tools with autodocs …](command:retroEmulator.installAmigaTools)",
+  "debug.configuration": "Which of the `configurations` of the retro.json. If omitted: the one chosen in the tab, otherwise the first one.",
+  "command.chooseKickstartFolder": "Choose Folder with Kickstart ROMs …",
+  "command.chooseAutodocFolder": "Choose Folder with Autodocs …",
+  "command.settings": "Settings",
+  "setting.defaultComputer": "Computer that starts when the emulator is opened without a program.",
+  "setting.sound": "Sound is on when the emulator starts. The button in the tab switches it for the moment."
 }

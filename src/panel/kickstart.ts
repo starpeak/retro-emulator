@@ -38,10 +38,20 @@ export async function chooseKickstarts(): Promise<boolean> {
 
 /** undefined: back to AROS */
 export async function setFolder(value: string | undefined): Promise<void> {
+  await setSetting('kickstartFolder', value);
+}
+
+/** Lets the user choose the folder with the autodocs. */
+export async function chooseAutodocs(): Promise<void> {
+  const picked = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: t('Folder with autodocs'), openLabel: t('Use this folder') });
+  if (picked) await setSetting('autodocFolder', picked[0].fsPath);
+}
+
+async function setSetting(name: string, value: string | undefined): Promise<void> {
   const settings = vscode.workspace.getConfiguration('retroEmulator');
   // A setting of the workspace would win over that of the user.
-  const target = settings.inspect('kickstartFolder')?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
-  await settings.update('kickstartFolder', value, target);
+  const target = settings.inspect(name)?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  await settings.update(name, value, target);
 }
 
 /** For test runs in a process of their own. */

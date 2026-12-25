@@ -287,5 +287,6 @@
   "In the CPU": "In der CPU",
   "Kickstart {0}": "Kickstart {0}",
   "AROS, because the folder has no ROM for this model": "AROS, denn der Ordner hat keine ROM für dieses Modell",
-  "AROS, the free replacement for the Kickstart": "AROS, der freie Ersatz für das Kickstart"
+  "AROS, the free replacement for the Kickstart": "AROS, der freie Ersatz für das Kickstart",
+  "Folder with autodocs": "Ordner mit Autodocs"
 }

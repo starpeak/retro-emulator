@@ -125,6 +125,9 @@ program shows the boot screen.
   [scripts/asm68k.mjs](scripts/asm68k.mjs), which writes `demo.adf` and `demo.dbg`; for all other programs registers,
   memory and disassembly.
 
+The settings of the extension (search for "Retro Emulator" in the settings of VS Code, or the command "Retro Emulator:
+Settings") have links to choose the folders, the computer that starts without a program, and whether sound is on.
+
 What `retro.json` can change besides the model:
 
 | Entry | Values |
