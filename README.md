@@ -98,7 +98,9 @@ folder is newer, the program is missing or the command has changed:
     { "machine": "amiga", "program": "demo", "build": "m68k-amigaos-gcc -mcrt=nix13 -O0 -g -o demo demo.c" }
 
 The command runs in a shell in the folder of the `retro.json` and finds the Amiga tools that the extension has installed.
-Messages of gcc, vasm, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
+`$KICKASS` is the path of [KickAssembler](http://theweb.dk/KickAssembler): `~/.retro-emulator/kickassembler/KickAss.jar`, where
+you put it yourself, unless the environment names another one (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
+Messages of gcc, vasm, KickAssembler, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
 files in a trusted workspace. Tests and the MCP server do not build.
 
 **Several configurations**, to support more than one computer or to compare them:

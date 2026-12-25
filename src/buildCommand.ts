@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { needsBuild, problemsIn, runBuild, type Problem } from './build';
 import { t } from './l10n';
 import { resolveProgram } from './manifest';
-import { installedBin, STORAGE } from './toolchain';
+import { installedBin, KICKASS, KICKASS_PAGE, STORAGE } from './toolchain';
 
 const BUILT = 'built';
 const SEVERITY: Record<Problem['severity'], vscode.DiagnosticSeverity> = { error: 0, warning: 1, note: 2 };
@@ -65,7 +65,8 @@ async function buildNow(command: string, folder: string, program: string): Promi
   }
   const first = found.find((p) => p.severity === 'error');
   const noTools = !installedBin(STORAGE) && /\b(?:vasmm68k_mot|m68k-amigaos-\w+)\b/.test(command);
-  const detail = code === 0 ? t('The command has ended without writing {0}.', name)
+  const noKickAss = command.includes('KICKASS') && !fs.existsSync(process.env.KICKASS ?? KICKASS);
+  const detail = noKickAss ? t('KickAssembler is missing. Download it from {0} and put KickAss.jar here: {1}', KICKASS_PAGE, process.env.KICKASS ?? KICKASS) : code === 0 ? t('The command has ended without writing {0}.', name)
     : first ? `${path.basename(first.file)}:${first.line}: ${first.message}` : text.trim().split('\n').slice(-3).join('\n');
   const [show, anyway, install] = [t('Show Output'), t('Start Old Program'), t('Install Amiga Tools')];
   const answer = await vscode.window.showErrorMessage(t('Building {0} failed.', name), { modal: true, detail }, ...(noTools ? [install] : [show]), ...(exists ? [anyway] : []));

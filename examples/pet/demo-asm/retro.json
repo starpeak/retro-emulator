@@ -1,5 +1,6 @@
 {
   "machine": "pet",
   "model": "8032",
-  "program": "demo.prg"
+  "program": "demo.prg",
+  "build": "java -jar \"$KICKASS\" demo.asm -debugdump"
 }

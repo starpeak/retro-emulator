@@ -1,5 +1,6 @@
 {
   "program": "demo.prg",
+  "build": "java -jar \"$KICKASS\" demo.asm -debugdump",
   "video": "pal",
   "configurations": {
     "Plus/4": {

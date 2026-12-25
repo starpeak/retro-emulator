@@ -1,4 +1,5 @@
 {
   "machine": "vic20",
-  "program": "demo.prg"
+  "program": "demo.prg",
+  "build": "java -jar \"$KICKASS\" demo.asm -debugdump"
 }

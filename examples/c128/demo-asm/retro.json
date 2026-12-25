@@ -1,5 +1,6 @@
 {
   "machine": "c128",
   "program": "demo.prg",
+  "build": "java -jar \"$KICKASS\" demo.asm -debugdump",
   "columns": "both"
 }

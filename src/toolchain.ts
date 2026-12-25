@@ -33,6 +33,10 @@ const REQUIRED = ['vasmm68k_mot', 'm68k-amigaos-gcc'];
 export const STORAGE = path.join(os.homedir(), '.retro-emulator');
 const homeOf = (storage: string) => path.join(storage, 'amiga-tools');
 
+/** KickAssembler, which the user puts there. */
+export const KICKASS = path.join(STORAGE, 'kickassembler', 'KickAss.jar');
+export const KICKASS_PAGE = 'http://theweb.dk/KickAssembler';
+
 /** The folder with the programs if this version is installed. */
 export function installedBin(storage: string): string | undefined {
   const bin = path.join(homeOf(storage), VERSION, 'bin');

@@ -40,6 +40,7 @@
   "Building {0}": "{0} wird gebaut",
   "Building {0} failed.": "{0} ließ sich nicht bauen.",
   "The command has ended without writing {0}.": "Der Befehl ist durchgelaufen, hat aber {0} nicht geschrieben.",
+  "KickAssembler is missing. Download it from {0} and put KickAss.jar here: {1}": "KickAssembler fehlt. Bitte von {0} laden und KickAss.jar hier ablegen: {1}",
   "Show Output": "Ausgabe zeigen",
   "Start Old Program": "Altes Programm starten",
   "Install Amiga Tools": "Amiga-Werkzeuge installieren",

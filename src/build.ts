@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { MANIFEST } from './manifest';
+import { KICKASS } from './toolchain';
 
 const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
 const DEPTH = 4;
@@ -34,7 +35,7 @@ export interface Result {
 
 /** Runs the command in a shell. bin: folder with the Amiga tools, behind what the user has in the PATH. */
 export function runBuild(command: string, folder: string, bin: string | undefined, signal: AbortSignal, write: (text: string) => void): Promise<Result> {
-  const env = { ...process.env };
+  const env: NodeJS.ProcessEnv = { KICKASS, ...process.env };
   if (bin) {
     const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
     env[name] = [env[name], bin].filter(Boolean).join(path.delimiter);
@@ -72,13 +73,21 @@ const FORMATS = [
   /^(?<kind>fatal error|error|warning|message) \d+ in line (?<line>\d+) of "(?<file>[^"]+)": *(?<message>.+)$/i,
   // scripts/asm68k.mjs: a.asm, line 2: …
   /^(?<file>[^,]+), line (?<line>\d+): *(?<message>.+)$/,
+  // KickAssembler if there are several: (/x/demo.asm 3:2) Error: …
+  /^\s*\((?<file>.+) (?<line>\d+):(?<column>\d+)\) (?<kind>error|warning): *(?<message>.+)$/i,
 ];
 
 /** The messages of compilers and assemblers that name a line. */
 export function problemsIn(output: string, folder: string): Problem[] {
-  return output.split(/\r?\n/).flatMap((text) => {
+  // KickAssembler in detail, with the place in the next line; brought into the form above.
+  const lines = output.replace(/^(Error|Warning): *(.+)\r?\nat line (\d+), column (\d+) in (.+?)\r?$/gm, '($5 $3:$4) $1: $2').split(/\r?\n/);
+  const seen = new Set<string>(); // it names the first one twice, once with the full path
+  return lines.flatMap((text) => {
     const m = FORMATS.map((f) => f.exec(text)?.groups).find((g) => g);
     if (!m) return [];
+    const key = [path.basename(m.file), m.line, m.column, m.message].join('|');
+    if (seen.has(key)) return [];
+    seen.add(key);
     const kind = (m.kind ?? 'error').toLowerCase();
     return [{
       file: path.resolve(folder, m.file), line: Math.max(1, +m.line), column: m.column ? +m.column : undefined, message: m.message,

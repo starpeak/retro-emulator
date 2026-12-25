@@ -69,6 +69,11 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
       ['b.asm', 4, undefined, 'error', 'could not open <x.i>'], ['c.asm', 7, undefined, 'error', 'Unknown symbol: y'], ['/usr/x.h', 3, undefined, 'note', 'here'],
     ]);
   });
+  await test('Messages of KickAssembler, a single one and several', () => {
+    const several = "Got 2 errors and 0 warnings while executing:\n  (/x y/k.asm 3:2) Error: Pseudo command 'foo' not defined\n  (/x y/k.asm 4:6) Error: Unknown symbol 'n'\n\n foo #2\n ^\n\nError: Pseudo command 'foo' not defined\nat line 3, column 2 in k.asm\n";
+    assert.deepEqual(problemsIn(several, '/x y').map((p) => [p.file, p.line, p.column, p.message]), [['/x y/k.asm', 3, 2, "Pseudo command 'foo' not defined"], ['/x y/k.asm', 4, 6, "Unknown symbol 'n'"]]);
+    assert.deepEqual(problemsIn("Error: Unknown symbol 'n'\r\nat line 3, column 6 in k.asm\r\n", '/x').map((p) => [p.file, p.line, p.column, p.severity]), [['/x/k.asm', 3, 6, 'error']]);
+  });
   await test('Builds what is missing or old, once for two starts at the same time, saves open sources before', async () => {
     write('p/main.c', 'one', 100);
     manifest(command());

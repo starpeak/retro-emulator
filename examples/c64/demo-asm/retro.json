@@ -1,6 +1,7 @@
 {
   "machine": "c64",
   "program": "demo.prg",
+  "build": "java -jar \"$KICKASS\" demo.asm -debugdump",
   "video": "pal",
   "configurations": {
     "C64 (SID 6581)": {
