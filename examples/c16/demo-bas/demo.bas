@@ -1,5 +1,5 @@
 10 rem c16 and c116 (also plus/4), basic 3.5: drawing and sound without a single poke
-20 rem build: petcat -w3 -l 1001 -o demo.prg -- demo.bas
+20 rem f5 or the play button in vs code builds demo.prg and starts it
 100 color0,1:color4,1:color1,2,7
 110 graphic1,1
 120 vol6

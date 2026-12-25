@@ -1,11 +1,13 @@
-// Building a program with the command from its retro.json: when it is necessary, running it, and reading the messages.
+// Building a program, with the command from its retro.json or from BASIC in text form: when, how, and reading the messages.
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { MANIFEST } from './manifest';
+import { dialectOf, isText, tokenize } from './basic';
+import { computerFor } from './core/libretro/machines';
+import { MANIFEST, resolveProgram } from './manifest';
 import { KICKASS } from './toolchain';
 
-const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
+export const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
 const DEPTH = 4;
 /** A fresh checkout writes sources and programs in any order within a few seconds. */
 export const CHECKOUT = 10_000;
@@ -20,11 +22,45 @@ export function sourcesIn(folder: string, depth = DEPTH): string[] {
   });
 }
 
-/** last: the command that built this program the last time, if that was us. edited: sources that have certainly changed by hand. */
-export function needsBuild(folder: string, program: string, command: string, last: string | undefined, edited: ReadonlySet<string> = new Set()): boolean {
-  if (!fs.existsSync(program) || (last !== undefined && last !== command)) return true;
+export interface Plan {
+  folder: string;
+  program: string;
+  /** shell command from the retro.json; without one it is BASIC */
+  command?: string;
+  /** changes if the same sources give another program */
+  key: string;
+  sources: () => string[];
+  /** bin: folder with the Amiga tools */
+  run(bin: string | undefined, signal: AbortSignal, write: (text: string) => void): Promise<Result>;
+}
+
+/** How to build a program, or the one that a retro.json names; undefined if we do not know. */
+export function planFor(file: string, configuration?: string): Plan | undefined {
+  const { program, manifest } = resolveProgram(file, configuration);
+  const folder = path.dirname(file);
+  if (manifest?.build) {
+    const command = manifest.build;
+    if (!manifest.program || path.relative(manifest.program, program) !== '') return undefined;
+    return { folder, program, command, key: command, sources: () => sourcesIn(folder), run: (bin, signal, write) => runBuild(command, folder, bin, signal, write) };
+  }
+  const source = program.replace(/\.prg$/i, '.bas');
+  const dialect = source !== program && fs.existsSync(source) ? dialectOf(computerFor(path.basename(program), undefined, manifest)) : undefined;
+  if (!dialect || !isText(fs.readFileSync(source))) return undefined;
+  return {
+    folder: path.dirname(program), program, key: `basic ${dialect.version} ${dialect.address}`, sources: () => [source],
+    run: async () => {
+      const built = tokenize(fs.readFileSync(source, 'utf8'), dialect);
+      if (!built.mistakes.length) fs.writeFileSync(program, built.program);
+      return { code: built.mistakes.length ? 1 : 0, output: built.mistakes.map((m) => `${path.basename(source)}:${m.line}: error: ${m.message}\n`).join('') };
+    },
+  };
+}
+
+/** last: the key of the last build of this program, if that was us. edited: sources that have certainly changed by hand. */
+export function needsBuild({ program, key, sources }: Plan, last: string | undefined, edited: ReadonlySet<string> = new Set()): boolean {
+  if (!fs.existsSync(program) || (last !== undefined && last !== key)) return true;
   const built = fs.statSync(program).mtimeMs;
-  return sourcesIn(folder).some((f) => fs.statSync(f).mtimeMs > built + (last === undefined && !edited.has(f) ? CHECKOUT : 0));
+  return sources().some((f) => fs.statSync(f).mtimeMs > built + (last === undefined && !edited.has(f) ? CHECKOUT : 0));
 }
 
 export interface Result {

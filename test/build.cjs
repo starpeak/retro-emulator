@@ -47,7 +47,7 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
   await test('A build is needed if a source is newer, the program is missing or the command is another one', () => {
     write('n/a.prg', '', 100);
     write('n/a.asm', '', 200);
-    const needs = (last) => needsBuild(at('n'), at('n/a.prg'), 'x', last);
+    const needs = (last, edited, program = 'n/a.prg') => needsBuild({ program: at(program), key: 'x', sources: () => sourcesIn(at('n')) }, last, edited);
     assert.equal(needs(), false);
     assert.equal(needs('y'), true);
     write('n/other/retro.json');
@@ -56,11 +56,11 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
     assert.equal(needs('x'), false);
     write('n/inc/a.i', '', 95); // within the tolerance for a checkout, but not after a build of our own
     assert.deepEqual([needs(), needs('x')], [false, true]);
-    assert.equal(needsBuild(at('n'), at('n/a.prg'), 'x', undefined, new Set([at('n/inc/a.i')])), true);
+    assert.equal(needs(undefined, new Set([at('n/inc/a.i')])), true);
     write('n/inc/a.i');
     assert.equal(needs(), true);
     assert.deepEqual(sourcesIn(at('n')).map((f) => path.relative(at('n'), f)).sort(), ['a.asm', path.join('inc', 'a.i')]);
-    assert.equal(needsBuild(at('n'), at('n/none.prg'), 'x'), true);
+    assert.equal(needs(undefined, undefined, 'n/none.prg'), true);
   });
   await test('Messages of gcc, vasm and our assembler', () => {
     const text = "a.c: In function 'f':\na.c:1:28: error: 'x' undeclared\n    1 | int f;\na.c:1:18: warning: unused\nerror 2 in line 2 of \"a.asm\": unknown mnemonic <foo>\n> foo d0\nfatal error 13 in line 4 of \"b.asm\": could not open <x.i>\nc.asm, line 7: Unknown symbol: y\n  foo d0\n/usr/x.h:3: note: here\n";
@@ -119,6 +119,21 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
     assert.equal(await job, false);
     assert.ok(Date.now() - start < 5000);
     assert.deepEqual(said, []);
+  });
+  await test('BASIC next to its program needs no command, and builds again for another computer', async () => {
+    write('b/game.bas', '10 print"hi"\n');
+    const word = () => fs.readFileSync(at('b/game.prg')).readUInt16LE(0);
+    assert.equal(await ensureBuilt(at('b/game.prg')), true);
+    assert.equal(word(), 0x801);
+    write('b/retro.json', '{ "machine": "plus4", "program": "game.prg" }');
+    assert.equal(await ensureBuilt(at('b/retro.json')), true);
+    assert.equal(word(), 0x1001);
+    write('b/game.bas', '10 print"hi"\n10 end\n', -5);
+    assert.equal(await ensureBuilt(at('b/game.prg')), false);
+    assert.equal(said.pop()[1], 'game.bas:2: Line 10 exists twice.');
+    write('b/old.bas', '\x01\x08\0');
+    assert.equal(await ensureBuilt(at('b/old.prg')), true);
+    assert.equal(fs.existsSync(at('b/old.prg')), false);
   });
   await test('Not outside of a trusted workspace, and not for other programs in the folder', async () => {
     const before = calls();

@@ -34,6 +34,10 @@ The C/C++ extension of Microsoft gets the includes through its interface for con
 ([`cppIncludes.ts`](../../src/cppIncludes.ts)), per file, instead of a compiler in the settings, which would hold for all C
 files of the folder.
 
+KickAssembler is installed in the same way by a command of its own. It is free to download but comes without a license, so we
+do not pass it on. Its address has no version: a new release makes the checksum wrong until the extension follows. BASIC needs no
+tool, [`basic.ts`](../../src/basic.ts) replaces petcat of VICE.
+
 ## Consequences
 
 - One command instead of a build. Outside of VS Code there is only the folder `~/.retro-emulator`;

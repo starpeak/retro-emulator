@@ -1,5 +1,6 @@
 // Test files (*.c64test) in the test explorer of VS Code. They run in processes of their own: the core
 // computes without a break and would block the extension host.
+import { ensureBuilt } from '../buildCommand';
 import { spawn } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
@@ -63,6 +64,15 @@ export function registerTests(context: vscode.ExtensionContext): void {
     await (found = findAll());
   };
 
+  /** An old program would be tested otherwise. */
+  async function built(run: vscode.TestRun, file: vscode.TestItem, tests: vscode.TestItem[], result: RunResult): Promise<boolean> {
+    const program = programs.get(file.id);
+    if (!program || await ensureBuilt(program)) return true;
+    const text = t('The program could not be built.');
+    for (const item of tests.length ? tests : [file]) { result.failed.set(item.label, text); run.errored(item, new vscode.TestMessage(text)); }
+    return false;
+  }
+
   async function run(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void> {
     // "Run all tests" also works before the test view was ever open.
     if (!request.include) await (found ??= findAll());
@@ -79,7 +89,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
     const queue = [...wanted];
     for (const [file, tests] of queue) for (const i of tests.length ? tests : [file]) run.enqueued(i);
     await Promise.all(Array.from({ length: MAX_PROCESSES }, async () => {
-      for (let next = queue.shift(); next && !token.isCancellationRequested; next = queue.shift()) await runFile(run, next[0], next[1], token, result);
+      for (let next = queue.shift(); next && !token.isCancellationRequested; next = queue.shift()) if (await built(run, next[0], next[1], result)) await runFile(run, next[0], next[1], token, result);
     }));
     run.end();
     finished.fire(result);
@@ -95,7 +105,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
     const result: RunResult = { passed: [], failed: new Map() };
     for (const i of tests) { // there is only one emulator tab
       if (token.isCancellationRequested) break;
-      if (!await debugTest(run, i, token, result)) break;
+      if (await built(run, i.parent!, [i], result) && !await debugTest(run, i, token, result)) break;
     }
     run.end();
     finished.fire(result);

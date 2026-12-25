@@ -2,7 +2,6 @@
   "machine": "c64",
   "model": "C64",
   "program": "demo.prg",
-  "build": "petcat -w2 -o demo.prg -- demo.bas",
   "video": "pal",
   "sid": "6581",
   "joystick": 2

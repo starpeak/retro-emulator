@@ -6,6 +6,7 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { inflateRawSync } from 'zlib';
 import { t } from './l10n';
 
 export interface Package {
@@ -33,9 +34,12 @@ const REQUIRED = ['vasmm68k_mot', 'm68k-amigaos-gcc'];
 export const STORAGE = path.join(os.homedir(), '.retro-emulator');
 const homeOf = (storage: string) => path.join(storage, 'amiga-tools');
 
-/** KickAssembler, which the user puts there. */
-export const KICKASS = path.join(STORAGE, 'kickassembler', 'KickAss.jar');
-export const KICKASS_PAGE = 'http://theweb.dk/KickAssembler';
+const kickAssIn = (storage: string) => path.join(storage, 'kickassembler', 'KickAss.jar');
+/** KickAssembler by Mads Nielsen, free to download, but without a license that would let us pass it on. */
+export const KICKASS = kickAssIn(STORAGE);
+export const KICKASS_PAGE = 'https://www.theweb.dk/KickAssembler';
+/** Version 5.25. The address always has the newest one, so the checksum has to follow. */
+export const KICKASS_PACKAGE: Package = { url: `${KICKASS_PAGE}/KickAssembler.zip`, sha256: '9ef752c12b25f64b55bafecfabf23dfc90a8216b1a293548b2147ed7c15f55a6', size: 1_284_374 };
 
 /** The folder with the programs if this version is installed. */
 export function installedBin(storage: string): string | undefined {
@@ -52,8 +56,7 @@ export function installedAutodocs(storage: string): string | undefined {
 type Progress = (part: number) => void;
 
 /** Downloads an archive and calls use with it and an empty folder; nothing of both is left afterwards. */
-async function withArchive<T>(storage: string, pack: Package, signal: AbortSignal, progress: Progress, use: (archive: string, unpacked: string, home: string) => Promise<T>): Promise<T> {
-  const home = homeOf(storage);
+async function withArchive<T>(storage: string, pack: Package, signal: AbortSignal, progress: Progress, use: (archive: string, unpacked: string, home: string) => Promise<T>, home = homeOf(storage)): Promise<T> {
   await fs.promises.mkdir(home, { recursive: true });
   const work = await fs.promises.mkdtemp(path.join(home, 'new-'));
   try {
@@ -92,6 +95,44 @@ export function install(storage: string, pack: Package, signal: AbortSignal, pro
     await fs.promises.rm(target, { recursive: true, force: true }); // an incomplete one, see installedBin
     await fs.promises.rename(path.join(unpacked, top), target);
     return path.join(target, 'bin');
+  });
+}
+
+export function installKickAss(storage: string, pack: Package, signal: AbortSignal, progress: Progress): Promise<string> {
+  const target = kickAssIn(storage);
+  return withArchive(storage, pack, signal, progress, async (archive, unpacked) => {
+    const jar = fromZip(await fs.promises.readFile(archive), 'KickAss.jar');
+    if (!jar) throw new Error(t('The package does not contain the expected files.'));
+    await fs.promises.writeFile(path.join(unpacked, 'KickAss.jar'), jar);
+    await fs.promises.rename(path.join(unpacked, 'KickAss.jar'), target);
+    return target;
+  }, path.dirname(target));
+}
+
+/** One file from a zip archive; not every tar can read them. */
+export function fromZip(zip: Buffer, name: string): Buffer | undefined {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+  if (end < 0) return undefined;
+  let at = zip.readUInt32LE(end + 16);
+  for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
+    const [size, length, extra, comment] = [zip.readUInt32LE(at + 20), ...[28, 30, 32].map((o) => zip.readUInt16LE(at + o))];
+    if (zip.toString('utf8', at + 46, at + 46 + length) === name) {
+      const local = zip.readUInt32LE(at + 42);
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + size);
+      return zip.readUInt16LE(at + 10) ? inflateRawSync(data) : Buffer.from(data);
+    }
+    at += 46 + length + extra + comment;
+  }
+  return undefined;
+}
+
+/** Whether there is a Java to run KickAssembler. On macOS there is always a java, which then only says that it is missing. */
+export function hasJava(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn('java', ['-version'], { stdio: 'ignore' });
+    child.on('error', () => resolve(false));
+    child.on('close', (code) => resolve(code === 0));
   });
 }
 

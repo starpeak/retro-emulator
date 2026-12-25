@@ -1,5 +1,4 @@
 {
   "machine": "c16",
-  "program": "demo.prg",
-  "build": "petcat -w3 -l 1001 -o demo.prg -- demo.bas"
+  "program": "demo.prg"
 }

@@ -185,7 +185,7 @@ class Client {
     assert.equal(both.sizeOf('loop'), 0);
     const { assemble } = await import('../scripts/asm68k.mjs');
     const made = assemble(fs.readFileSync(path.join(demo, 'demo.asm'), 'utf8')).debug('demo.asm');
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(demo, 'demo.dbg'), 'utf8')), made, 'npm run build:amiga-demo');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(demo, 'demo.dbg'), 'utf8')), made, 'npm run build:examples');
   });
 
   // One loop of the CPU emulation each: 68000, 68020, 68030, 68040.

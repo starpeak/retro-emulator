@@ -8,7 +8,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { AmigaDocs, readSfd } = require('../out/amigaDocs');
-const { install, installAutodocs, installedAutodocs, installedBin, NDK, PACKAGES } = require('../out/toolchain');
+const { fromZip, install, installAutodocs, installedAutodocs, installedBin, installKickAss, KICKASS_PACKAGE, NDK, PACKAGES } = require('../out/toolchain');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 're-toolchain-test-'));
 const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
@@ -37,7 +37,7 @@ function archive(name, programs) {
   const left = () => fs.readdirSync(path.join(storage, 'amiga-tools'));
 
   await test('The packages have https addresses, checksums and sizes', () => {
-    for (const p of [...Object.values(PACKAGES), NDK]) assert.ok(p.url.startsWith('https://') && /^[0-9a-f]{64}$/.test(p.sha256) && p.size > 8e6);
+    for (const p of [...Object.values(PACKAGES), NDK, { ...KICKASS_PACKAGE, size: 9e6 }]) assert.ok(p.url.startsWith('https://') && /^[0-9a-f]{64}$/.test(p.sha256) && p.size > 8e6);
   });
   await test('Failures leave nothing behind: missing, wrong checksum, wrong content, no server, cancelled', async () => {
     await assert.rejects(install(storage, pack('missing'), none, () => {}), /HTTP 404/);
@@ -69,6 +69,28 @@ function archive(name, programs) {
     assert.equal(await installAutodocs(storage, pack('good'), none, () => {}), installedAutodocs(storage));
     assert.equal(left().length, 2);
     assert.ok(installedBin(storage));
+  });
+  await test('KickAssembler: the jar from the zip archive, nothing else is left', async () => {
+    const file = (name, data, method, stored) => ({ name: Buffer.from(name), data: stored, method, size: data.length });
+    const zip = (...entries) => {
+      const parts = [], directory = [];
+      let at = 0;
+      for (const e of entries) {
+        const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(e.name.length, 26);
+        const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(e.method, 10); central.writeUInt32LE(e.data.length, 20); central.writeUInt32LE(e.size, 24); central.writeUInt16LE(e.name.length, 28); central.writeUInt32LE(at, 42);
+        parts.push(local, e.name, e.data); directory.push(central, e.name); at += 30 + e.name.length + e.data.length;
+      }
+      const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(at, 16);
+      return Buffer.concat([...parts, ...directory, end]);
+    };
+    const jar = Buffer.from('jar '.repeat(50));
+    files.kick = zip(file('readme', jar, 0, jar), file('KickAss.jar', jar, 8, require('zlib').deflateRawSync(jar)));
+    files.empty = zip(file('readme', jar, 0, jar));
+    assert.ok(fromZip(files.kick, 'readme').equals(jar));
+    await assert.rejects(installKickAss(storage, pack('empty'), none, () => {}), /expected files/);
+    const at = await installKickAss(storage, pack('kick'), none, () => {});
+    assert.ok(fs.readFileSync(at).equals(jar));
+    assert.deepEqual(fs.readdirSync(path.dirname(at)), ['KickAss.jar']);
   });
   await test('Functions of the system: offsets, registers, variants, description of the right library', () => {
     const sfd = path.join(dir, 'sfd');

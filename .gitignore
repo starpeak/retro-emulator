@@ -6,3 +6,9 @@ media/cores/*
 !media/cores/.gitkeep
 wasm/build/
 *.sym
+# Built by npm run build:examples or F5
+examples/**/*.prg
+examples/**/*.adf
+examples/**/*.dbg
+examples/amiga/demo-c/demo
+examples/amiga/demo-vasm/demo

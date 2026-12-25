@@ -1,10 +1,40 @@
-// "Install Amiga Tools": asks, installs and puts the programs into the PATH of the terminals.
+// "Install Amiga Tools": asks, installs and puts the programs into the PATH of the terminals. "Install KickAssembler".
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { t } from './l10n';
-import { HOMEPAGE, install, installAutodocs, installedAutodocs, installedBin, NDK, PACKAGES, RELEASE_PAGE, STORAGE, VERSION } from './toolchain';
+import { hasJava, HOMEPAGE, install, installAutodocs, installedAutodocs, installedBin, installKickAss, KICKASS, KICKASS_PACKAGE, KICKASS_PAGE, NDK, PACKAGES, RELEASE_PAGE, STORAGE, VERSION } from './toolchain';
+
+const JAVA_PAGE = 'https://adoptium.net';
+
+async function installKickAssembler(): Promise<void> {
+  const [go, page] = [t('Install'), t('Open Web Page')];
+  const answer = await vscode.window.showInformationMessage(t('Install KickAssembler?'),
+    { modal: true, detail: t('Assembler for the 6502 by Mads Nielsen, download {0} MB from {1}. It comes to {2} and needs Java.', (KICKASS_PACKAGE.size / 1e6).toFixed(1), KICKASS_PAGE, KICKASS) }, go, page);
+  if (answer === page) await vscode.env.openExternal(vscode.Uri.parse(KICKASS_PAGE));
+  if (answer !== go) return;
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Installing KickAssembler'), cancellable: true }, async (_, token) => {
+      const abort = new AbortController();
+      token.onCancellationRequested(() => abort.abort());
+      try {
+        await installKickAss(STORAGE, KICKASS_PACKAGE, abort.signal, () => {});
+      } catch (e) {
+        if (!abort.signal.aborted) throw e;
+      }
+      if (abort.signal.aborted) return;
+      if (await hasJava()) return void vscode.window.showInformationMessage(t('KickAssembler is installed. "build" in the retro.json finds it as $KICKASS.'));
+      void vscode.window.showWarningMessage(t('KickAssembler is installed, but Java is missing.'), page)
+        .then((x) => { if (x === page) void vscode.env.openExternal(vscode.Uri.parse(JAVA_PAGE)); });
+    });
+  } catch (e) {
+    const x = await vscode.window.showErrorMessage(`Retro Emulator: ${(e as Error).message}`, page);
+    if (x === page) await vscode.env.openExternal(vscode.Uri.parse(KICKASS_PAGE));
+  }
+}
 
 export function registerToolchain(context: vscode.ExtensionContext): void {
+  let installing: Promise<void> | undefined;
+  context.subscriptions.push(vscode.commands.registerCommand('retroEmulator.installKickAssembler', () => (installing ??= installKickAssembler().finally(() => { installing = undefined; }))));
   const setPath = () => {
     const variables = context.environmentVariableCollection;
     const bin = installedBin(STORAGE);

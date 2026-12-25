@@ -1,5 +1,5 @@
 10 rem *** demo in basic v2: sprites, sound, joystick ***
-20 rem build: petcat -w2 -o demo.prg -- demo.bas
+20 rem f5 or the play button in vs code builds demo.prg and starts it
 30 rem
 100 rem --- screen ---
 110 poke53280,0:poke53281,0

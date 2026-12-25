@@ -1,5 +1,5 @@
 10 rem vic-20 without expansion, basic v2: a ball paints and plays, the joystick steers it
-20 rem build: petcat -w2 -l 1001 -o demo.prg -- demo.bas
+20 rem f5 or the play button in vs code builds demo.prg and starts it
 100 s=7680:c=38400:v=36878:dim n(7)
 110 fori=0to7:readn(i):next
 120 print"{clr}{blk}   painting ball":poke36879,25

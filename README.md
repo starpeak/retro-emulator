@@ -93,15 +93,20 @@ another configuration is chosen; "Save in retro.json" writes them down, "Save as
 are there.
 
 **Building before the start:** with `build`, F5, the bug button and the play button first build the program if a source in the
-folder is newer, the program is missing or the command has changed:
+folder is newer, the program is missing or the command has changed. The test explorer does so, too:
 
     { "machine": "amiga", "program": "demo", "build": "m68k-amigaos-gcc -mcrt=nix13 -O0 -g -o demo demo.c" }
 
 The command runs in a shell in the folder of the `retro.json` and finds the Amiga tools that the extension has installed.
-`$KICKASS` is the path of [KickAssembler](http://theweb.dk/KickAssembler): `~/.retro-emulator/kickassembler/KickAss.jar`, where
-you put it yourself, unless the environment names another one (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
+`$KICKASS` is the path of [KickAssembler](https://www.theweb.dk/KickAssembler), which "Retro Emulator: Install KickAssembler" downloads
+to `~/.retro-emulator`, unless the environment names another one; it needs Java (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
 Messages of gcc, vasm, KickAssembler, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
-files in a trusted workspace. Tests and the MCP server do not build.
+files in a trusted workspace. Tests on the command line and the MCP server do not build.
+
+**BASIC** needs no command: `demo.bas` becomes the `demo.prg` next to it, for the computer that `retro.json` or the name says
+(BASIC 2, 3.5, 4 or 7). It is text with line numbers in small letters, or in capitals throughout; `{clr}`, `{5 down}` and
+`{$93}` are control codes, with the names that `petcat` uses. Capital letters among small ones are shifted ones, so abbreviations
+such as `pO` work. Lines that start with `;` are left out. Mistakes in numbers and control codes appear in the source.
 
 **Several configurations**, to support more than one computer or to compare them:
 
@@ -251,12 +256,12 @@ given with `symbols`:
   the Amiga a value can rarely be wrong while arguments are on the stack; `-gdwarf-4` loses the places of most locals.
 - Not covered: stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
-To try it, open a source file and press F5:
+To try it, open a source file and press F5; the first time that builds the program:
 
 | Example | Shows |
 |---|---|
 | [examples/c64/demo-asm](examples/c64/demo-asm/demo.asm) | sprites, raster bars, scroller, music; with tests |
-| [examples/c64/demo-bas](examples/c64/demo-bas/demo.bas) | BASIC V2: sprites, music, joystick (built with `petcat` from VICE) |
+| [examples/c64/demo-bas](examples/c64/demo-bas/demo.bas) | BASIC V2: sprites, music, joystick |
 | [examples/c128/demo-asm](examples/c128/demo-asm/demo.asm) | two pictures at once: raster bars and sprites by the VIC-II, plasma and scroller by the VDC; RAM bank 1, 2 MHz in the border |
 | [examples/vic20/demo-asm](examples/vic20/demo-asm/demo.asm) | unexpanded VIC-20: raster bars exact to the cycle, scroller with single pixels, four voices; with tests |
 | [examples/vic20/demo-bas](examples/vic20/demo-bas/demo.bas) | a ball that paints, steered by joystick |
@@ -344,8 +349,8 @@ absolute path to this repo:
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
     npm test
-    npm run build:amiga-demo   # assembles examples/amiga with scripts/asm68k.mjs, a small 68000 assembler; also demo.dbg
-    npm run build:amiga-programs   # demo-vasm and demo-c; needs vasm and gcc in the PATH (command "Install Amiga Tools")
+    npm run build:examples   # what is missing or old in examples/, also part of npm test; needs the tools of both "Install …" commands and Java
+    npm run build:fixtures   # programs in test/fixtures for the tests of C; needs m68k-amigaos-gcc in the PATH
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`

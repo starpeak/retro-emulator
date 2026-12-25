@@ -68,7 +68,7 @@ const PORTS = `
     assert.throws(() => assemble(' bra nowhere'), /line 1: Unknown symbol: nowhere/);
     assert.throws(() => assemble(' moveq #300,d0'), /out of range: 300/);
     const { code } = assemble(fs.readFileSync(path.join(demo, 'demo.asm'), 'utf8'));
-    assert.ok(bootDisk(code).equals(fs.readFileSync(path.join(demo, 'demo.adf'))), 'npm run build:amiga-demo');
+    assert.ok(bootDisk(code).equals(fs.readFileSync(path.join(demo, 'demo.adf'))), 'npm run build:examples');
   });
 
   await test('Which Amiga: file name, retro.json', () => {

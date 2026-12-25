@@ -160,5 +160,5 @@ export function programFor(file: string, configuration?: string): string | undef
   const program = readManifest(path.dirname(file), configuration)?.program;
   if (program || path.basename(file) === MANIFEST) return program;
   const built = ['.prg', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
-  return built.find((f) => fs.existsSync(f) && (/\.(prg|adf)$/.test(f) || isExecutableFile(f)));
+  return built.find((f) => fs.existsSync(f) && (/\.(prg|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
 }

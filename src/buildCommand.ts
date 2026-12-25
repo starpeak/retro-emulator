@@ -1,11 +1,10 @@
-// Builds before a program starts, if its retro.json has "build" and a source is newer.
+// Builds before a program starts, if we know how and a source is newer.
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { needsBuild, problemsIn, runBuild, type Problem } from './build';
+import { needsBuild, planFor, problemsIn, SOURCES, type Plan, type Problem } from './build';
 import { t } from './l10n';
-import { resolveProgram } from './manifest';
-import { installedBin, KICKASS, KICKASS_PAGE, STORAGE } from './toolchain';
+import { installedBin, KICKASS, STORAGE } from './toolchain';
 
 const BUILT = 'built';
 const SEVERITY: Record<Problem['severity'], vscode.DiagnosticSeverity> = { error: 0, warning: 1, note: 2 };
@@ -29,16 +28,15 @@ const isTrusted = (file: string) => vscode.workspace.isTrusted && vscode.workspa
 
 /** file: a program or a retro.json. Returns false if it should not start. */
 export async function ensureBuilt(file: string, configuration?: string): Promise<boolean> {
-  const { program, manifest } = resolveProgram(file, configuration);
-  if (!context || !manifest?.build || !manifest.program || path.relative(manifest.program, program) !== '' || !isTrusted(file)) return true;
-  const { build } = manifest;
-  const folder = path.dirname(file);
+  const plan = context && planFor(file, configuration);
+  if (!plan || (plan.command !== undefined && !isTrusted(file))) return true;
+  const { folder, program } = plan;
   // From the emulator tab VS Code does not save the source.
-  for (const doc of vscode.workspace.textDocuments) if (doc.isDirty && doc.uri.scheme === 'file' && !path.relative(folder, doc.uri.fsPath).startsWith('..')) await doc.save();
-  if (!needsBuild(folder, program, build, lastBuilds()[program], edited)) return true;
+  for (const doc of vscode.workspace.textDocuments) if (doc.isDirty && SOURCES.test(doc.uri.fsPath) && doc.uri.scheme === 'file' && !path.relative(folder, doc.uri.fsPath).startsWith('..')) await doc.save();
+  if (!needsBuild(plan, lastBuilds()[program], edited)) return true;
   let job = running.get(program); // F5 twice: one build
   if (!job) {
-    job = buildNow(build, folder, program).finally(() => running.delete(program));
+    job = buildNow(plan).finally(() => running.delete(program));
     running.set(program, job);
   }
   return job;
@@ -46,31 +44,31 @@ export async function ensureBuilt(file: string, configuration?: string): Promise
 
 const lastBuilds = () => context!.workspaceState.get<Record<string, string>>(BUILT, {});
 
-async function buildNow(command: string, folder: string, program: string): Promise<boolean> {
+async function buildNow({ command = '', folder, program, key, run }: Plan): Promise<boolean> {
   const name = path.basename(program);
   output!.clear();
-  output!.appendLine(`${folder}\n> ${command}\n`);
+  output!.appendLine(`${folder}\n> ${command || 'BASIC'}\n`);
   const { code, output: text } = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Building {0}', name), cancellable: true }, (_, token) => {
     const abort = new AbortController();
     token.onCancellationRequested(() => abort.abort());
-    return runBuild(command, folder, installedBin(STORAGE), abort.signal, (s) => output!.append(s));
+    return run(installedBin(STORAGE), abort.signal, (s) => output!.append(s));
   });
   if (code === undefined) return false;
   const found = problemsIn(text, folder);
   showProblems(found);
   const exists = fs.existsSync(program);
   if (code === 0 && exists) {
-    await context!.workspaceState.update(BUILT, { ...lastBuilds(), [program]: command });
+    await context!.workspaceState.update(BUILT, { ...lastBuilds(), [program]: key });
     return true;
   }
   const first = found.find((p) => p.severity === 'error');
   const noTools = !installedBin(STORAGE) && /\b(?:vasmm68k_mot|m68k-amigaos-\w+)\b/.test(command);
   const noKickAss = command.includes('KICKASS') && !fs.existsSync(process.env.KICKASS ?? KICKASS);
-  const detail = noKickAss ? t('KickAssembler is missing. Download it from {0} and put KickAss.jar here: {1}', KICKASS_PAGE, process.env.KICKASS ?? KICKASS) : code === 0 ? t('The command has ended without writing {0}.', name)
+  const detail = noKickAss ? t('KickAssembler is missing: {0}', process.env.KICKASS ?? KICKASS) : code === 0 ? t('The command has ended without writing {0}.', name)
     : first ? `${path.basename(first.file)}:${first.line}: ${first.message}` : text.trim().split('\n').slice(-3).join('\n');
-  const [show, anyway, install] = [t('Show Output'), t('Start Old Program'), t('Install Amiga Tools')];
-  const answer = await vscode.window.showErrorMessage(t('Building {0} failed.', name), { modal: true, detail }, ...(noTools ? [install] : [show]), ...(exists ? [anyway] : []));
-  if (answer === install) void vscode.commands.executeCommand('retroEmulator.installAmigaTools');
+  const [show, anyway, install] = [t('Show Output'), t('Start Old Program'), noKickAss ? t('Install KickAssembler') : t('Install Amiga Tools')];
+  const answer = await vscode.window.showErrorMessage(t('Building {0} failed.', name), { modal: true, detail }, ...(noTools || noKickAss ? [install] : [show]), ...(exists ? [anyway] : []));
+  if (answer === install) void vscode.commands.executeCommand(noKickAss ? 'retroEmulator.installKickAssembler' : 'retroEmulator.installAmigaTools');
   if (answer === show) {
     if (first) await vscode.window.showTextDocument(vscode.Uri.file(first.file), { selection: rangeOf(first) }).then(undefined, () => {});
     output!.show(true);

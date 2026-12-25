@@ -1,5 +1,5 @@
 10 rem pet 2001 to 4032, 40 columns: a kaleidoscope of petscii characters that plays
-20 rem build: petcat -w2 -l 0401 -o demo.prg -- demo.bas
+20 rem f5 or the play button in vs code builds demo.prg and starts it
 100 dim c(9),n(9)
 110 fori=0to9:readc(i):next
 120 fori=0to9:readn(i):next

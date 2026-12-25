@@ -6,6 +6,7 @@
   "command.reset": "Reset",
   "command.debug": "Programm debuggen",
   "command.fullscreen": "Vollbild umschalten",
+  "command.installKickAssembler": "KickAssembler installieren …",
   "command.installAmigaTools": "Amiga-Werkzeuge installieren (vasm, gcc) …",
   "debug.symbols": "Symboldatei: .dbg von KickAssembler (-debugdump) oder cc65 (--dbgfile), VICE-Labels (.vs, .lbl). Fehlt sie, wird sie neben dem Programm gesucht.",
   "debug.program": "PRG, D64, CRT oder retro.json. Ohne Angabe: das Programm, das zur geöffneten Datei gehört.",
