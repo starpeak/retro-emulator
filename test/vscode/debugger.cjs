@@ -25,11 +25,13 @@ async function event(name, ms = 8000) {
   }
 }
 const until = async (what, fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await sleep(50); } throw new Error(`did not happen: ${what}`); };
-const session = () => vscode.debug.activeDebugSession;
+// Not activeDebugSession: VS Code may go on naming a session that has ended although the next one is running.
+let current;
+const session = () => current;
 /** Ends the session and waits until VS Code is really done with it; before that it refuses a new one. */
 const stop = async () => {
   const ended = new Promise((r) => { const s = vscode.debug.onDidTerminateDebugSession(() => { s.dispose(); r(); }); });
-  await vscode.commands.executeCommand('workbench.action.debug.stop');
+  await vscode.debug.stopDebugging(session());
   await ended;
   await until('no session', () => !session());
 };
@@ -39,6 +41,8 @@ const test = async (name, fn) => { if (only && !only.test(name)) return; const t
 
 exports.run = async () => {
   try {
+    vscode.debug.onDidStartDebugSession((x) => { current = x; });
+    vscode.debug.onDidTerminateDebugSession((x) => { if (x === current) current = undefined; });
     vscode.debug.registerDebugAdapterTrackerFactory('c64', {
       createDebugAdapterTracker: () => ({ onWillReceiveMessage: (m) => received.push([m.command, m.arguments]), onDidSendMessage: (m) => { if (m.type === 'response') received.push([`-> ${m.command}`, m.success, m.message]); if (m.type === 'event') { events.push(m); wake(); } } }),
     });
@@ -165,7 +169,8 @@ exports.run = async () => {
 
     await test('Debug a test at the cursor: breakpoints in the test and in the program, failure, pass', async () => {
       const { onDidFinishRun } = require('../../out/test/explorer');
-      const file = vscode.Uri.file(path.join(demo, 'temporary.c64test'));
+      // Not the file of the step before: VS Code may reload its old text late, which moves breakpoints.
+      const file = vscode.Uri.file(path.join(demo, 'breakpoints.c64test'));
       vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
       const debugTest = async (line) => {
         vscode.window.activeTextEditor.selection = new vscode.Selection(line, 0, line, 0);
@@ -242,7 +247,7 @@ exports.run = async () => {
         const [frame] = await top();
         assert.equal(frame.name, 'start');
         assert.equal(frame.source.path, path.join(path.dirname(prg), 'demo.asm'));
-        const { scopes } = await vscode.debug.activeDebugSession.customRequest('scopes', { frameId: frame.id });
+        const { scopes } = await session().customRequest('scopes', { frameId: frame.id });
         assert.equal(scopes.some((s) => s.name === 'VDC'), name === 'C128');
         await stop();
       }
@@ -262,6 +267,7 @@ exports.run = async () => {
         await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, source)), vscode.ViewColumn.One);
         await launch(program);
       }
+      if (!vscode.window.state.focused) { console.log('  skipped: start from the emulator tab, this window does not have the focus'); return; }
       // In the same group as the emulator tab, which then covers it: independent of the focus of the window.
       const { panel } = EmulatorPanel.active;
       await vscode.window.showTextDocument(vscode.Uri.file(path.join(examples, 'c64/demo-bas/demo.bas')), panel.viewColumn);
@@ -306,7 +312,7 @@ exports.run = async () => {
     const stack = vscode.debug.activeStackItem;
     console.log(`  editor: ${vscode.window.activeTextEditor?.document.uri}, all: ${vscode.window.visibleTextEditors.map((e) => e.document.uri)}, stack: ${stack?.frameId ?? stack?.threadId ?? 'none'}`);
     console.log(`  window active: ${vscode.window.state.active}, focused: ${vscode.window.state.focused}`);
-    console.log(`  messages: ${JSON.stringify(received.filter(([c]) => !/^->|initialize|inlineValues|threads/.test(c)).slice(-20))}`);
+    console.log(`  messages: ${JSON.stringify(received.filter(([c]) => !/^->|initialize|inlineValues|threads|disassemble/.test(c)).slice(-30))}`);
     throw e;
   }
 };

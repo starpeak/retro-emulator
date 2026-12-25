@@ -20,6 +20,154 @@ index 48b5338..6afffc9 100644
        maincpu_mainloop();
     retro_renderloop = 1;
     retro_now += 1000000 / retro_refresh;
+diff --git a/retrodep/snapshot_stream.c b/retrodep/snapshot_stream.c
+index a0b3325..2874706 100644
+--- a/retrodep/snapshot_stream.c
++++ b/retrodep/snapshot_stream.c
+@@ -1,4 +1,7 @@
+ #include "vice.h"
++#if defined(__X128__)
++#include "vdc/vdc-snapshot.h"
++#endif
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -1634,6 +1637,9 @@ int c64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int s
+         || drive_snapshot_write_module(s, save_disks, save_roms) < 0
+         || fsdrive_snapshot_write_module(s) < 0
+         || vicii_snapshot_write_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_write_module(s) < 0
++#endif
+         || c64_glue_snapshot_write_module(s) < 0
+         || event_snapshot_write_module(s, event_mode) < 0
+         || memhacks_snapshot_write_modules(s) < 0
+@@ -1678,6 +1684,9 @@ int c64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+         || drive_snapshot_read_module(s) < 0
+         || fsdrive_snapshot_read_module(s) < 0
+         || vicii_snapshot_read_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_read_module(s) < 0
++#endif
+         || c64_glue_snapshot_read_module(s) < 0
+         || event_snapshot_read_module(s, event_mode) < 0
+         || memhacks_snapshot_read_modules(s) < 0
+@@ -1746,6 +1755,9 @@ int c64dtv_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
+         || drive_snapshot_write_module(s, save_disks, save_roms) < 0
+         || fsdrive_snapshot_write_module(s) < 0
+         || vicii_snapshot_write_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_write_module(s) < 0
++#endif
+         || event_snapshot_write_module(s, event_mode) < 0
+         || keyboard_snapshot_write_module(s) < 0
+         || joyport_snapshot_write_module(s, JOYPORT_1) < 0
+@@ -1790,6 +1802,9 @@ int c64dtv_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+         || drive_snapshot_read_module(s) < 0
+         || fsdrive_snapshot_read_module(s) < 0
+         || vicii_snapshot_read_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_read_module(s) < 0
++#endif
+         || event_snapshot_read_module(s, event_mode) < 0
+         || keyboard_snapshot_read_module(s) < 0
+         || joyport_snapshot_read_module(s, JOYPORT_1) < 0
+@@ -1848,6 +1863,9 @@ int c128_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
+         || drive_snapshot_write_module(s, save_disks, save_roms) < 0
+         || fsdrive_snapshot_write_module(s) < 0
+         || vicii_snapshot_write_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_write_module(s) < 0
++#endif
+         || event_snapshot_write_module(s, event_mode) < 0
+         || tapeport_snapshot_write_module(s, save_disks) < 0
+         || keyboard_snapshot_write_module(s) < 0
+@@ -1890,6 +1908,9 @@ int c128_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+         || drive_snapshot_read_module(s) < 0
+         || fsdrive_snapshot_read_module(s) < 0
+         || vicii_snapshot_read_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_read_module(s) < 0
++#endif
+         || event_snapshot_read_module(s, event_mode) < 0
+         || tapeport_snapshot_read_module(s) < 0
+         || keyboard_snapshot_read_module(s) < 0
+@@ -2051,6 +2072,9 @@ int cbm2_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
+         || drive_snapshot_write_module(s, save_disks, save_roms) < 0
+         || fsdrive_snapshot_write_module(s) < 0
+         || vicii_snapshot_write_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_write_module(s) < 0
++#endif
+         || cbm2_c500_snapshot_write_module(s) < 0
+         || event_snapshot_write_module(s, event_mode) < 0
+         || tapeport_snapshot_write_module(s, save_disks) < 0
+@@ -2096,6 +2120,9 @@ int cbm2_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+         || drive_snapshot_read_module(s) < 0
+         || fsdrive_snapshot_read_module(s) < 0
+         || vicii_snapshot_read_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_read_module(s) < 0
++#endif
+         || cbm2_c500_snapshot_read_module(s) < 0
+         || event_snapshot_read_module(s, event_mode) < 0
+         || tapeport_snapshot_read_module(s) < 0
+@@ -2362,6 +2389,9 @@ int scpu64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
+         || drive_snapshot_write_module(s, save_disks, save_roms) < 0
+         || fsdrive_snapshot_write_module(s) < 0
+         || vicii_snapshot_write_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_write_module(s) < 0
++#endif
+         || scpu64_glue_snapshot_write_module(s) < 0
+         || event_snapshot_write_module(s, event_mode) < 0
+         || keyboard_snapshot_write_module(s) < 0
+@@ -2404,6 +2434,9 @@ int scpu64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+         || drive_snapshot_read_module(s) < 0
+         || fsdrive_snapshot_read_module(s) < 0
+         || vicii_snapshot_read_module(s) < 0
++#if defined(__X128__)
++        || vdc_snapshot_read_module(s) < 0
++#endif
+         || scpu64_glue_snapshot_read_module(s) < 0
+         || event_snapshot_read_module(s, event_mode) < 0
+         || keyboard_snapshot_read_module(s) < 0
+diff --git a/retrodep/video.c b/retrodep/video.c
+index 0b41c43..31ec3e0 100644
+--- a/retrodep/video.c
++++ b/retrodep/video.c
+@@ -27,6 +27,10 @@ extern void update_geometry(int mode);
+ 
+ #if defined(__X128__)
+ extern int c128_vdc;
++/* wasm/frontend/vice_debug.c: the picture that is not shown */
++extern void frontend_hidden_picture(struct video_canvas_s *canvas, unsigned int xs, unsigned int ys,
++      unsigned int xi, unsigned int yi, unsigned int w, unsigned int h);
++extern int frontend_main_picture;
+ #endif
+ 
+ int machine_ui_done = 0;
+@@ -353,7 +357,10 @@ void video_canvas_refresh(struct video_canvas_s *canvas,
+ {
+ #if defined(__X128__)
+    if (c128_vdc != canvas->index)
++   {
++      frontend_hidden_picture(canvas, xs, ys, xi, yi, w, h);
+       return;
++   }
+ #endif
+ #if defined(__XCBM2__) || defined(__XPET__)
+    /* Update whole rectangle (required for CRTC) */
+@@ -368,6 +375,9 @@ void video_canvas_refresh(struct video_canvas_s *canvas,
+    /* Save rectangle size */
+    retrow = w;
+    retroh = h;
++#if defined(__X128__)
++   frontend_main_picture = canvas->index;
++#endif
+ 
+    video_canvas_render(
+          canvas, (uint8_t *)&retro_bmp,
 diff --git a/vice/src/6510core.c b/vice/src/6510core.c
 index a109492..6e17ce8 100644
 --- a/vice/src/6510core.c
@@ -50,6 +198,22 @@ index d00e6ba..1b2fbe4 100644
      {
          opcode_t opcode;
  #if defined (DEBUG) || defined (FEATURE_CPUMEMHISTORY)
+diff --git a/vice/src/c128/c128mmu.c b/vice/src/c128/c128mmu.c
+index 833c0ce..2c993d2 100644
+--- a/vice/src/c128/c128mmu.c
++++ b/vice/src/c128/c128mmu.c
+@@ -113,8 +113,9 @@ static int set_column4080_key(int val, void *param)
+     }
+ 
+ #ifdef HAS_SINGLE_CANVAS
+-    vdc_set_canvas_refresh(mmu_column4080_key ? 0 : 1);
+-    vicii_set_canvas_refresh(mmu_column4080_key ? 1 : 0);
++    /* The frontend shows both pictures (wasm/frontend/vice_debug.c). */
++    vdc_set_canvas_refresh(1);
++    vicii_set_canvas_refresh(1);
+ #endif
+     return 0;
+ }
 diff --git a/vice/src/mainc64cpu.c b/vice/src/mainc64cpu.c
 index 99360d7..1476ed9 100644
 --- a/vice/src/mainc64cpu.c
@@ -221,3 +385,261 @@ index 14cf0b1..6ceeb5a 100644
  void maincpu_mainloop(void)
  {
  #define ORIGIN_MEMSPACE (e_comp_space)
+diff --git a/vice/src/vdc/vdc-snapshot.c b/vice/src/vdc/vdc-snapshot.c
+index 6a02b49..ee36232 100644
+--- a/vice/src/vdc/vdc-snapshot.c
++++ b/vice/src/vdc/vdc-snapshot.c
+@@ -31,12 +31,17 @@
+ 
+ #include <stdio.h>
+ 
++#include "alarm.h"
+ #include "log.h"
++#include "maincpu.h"
++#include "raster.h"
+ #include "snapshot.h"
+ #include "types.h"
+ #include "vdc-snapshot.h"
+ #include "vdc.h"
+ #include "vdctypes.h"
++#include "video.h"
++#include "videoarch.h"
+ 
+ /*
+ 
+@@ -44,61 +49,138 @@
+ 
+    Name               Type   Size   Description
+ 
+-   (nothing yet)
++   regs               BYTE   64     registers
++   ram                BYTE   64K    video memory
++   scrnbuf, attrbuf   BYTE   512x2  line buffers
++   state              DWORD  n      see vdc_snapshot_state
++   border             DWORD  1      colour of the border
++   interlaced         BYTE   1      the renderer shows fields
++   line clock         CLOCK  1      start of the next raster line
+ 
+  */
+ 
+ 
+ static const char snap_module_name[] = "VDC";
+-#define SNAP_MAJOR 0
++#define SNAP_MAJOR 1
+ #define SNAP_MINOR 0
+ 
++/* vdc.c */
++extern unsigned int vdc_next_line_accu, vdc_row_counter_latch, vdc_draw_counter_latch, vdc_vert_fine_adj, vdc_stable_size_count;
++extern CLOCK vdc_next_line_clk;
++
++#define STATE(x) (unsigned int *)&(x)
++
++/* Everything but pointers, settings (revision) and what is derived from the size of the window. */
++static unsigned int * const vdc_snapshot_state[] = {
++    STATE(vdc.screen_height), STATE(vdc.screen_xpix), STATE(vdc.screen_ypix), STATE(vdc.first_displayed_line),
++    STATE(vdc.last_displayed_line), STATE(vdc.border_height), STATE(vdc.v0xscroll), STATE(vdc.iborder_width),
++    STATE(vdc.border_width), STATE(vdc.raster_ycounter_max), STATE(vdc.screen_textlines), STATE(vdc.hsync_shift),
++    STATE(vdc.xchars_total), STATE(vdc.xsync_increment), STATE(vdc.update_reg), STATE(vdc.screen_text_cols),
++    STATE(vdc.screen_adr), STATE(vdc.cursor_adr), STATE(vdc.update_adr), STATE(vdc.attribute_adr),
++    STATE(vdc.chargen_adr), STATE(vdc.mem_counter), STATE(vdc.bitmap_counter), STATE(vdc.bytes_per_char),
++    STATE(vdc.charwidth), STATE(vdc.mem_counter_inc), STATE(vdc.skip_after_line), STATE(vdc.vdc_address_mask),
++    STATE(vdc.frame_counter), STATE(vdc.attribute_blink), STATE(vdc.crsrpos), STATE(vdc.xsmooth),
++    STATE(vdc.old_reg27), STATE(vdc.row_counter), STATE(vdc.row_counter_y), STATE(vdc.attribute_offset),
++    STATE(vdc.display_enable), STATE(vdc.prime_draw), STATE(vdc.draw_active), STATE(vdc.draw_finished),
++    STATE(vdc.vsync), STATE(vdc.vsync_counter), STATE(vdc.vsync_height), STATE(vdc.draw_counter),
++    STATE(vdc.draw_counter_y), STATE(vdc.old_screen_adr), STATE(vdc.old_attribute_adr), STATE(vdc.interlaced),
++    STATE(vdc.light_pen.triggered), STATE(vdc.light_pen.x), STATE(vdc.light_pen.y), STATE(vdc.canvas_width),
++    STATE(vdc.canvas_height), STATE(vdc.canvas_height_old), STATE(vdc.scrnbufdraw), STATE(vdc.attrbufdraw),
++    STATE(vdc.raster.current_line), STATE(vdc.raster.ycounter),
++    &vdc_next_line_accu, &vdc_row_counter_latch, &vdc_draw_counter_latch, &vdc_vert_fine_adj, &vdc_stable_size_count
++};
++#define STATE_COUNT (sizeof(vdc_snapshot_state) / sizeof(vdc_snapshot_state[0]))
+ 
+ int vdc_snapshot_write_module(snapshot_t *s)
+ {
+     snapshot_module_t *m;
++    unsigned int i;
+ 
+     m = snapshot_module_create (s, snap_module_name, SNAP_MAJOR, SNAP_MINOR);
+     if (m == NULL) {
+         return -1;
+     }
+-    log_error(LOG_DEFAULT, "FIXME: VDC snapshots are not implemented\n");
++    if (SMW_BA(m, vdc.regs, sizeof(vdc.regs)) < 0
++        || SMW_BA(m, vdc.ram, sizeof(vdc.ram)) < 0
++        || SMW_BA(m, vdc.scrnbuf, sizeof(vdc.scrnbuf)) < 0
++        || SMW_BA(m, vdc.attrbuf, sizeof(vdc.attrbuf)) < 0) {
++        goto fail;
++    }
++    for (i = 0; i < STATE_COUNT; i++) {
++        if (SMW_DW(m, (uint32_t)*vdc_snapshot_state[i]) < 0) {
++            goto fail;
++        }
++    }
++    if (SMW_DW(m, (uint32_t)vdc.raster.border_color) < 0
++        || SMW_B(m, (uint8_t)(vdc.raster.canvas->videoconfig->interlaced ? 1 : 0)) < 0
++        || SMW_CLOCK(m, vdc_next_line_clk) < 0) {
++        goto fail;
++    }
+     return snapshot_module_close(m);
+ 
+-/*
+ fail:
+-  if (m != NULL)
+-      snapshot_module_close(m);
+-  return -1;
+-*/
++    snapshot_module_close(m);
++    return -1;
+ }
+ 
+-/* Helper functions.  */
++/* The next line starts at this time. Without this the VDC would stand still after going back in time. */
++static void set_line_clock(CLOCK clk)
++{
++    vdc_next_line_clk = clk;
++    alarm_set(vdc.raster_draw_alarm, clk);
++}
+ 
+ int vdc_snapshot_read_module(snapshot_t *s)
+ {
+-    uint8_t major_version, minor_version;
++    uint8_t major_version, minor_version, interlaced;
+     snapshot_module_t *m;
++    unsigned int i;
++    int border;
++    CLOCK clk;
+ 
+     m = snapshot_module_open(s, snap_module_name,
+                              &major_version, &minor_version);
+     if (m == NULL) {
+-        return -1;
++        /* Older snapshots do not have it: the VDC keeps its picture. */
++        set_line_clock(maincpu_clk + 1);
++        return 0;
+     }
+ 
+-    if (snapshot_version_is_bigger(major_version, minor_version, SNAP_MAJOR, SNAP_MINOR)) {
++    if (major_version != SNAP_MAJOR || minor_version > SNAP_MINOR) {
+         log_error(vdc.log,
+-                  "Snapshot module version (%d.%d) newer than %d.%d.",
++                  "Snapshot module version (%d.%d) is not %d.%d.",
+                   major_version, minor_version,
+                   SNAP_MAJOR, SNAP_MINOR);
+         goto fail;
+     }
+ 
+-    return 0;
++    if (SMR_BA(m, vdc.regs, sizeof(vdc.regs)) < 0
++        || SMR_BA(m, vdc.ram, sizeof(vdc.ram)) < 0
++        || SMR_BA(m, vdc.scrnbuf, sizeof(vdc.scrnbuf)) < 0
++        || SMR_BA(m, vdc.attrbuf, sizeof(vdc.attrbuf)) < 0) {
++        goto fail;
++    }
++    for (i = 0; i < STATE_COUNT; i++) {
++        if (SMR_DW_UINT(m, vdc_snapshot_state[i]) < 0) {
++            goto fail;
++        }
++    }
++    if (SMR_DW_INT(m, &border) < 0
++        || SMR_B(m, &interlaced) < 0
++        || SMR_CLOCK(m, &clk) < 0) {
++        goto fail;
++    }
++    vdc.raster.border_color = border;
++    vdc.raster.xsmooth = 0;
++    vdc.raster.canvas->videoconfig->interlaced = interlaced;
++    /* Size of the picture at the next vertical sync, everything drawn anew. */
++    vdc.update_geometry = 1;
++    vdc.force_repaint = 1;
++    raster_force_repaint(&vdc.raster);
++    set_line_clock(clk);
++    return snapshot_module_close(m);
+ 
+ fail:
+-    if (m != NULL) {
+-        snapshot_module_close(m);
+-    }
++    snapshot_module_close(m);
+     return -1;
+ }
+diff --git a/vice/src/vdc/vdc.c b/vice/src/vdc/vdc.c
+index 2bba27a..3a66091 100644
+--- a/vice/src/vdc/vdc.c
++++ b/vice/src/vdc/vdc.c
+@@ -232,17 +232,25 @@ struct video_canvas_s *vdc_get_canvas(void)
+ }
+ 
+ 
++/* State between two raster lines; not static because snapshots need it. */
++unsigned int vdc_next_line_accu = 0;
++unsigned int vdc_row_counter_latch = 0;
++unsigned int vdc_draw_counter_latch = 0;
++unsigned int vdc_vert_fine_adj = 0;
++unsigned int vdc_stable_size_count = 0;
++CLOCK vdc_next_line_clk = 0;
++
+ static void vdc_set_next_alarm(CLOCK offset)
+ {
+     unsigned int next_alarm;
+-    static unsigned int next_line_accu = 0;
+ 
+-    next_line_accu += vdc.xsync_increment;
+-    next_alarm = next_line_accu >> 16;
+-    next_line_accu -= (next_alarm << 16);
++    vdc_next_line_accu += vdc.xsync_increment;
++    next_alarm = vdc_next_line_accu >> 16;
++    vdc_next_line_accu -= (next_alarm << 16);
+ 
+     /* Set the next draw event. */
+-    alarm_set(vdc.raster_draw_alarm, maincpu_clk + (CLOCK)next_alarm - offset);
++    vdc_next_line_clk = maincpu_clk + (CLOCK)next_alarm - offset;
++    alarm_set(vdc.raster_draw_alarm, vdc_next_line_clk);
+ }
+ 
+ static void vdc_update_geometry(void)
+@@ -475,10 +483,6 @@ static void vdc_set_video_mode(void)
+ static void vdc_raster_draw_alarm_handler(CLOCK offset, void *data)
+ {
+     unsigned int i, j;
+-    static unsigned int vdc_row_counter_latch = 0;
+-    static unsigned int vdc_draw_counter_latch = 0;
+-    static unsigned int vdc_vert_fine_adj = 0;
+-    static unsigned int stable_size_count = 0;
+ 
+     /*  Video signal handling section ----------------------------------------------------------------------------------------------------------*/
+     if (vdc_row_counter_latch) {    /* latch is set if the previous raster line was the last of its character row */
+@@ -572,9 +576,9 @@ static void vdc_raster_draw_alarm_handler(CLOCK offset, void *data)
+             /* Check if the screen size has changed and if it's been stable for enough frames, update the canvas size appropriately */
+             if (vdc.raster.current_line != vdc.canvas_height_old) {
+                 vdc.canvas_height_old = vdc.raster.current_line;
+-                stable_size_count = 0;  /* the size changed again so reset our stable size counter back to 0 */
++                vdc_stable_size_count = 0;  /* the size changed again so reset our stable size counter back to 0 */
+                 /* printf("height changed! current_line: %03u \n", vdc.raster.current_line); */
+-            } else if (stable_size_count == 10) {   /* we've had a few frames of stable size so lock it in and resize the window */
++            } else if (vdc_stable_size_count == 10) {   /* we've had a few frames of stable size so lock it in and resize the window */
+                 /* For now do a simple check of the frame size at the mid-point between PAL (288) & NTSC (240)
+                     to catch NTSC <> PAL changes, until we do a proper dynamic resize.
+                     FIXME: aspect ratio won't change because it's looking at MachineVideoStandard.. */
+@@ -586,18 +590,18 @@ static void vdc_raster_draw_alarm_handler(CLOCK offset, void *data)
+                     vdc.vsync_height = 25;  /* height of the vsync area in PAL is ~25 raster lines */
+                 }
+                 vdc.update_geometry = 1;
+-                stable_size_count++;
++                vdc_stable_size_count++;
+ #ifdef UNUSED_CODE
+                 /* make sure we have a sane height and ignore if not */
+                 if (vdc.raster.current_line < 710) {
+                     vdc.canvas_height = vdc.raster.current_line;
+                     vdc.update_geometry = 1;
+                 } else {
+-                    stable_size_count = 0;  /* no thanks, reset & keep waiting. maintains current size */
++                    vdc_stable_size_count = 0;  /* no thanks, reset & keep waiting. maintains current size */
+                 }
+ #endif
+             } else {
+-                stable_size_count++;
++                vdc_stable_size_count++;
+             }
+         }
+     } else {

@@ -23,7 +23,7 @@ export class HeadlessTarget implements DebugTarget {
     const data = await fs.readFile(program);
     const kind = machineFor(name, data, manifest);
     this.core = await LibretroCore.create(await this.cores(kind), { ...viceOptions(name, kind, manifest), content: { name, data } });
-    if (manifest?.columns) this.core.columns(manifest.columns);
+    if (manifest?.columns) this.core.show(manifest.columns);
     this.controller.setCore(this.core);
     if (first) this.loop();
   }

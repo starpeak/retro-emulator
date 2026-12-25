@@ -14,7 +14,7 @@
     "video": { "enum": ["pal", "ntsc"], "description": "Television standard, default pal." },
     "sid": { "enum": ["6581", "8580"], "description": "Sound chip. Default: the one of the machine, 6581 in the C64." },
     "ramExpansion": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, 16384], "description": "RAM expansion unit (REU) of this size in KB. Default: none." },
-    "columns": { "enum": [40, 80], "description": "C128: picture shown at the start, VIC-II (40, default) or VDC (80)." },
+    "columns": { "enum": [40, 80, "both"], "description": "C128: picture shown at the start, VIC-II (40, default), VDC (80) or both at the same time." },
     "joystick": { "enum": [0, 1, 2], "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.*." }
   }
 }

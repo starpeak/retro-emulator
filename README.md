@@ -23,8 +23,8 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00.
 - A PRG that loads to `$1C01` (BASIC start of the C128) starts a C128 (VICE x128), as does any file named
-  `*_c128.*` or `* (c128).*`. Both video chips always run; the toolbar switches between the picture of the VIC-II
-  (40 columns) and the VDC (80 columns). Debugger, tests and MCP server work with it, too. Not covered: the Z80, so
+  `*_c128.*` or `* (c128).*`. Both video chips always run; the toolbar shows the picture of the VIC-II
+  (40 columns), the VDC (80 columns) or both at the same time. Debugger, tests and MCP server work with it, too. Not covered: the Z80, so
   no debugging in CP/M.
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED, fullscreen.
 - Fullscreen: button, double click on the picture or Cmd+Enter (Ctrl+Enter). It uses the zen mode of
@@ -40,7 +40,7 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 A file `retro.json` in the folder of a program defines the emulation, for the tab, the debugger, the tests and the MCP
 server. All entries are optional; VS Code suggests them and marks mistakes.
 
-    { "machine": "c128", "program": "demo.prg", "columns": 80 }
+    { "machine": "c128", "program": "demo.prg", "columns": "both" }
 
 | Entry | |
 |---|---|
@@ -49,7 +49,7 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 | `video` | `"pal"` (default) or `"ntsc"` |
 | `sid` | `"6581"` or `"8580"` |
 | `ramExpansion` | REU in KB: 128 to 16384 |
-| `columns` | C128: picture at the start, 40 (VIC-II) or 80 (VDC) |
+| `columns` | C128: picture at the start, 40 (VIC-II), 80 (VDC) or `"both"` at the same time; `expect screen` and the MCP server then use both, too |
 | `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
 
 It applies to every program in the folder. It can also be started itself: play and bug button at the top right, context

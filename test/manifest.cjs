@@ -37,7 +37,7 @@ fs.writeFileSync(at('other.asm'), '');
   await test('Errors name the file, the entry and what is possible', () => {
     for (const [content, message] of [
       ['{', /retro\.json: .*JSON/], ['[]', /An object is expected/], [{ maschine: 'c64' }, /Unknown entry "maschine"\. Possible: machine, program, /],
-      [{ machine: 'amiga' }, /"machine" can be: c64, c128/], [{ program: 5 }, /"program" has to be text/], [{ machine: 'c64', columns: 80 }, /80 columns need the C128/],
+      [{ machine: 'amiga' }, /"machine" can be: c64, c128/], [{ program: 5 }, /"program" has to be text/], [{ machine: 'c64', columns: 80 }, /80 columns need the C128/], [{ machine: 'c64', columns: 'both' }, /80 columns need the C128/], [{ columns: 60 }, /"columns" can be: 40, 80, both/],
     ]) { write(content); assert.throws(() => readManifest(dir), message); }
     write({ machine: 'c64' });
     assert.throws(() => resolveProgram(at(MANIFEST)), /does not name a program/);

@@ -6,6 +6,7 @@ import type { Cores } from '../core/libretro/machines';
 import { disassembleRange, flags, hex } from '../debug/disasm6502';
 import { describeAccess } from '../debug/access';
 import type { DataAccess, StepMode } from '../debug/protocol';
+import type { Columns } from '../core/libretro/LibretroCore';
 import { readVic, screenRows } from '../debug/screen';
 import { describeVdc } from '../debug/vdc';
 import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
@@ -16,7 +17,7 @@ import { encodePng } from './png';
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 type Args = Record<string, any>; // validated by check()
-interface Property { type: string; description?: string; enum?: (string | number)[]; items?: object; default?: unknown; minimum?: number; maximum?: number }
+interface Property { /** missing: enum decides */ type?: string; description?: string; enum?: (string | number)[]; items?: object; default?: unknown; minimum?: number; maximum?: number }
 interface Tool {
   description: string;
   properties: Record<string, Property>;
@@ -27,7 +28,7 @@ interface Tool {
 
 const MAX_FRAMES = 15000; // five minutes of C64 time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
-const MANIFEST_FORMAT = '{"machine": "c64"|"c128", "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": 512, "columns": 40|80, "joystick": 0|1|2}, all optional.';
+const MANIFEST_FORMAT = '{"machine": "c64"|"c128", "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": 512, "columns": 40|80|"both", "joystick": 0|1|2}, all optional.';
 const BREAKPOINTS: Property = {
   type: 'array',
   description: 'Complete list, replaces all previous ones. An empty list deletes all.',
@@ -127,11 +128,12 @@ export function createTools(cores: Cores): Record<string, Tool> {
     ].join('\n');
   }
 
-  function screenText(): string {
-    const rows = screenRows(m().core);
+  const screenText = () => m().core.shown.map(textOf).join('\n');
+  function textOf(of: Columns): string {
+    const rows = screenRows(m().core, of);
     const edge = '+' + '-'.repeat(rows[0].length) + '+';
     const text = [edge, ...rows.map((r) => `|${r}|`), edge];
-    if (m().core.columns() === 80) return text.join('\n');
+    if (of === 80) return text.join('\n');
     const vic = readVic(m().core);
     const notes = [
       ...(vic.bitmap ? ['Note: the VIC is showing a bitmap right now, the text is not visible.'] : []),
@@ -148,7 +150,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       properties: {
         program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler or cc65, VICE labels). If omitted, it is looked up next to the program.' },
-        columns: { type: 'integer', enum: [40, 80], description: 'C128: picture of the VIC-II (40, default) or the VDC (80) for screenshot and screen_text' },
+        columns: { enum: [40, 80, 'both'], description: 'C128: picture of the VIC-II (40, default), the VDC (80) or both for screenshot and screen_text' },
         stop_at_entry: { type: 'boolean', description: 'Stop at the first instruction of the program' },
         breakpoints: BREAKPOINTS,
       },
@@ -159,7 +161,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
           entry: a.stop_at_entry,
           breakpoints: (on) => breakpoints(a.breakpoints ?? [], on),
         });
-        if (a.columns) next.core.columns(a.columns);
+        if (a.columns) next.core.show(a.columns);
         machine = next;
         const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : 'No symbol file';
         return `${next.program ? path.basename(next.program) : 'BASIC'} started on a ${next.kind.toUpperCase()}. ${symbols}.\n${report(result)}`;
@@ -227,17 +229,17 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     screenshot: {
-      description: 'The current picture as PNG, with border. For plain text screen_text is cheaper.',
+      description: 'The current picture as PNG, with border; on the C128 with columns: both two of them, VIC-II first. For plain text screen_text is cheaper.',
       properties: { scale: { type: 'integer', minimum: 1, maximum: 4, description: 'scale, default 2 (768 × 544)' } },
       readOnly: true,
       run(a) {
         const { core } = m();
-        const { width, height } = core.frameSize();
-        if (!width) throw new Error('There is no picture yet. Call run first.');
-        return [{ type: 'image', data: encodePng(core.framebuffer(), width, height, a.scale ?? 2).toString('base64'), mimeType: 'image/png' }];
+        const pictures = core.shown.map((of) => core.picture(of)).filter((p) => p !== undefined);
+        if (!pictures.length) throw new Error('There is no picture yet. Call run first.');
+        return pictures.map((p) => ({ type: 'image', data: encodePng(p.data, p.width, p.height, a.scale ?? 2).toString('base64'), mimeType: 'image/png' }));
       },
     },
-    screen_text: { description: 'The text screen as 40 × 25 characters, on the C128 with columns: 80 as 80 × 25.', properties: {}, readOnly: true, run: screenText },
+    screen_text: { description: 'The text screen as 40 × 25 characters, on the C128 with columns: 80 as 80 × 25, with both one after the other.', properties: {}, readOnly: true, run: screenText },
     type: {
       description: `Types on the keyboard of the C64 while it runs. A line break is RETURN. Special keys: ${KEY_NAMES.map((k) => `{${k}}`).join(' ')}`,
       properties: { text: { type: 'string' }, frames: { ...frames, description: 'frames to run afterwards, default 25' } },
@@ -370,7 +372,7 @@ export function check(tool: Tool, args: Args): void {
   for (const [name, v] of Object.entries(args)) {
     const p = tool.properties[name];
     if (!p) throw new Error(`Unknown argument: ${name}. Available: ${Object.keys(tool.properties).join(', ') || 'none'}`);
-    const ok = p.type === 'integer' ? Number.isInteger(v) : p.type === 'array' ? Array.isArray(v) : typeof v === p.type;
+    const ok = p.type === 'integer' ? Number.isInteger(v) : p.type === 'array' ? Array.isArray(v) : !p.type || typeof v === p.type;
     if (!ok) throw new Error(`${name}: expected ${p.type}.`);
     if (p.enum && !p.enum.includes(v)) throw new Error(`${name}: must be one of ${p.enum.join(', ')}.`);
     if ((p.minimum !== undefined && v < p.minimum) || (p.maximum !== undefined && v > p.maximum)) throw new Error(`${name}: allowed is ${p.minimum} to ${p.maximum}.`);

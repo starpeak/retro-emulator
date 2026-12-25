@@ -202,8 +202,18 @@ export class EmulatorPanel {
   html, body { height: 100%; margin: 0; }
   /* Otherwise VS Code gives the body a margin of 20px on both sides. */
   body { padding: 0; display: flex; flex-direction: column; background: var(--vscode-editor-background); overflow: hidden; }
-  #app { flex: 1; min-height: 0; position: relative; }
-  #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; outline: none; }
+  #app { flex: 1; min-height: 0; container-type: size; }
+  #screens { display: flex; width: 100%; height: 100%; gap: 6px; }
+  #screens canvas { flex: 1 1 0; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; outline: none; }
+  #screens canvas[hidden] { display: none; }
+  /* Two pictures: next to each other with the same size, or one above the other where that makes them larger. */
+  #screens #screen:has(+ #screen2:not([hidden])) { object-position: right; }
+  #screens #screen2 { object-position: left; }
+  @container (max-aspect-ratio: 3/2) {
+    #screens { flex-direction: column; }
+    #screens #screen:has(+ #screen2:not([hidden])) { object-position: bottom; }
+    #screens #screen2 { object-position: top; }
+  }
   #bar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px;
     font: 12px var(--vscode-font-family); color: var(--vscode-foreground);
@@ -233,7 +243,7 @@ export class EmulatorPanel {
 </style>
 </head>
 <body>
-<div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><canvas id="screen" tabindex="0"></canvas></div>
+<div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
 <div id="bar" role="toolbar" aria-label="Emulator">
   ${button('pause', 'debug-pause', t('Pause'))}
   ${button('reset', 'debug-restart', t('Reset C64'))}
@@ -245,7 +255,7 @@ export class EmulatorPanel {
     <option value="0">${text(t('Cursor'))}</option><option value="2">Joystick 2</option><option value="1">Joystick 1</option>
   </select></label>
   <label id="columnsLabel" title="${text(t('Picture of the C128: both video chips run all the time.'))}" hidden><i class="codicon codicon-vm"></i><select id="columns" aria-label="${text(t('Picture'))}">
-    <option value="40">${text(t('40 columns (VIC-II)'))}</option><option value="80">${text(t('80 columns (VDC)'))}</option>
+    <option value="40">${text(t('40 columns (VIC-II)'))}</option><option value="80">${text(t('80 columns (VDC)'))}</option><option value="both">${text(t('Both pictures'))}</option>
   </select></label>
   <span id="drive" role="img" title="${text(t('Drive idle'))}" aria-label="${text(t('Drive idle'))}"><i class="codicon codicon-save"></i><i class="led"></i></span>
   <span id="status">${text(t('Loading core …'))}</span>

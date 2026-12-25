@@ -1,5 +1,5 @@
 {
   "machine": "c128",
   "program": "demo.prg",
-  "columns": 80
+  "columns": "both"
 }

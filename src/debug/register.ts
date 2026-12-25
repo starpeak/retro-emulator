@@ -71,9 +71,13 @@ function warnIfStale(program: string): void {
 }
 
 export function registerDebugger(context: vscode.ExtensionContext): void {
+  // Not activeDebugSession: that may still name a session for a moment after its end, and the next start would be refused.
+  const running = new Set<string>();
   lastFile = (vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0])?.document.uri;
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor((e) => { if (e) lastFile = e.document.uri; }),
+    vscode.debug.onDidStartDebugSession((s) => { if (s.type === TYPE) running.add(s.id); }),
+    vscode.debug.onDidTerminateDebugSession((s) => { running.delete(s.id); }),
     ...registerEditorSupport(TYPE),
     vscode.debug.registerDebugAdapterDescriptorFactory(TYPE, {
       createDebugAdapterDescriptor: () => new vscode.DebugAdapterInlineImplementation(new InlineAdapter(context.extensionUri)),
@@ -85,7 +89,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
         return config;
       },
       async resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
-        if (vscode.debug.activeDebugSession?.type === TYPE) {
+        if (running.size) {
           void vscode.window.showWarningMessage(t('Retro Emulator: a debug session is already running in the C64.'));
           return undefined;
         }

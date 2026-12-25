@@ -16,6 +16,8 @@
 #include "mos6510.h"
 #ifdef __X128__
 #include "vdctypes.h"
+#include "video.h"
+#include "videoarch.h"
 #else
 #include "viciitypes.h"
 #endif
@@ -267,5 +269,42 @@ int frontend_columns(int columns)
    return is_vdc() ? 80 : 40;
 #else
    return 0;
+#endif
+}
+
+/* C128: libretro knows one picture, but both chips draw all the time. patches/vice-debug.patch passes the one that is not
+   shown to frontend_hidden_picture, which keeps it in the same pixel format. Index 0 = VIC-II, 1 = VDC. */
+#ifdef __X128__
+#define HIDDEN_PIXELS (1024 * 512) /* the VDC needs about 860 x 310 */
+extern unsigned short int pix_bytes; /* libretro-core.c */
+int frontend_main_picture = 0; /* whose picture is in retro_bmp; follows frontend_columns with the next refresh */
+static struct { unsigned int w, h; uint32_t pixels[HIDDEN_PIXELS]; } hidden[2];
+
+void frontend_hidden_picture(struct video_canvas_s *canvas, unsigned int xs, unsigned int ys,
+      unsigned int xi, unsigned int yi, unsigned int w, unsigned int h)
+{
+   const int i = canvas->index;
+   if (i < 0 || i > 1 || !w || !h || w * h * pix_bytes > sizeof(hidden[i].pixels))
+      return;
+   hidden[i].w = w;
+   hidden[i].h = h;
+   video_canvas_render(canvas, (uint8_t *)hidden[i].pixels, w, h, xs, ys, xi, yi, w * pix_bytes);
+}
+#endif
+
+/* Picture of the VIC-II (40) or VDC (80) as pointer, width, height. Pointer 0: it is the one that libretro passes on;
+   width 0: there is none yet. */
+void frontend_picture(int columns, uint32_t *out)
+{
+   out[0] = out[1] = out[2] = 0;
+#ifdef __X128__
+   {
+      const int i = columns == 80;
+      if (i == frontend_main_picture)
+         return;
+      out[0] = (uint32_t)(uintptr_t)hidden[i].pixels;
+      out[1] = hidden[i].w;
+      out[2] = hidden[i].h;
+   }
 #endif
 }

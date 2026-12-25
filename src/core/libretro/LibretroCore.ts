@@ -37,6 +37,7 @@ export interface CoreModule {
   _frontend_debug_poke?(bank: number, addr: number, len: number, data: number): void;
   _frontend_autostart_busy?(): number;
   _frontend_columns?(columns: number): number;
+  _frontend_picture?(columns: number, out: number): void;
   [name: `_retro_${string}`]: (...args: number[]) => number;
 }
 
@@ -103,11 +104,21 @@ const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart:
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;
 
+/** Video chip of the C128 by its columns: VIC-II (40) or VDC (80). */
+export type Columns = 40 | 80;
+
+/** The 80-column picture of the C128 has pixels twice as tall as wide: every line twice. */
+const rowScale = (f: Frame): 1 | 2 => (f.w > 2 * f.h ? 2 : 1);
+
+interface Frame { ptr: number; w: number; h: number; pitch: number }
+export interface Picture { width: number; height: number; /** RGBA, valid until the next call */ data: Uint8Array }
+
 export class LibretroCore implements EmulatorCore {
   private pixelFormat = PIXEL_0RGB1555;
   private readonly optionValues = new Map<string, number>();
-  private frame: { ptr: number; w: number; h: number; pitch: number } | null = null;
-  private rgba = new Uint8Array(0);
+  private frame: Frame | null = null;
+  private readonly rgba: Record<Columns, Uint8Array> = { 40: new Uint8Array(0), 80: new Uint8Array(0) };
+  private both = false;
   private audio: Int16Array[] = [];
   private readonly keys = new Set<number>();
   private keyboardCallback = 0;
@@ -320,8 +331,34 @@ export class LibretroCore implements EmulatorCore {
   }
 
   /** C128: whose picture is shown, VIC-II (40) or VDC (80). The C64 always has 40. */
-  columns(show?: 40 | 80): number {
-    return this.M._frontend_columns?.(show ?? 0) || 40;
+  columns(show?: Columns): Columns {
+    return (this.M._frontend_columns?.(show ?? 0) || 40) as Columns;
+  }
+
+  /** C128: which pictures are wanted. 'both' leaves the 40/80 key of the C128 as it is. */
+  show(what: Columns | 'both'): void {
+    this.both = what === 'both' && this.hasVdc;
+    if (what !== 'both') this.columns(what);
+  }
+
+  /** The chips whose picture is shown. */
+  get shown(): Columns[] {
+    return this.both ? [40, 80] : [this.columns()];
+  }
+
+  /** Last picture of one chip, whether shown or not. Undefined if there is none yet. */
+  picture(of: Columns): Picture | undefined {
+    const { M } = this;
+    let { frame } = this;
+    if (M._frontend_picture) {
+      const out = M._malloc(12);
+      M._frontend_picture(of, out);
+      const [ptr, w, h] = [0, 4, 8].map((n) => M.getValue(out + n, 'i32'));
+      M._free(out);
+      if (ptr) frame = w ? { ptr, w, h, pitch: w * (this.pixelFormat === PIXEL_XRGB8888 ? 4 : 2) } : null;
+    }
+    if (!frame) return undefined;
+    return { width: frame.w, height: frame.h * rowScale(frame), data: this.convert(frame, of) };
   }
 
   /** C128: there is a second video chip. */
@@ -371,12 +408,14 @@ export class LibretroCore implements EmulatorCore {
 
   /** Last picture as RGBA; width and height from {@link frameSize}. */
   framebuffer(): Uint8Array {
-    const f = this.frame;
-    if (!f) return this.rgba;
-    const n = f.w * f.h * 4 * this.rowScale;
-    if (this.rgba.length !== n) this.rgba = new Uint8Array(n);
+    return this.frame ? this.convert(this.frame, this.columns()) : new Uint8Array(0);
+  }
+
+  private convert(f: Frame, buffer: Columns): Uint8Array {
+    const n = f.w * f.h * 4 * rowScale(f);
+    if (this.rgba[buffer].length !== n) this.rgba[buffer] = new Uint8Array(n);
     const src = this.M.HEAPU8;
-    const dst = this.rgba;
+    const dst = this.rgba[buffer];
     for (let y = 0; y < f.h; y++) {
       let s = f.ptr + y * f.pitch;
       let d = y * f.w * 4;
@@ -392,7 +431,7 @@ export class LibretroCore implements EmulatorCore {
         dst[d + 3] = 255;
       }
     }
-    if (this.rowScale === 2) {
+    if (rowScale(f) === 2) {
       const row = f.w * 4;
       for (let y = f.h - 1; y >= 0; y--) { // from the bottom, in place
         dst.copyWithin(2 * y * row, y * row, (y + 1) * row);
@@ -402,13 +441,8 @@ export class LibretroCore implements EmulatorCore {
     return dst;
   }
 
-  /** The 80-column picture of the C128 has pixels twice as tall as wide: every line twice. */
-  private get rowScale(): 1 | 2 {
-    return this.frame && this.frame.w > 2 * this.frame.h ? 2 : 1;
-  }
-
   frameSize(): { width: number; height: number } {
-    return { width: this.frame?.w ?? 0, height: (this.frame?.h ?? 0) * this.rowScale };
+    return { width: this.frame?.w ?? 0, height: this.frame ? this.frame.h * rowScale(this.frame) : 0 };
   }
 
   /** Stereo samples produced since the last call (16 bit, interleaved). */

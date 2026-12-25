@@ -10,7 +10,7 @@ export interface Emulation {
   sid?: '6581' | '8580';
   /** REU in KB */
   ramExpansion?: number;
-  columns?: 40 | 80;
+  columns?: 40 | 80 | 'both';
   /** 0: the cursor keys stay cursor keys */
   joystick?: 0 | 1 | 2;
 }

@@ -113,4 +113,17 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal(raw.length, 272 * (384 * 3 + 1));
     assert.ok(new Set(raw).size > 10, 'several colours');
   });
+  await test('C128: both pictures as screenshots and text', async () => {
+    await call('start', { program: path.join(root, 'examples', 'c128', 'demo-asm', 'retro.json') });
+    await call('run', { frames: 100 });
+    const { content } = await raw('screenshot', { scale: 1 });
+    const size = (c) => { const png = Buffer.from(c.data, 'base64'); return [png.readUInt32BE(16), png.readUInt32BE(20)]; };
+    assert.deepEqual([content.length, size(content[0])], [2, [384, 272]]);
+    assert.ok(size(content[1])[0] > 700);
+    assert.match(await call('screen_text', {}), /TWO VIDEO CHIPS[^]*80 COLUMNS BY THE VDC/);
+    await call('start', { program: path.join(root, 'examples', 'c128', 'demo-asm', 'demo.prg'), columns: 80 });
+    assert.equal((await raw('screenshot', { scale: 1 })).content.length, 1);
+    await fails('start', { columns: 60 }, /must be one of 40, 80, both/);
+  });
+
 })().then(() => { child.stdin.end(); child.on('exit', (c) => process.exit(c ?? 1)); }, (e) => { console.error(e); child.kill(); process.exit(1); });

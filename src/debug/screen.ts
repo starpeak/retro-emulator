@@ -7,8 +7,8 @@ export function readVic(core: LibretroCore): VicState {
   return describeVic(core.readMemory(0xd000, 0x1000, 'io'), core.readMemory(0, 0x10000, 'ram'));
 }
 
-/** The 25 lines of the text screen; on the C128 those of the picture that is shown. Graphics characters become ▒, solid cells █. */
-export function screenRows(core: LibretroCore): string[] {
+/** The 25 lines of the text screen; on the C128 those of one of its two chips. Graphics characters become ▒, solid cells █. */
+export function screenRows(core: LibretroCore, of = core.columns()): string[] {
   const char = (code: number, lower: boolean): string => {
     const c = code & 0x7f;
     if (code === 0xa0) return '█';
@@ -19,7 +19,7 @@ export function screenRows(core: LibretroCore): string[] {
     if (lower && c > 64 && c <= 90) return String.fromCharCode(c);
     return c === 0x60 ? ' ' : '▒';
   };
-  if (core.columns() === 80) {
+  if (of === 80) {
     // Bit 7 of the attribute selects the second character set.
     const vdc = describeVdc(core.readMemory(0, 64, 'vdcregs'));
     const mem = core.readMemory(0, 0x10000, 'vdc');

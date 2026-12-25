@@ -212,7 +212,7 @@ export class Script {
         return null;
       }
       case 'expectScreen': {
-        const rows = screenRows(core).map((r) => r.trimEnd());
+        const rows = core.shown.flatMap((of) => screenRows(core, of)).map((r) => r.trimEnd());
         // The C64 starts with upper case only, so case does not count.
         const found = rows.some((r) => r.toLowerCase().includes(s.text.toLowerCase()));
         if (found === s.present) return null;

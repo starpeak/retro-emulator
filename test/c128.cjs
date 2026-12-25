@@ -53,8 +53,9 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
 
   await test('Demo: every frame in time, two pictures, plasma from bank 1, sound', async () => {
     const { machine: m } = await Machine.start(nodeCores, { program: demo });
-    assert.deepEqual([m.kind, m.core.columns()], ['c128', 80]); // from retro.json
-    m.core.columns(40);
+    assert.deepEqual([m.kind, m.core.shown], ['c128', [40, 80]]); // from retro.json
+    m.core.show(40);
+    assert.deepEqual(m.core.shown, [40]);
     m.run(150);
     const frames = () => m.evaluate('w[frames]');
     const first = frames();
@@ -70,6 +71,52 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
     const picture = Buffer.from(m.core.framebuffer());
     m.run(6);
     assert.ok(!picture.equals(Buffer.from(m.core.framebuffer())), 'the picture moves');
+  });
+
+  await test('Both pictures at once: each the same as if it were the only one', async () => {
+    const { machine: m } = await Machine.start(nodeCores, { program: demo });
+    const { core } = m;
+    m.run(120);
+    const copy = (of) => { const p = core.picture(of); return { ...p, data: Buffer.from(p.data) }; };
+    const snap = core.saveSnapshot();
+    const after = (columns) => {
+      core.halt();
+      core.loadSnapshot(snap);
+      core.columns(columns);
+      m.run(6);
+      return { 40: copy(40), 80: copy(80), main: Buffer.from(core.framebuffer()) };
+    };
+    const [a, b] = [after(40), after(80)];
+    assert.deepEqual([a[40].width, a[40].height, a[80].width], [384, 272, b[80].width]);
+    assert.ok(a.main.equals(a[40].data) && b.main.equals(b[80].data), 'libretro shows the chosen one');
+    assert.ok(a[80].data.equals(b[80].data), 'VDC hidden and shown');
+    // A snapshot of the VIC-II is not exact to the cycle: a raster bar may start a line later.
+    let different = 0;
+    for (let i = 0; i < a[40].data.length; i += 4) if (a[40].data.readUInt32LE(i) !== b[40].data.readUInt32LE(i)) different++;
+    assert.ok(different < 384 * 4, `VIC-II hidden and shown: ${different} pixels`);
+    const moved = copy(80);
+    m.run(6);
+    assert.ok(!moved.data.equals(copy(80).data), 'the hidden picture moves');
+    // Halted in the debugger the other picture is there without another frame.
+    core.columns(40);
+    assert.ok(core.picture(40).width === 384 && core.picture(80).width > 700);
+  });
+
+  await test('Snapshot contains the VDC: picture is back in a new core, as after a window reload', async () => {
+    const { machine: m } = await Machine.start(nodeCores, { program: demo });
+    m.run(200);
+    const vdc = (core) => [Buffer.from(core.readMemory(0, 0x4000, 'vdc')), Buffer.from(core.readMemory(0, 64, 'vdcregs'))];
+    const snap = m.core.saveSnapshot();
+    const before = vdc(m.core);
+    const fresh = await LibretroCore.create(await nodeCores('c128'), viceOptions('demo.prg', 'c128'));
+    fresh.runFrame();
+    fresh.loadSnapshot(snap);
+    assert.deepEqual(vdc(fresh), before);
+    run(fresh, 5);
+    assert.match(screenRows(fresh, 80)[7], /80 COLUMNS BY THE VDC/);
+    const at = Buffer.from(fresh.picture(80).data);
+    run(fresh, 10);
+    assert.ok(!at.equals(Buffer.from(fresh.picture(80).data)), 'the VDC runs on');
   });
 
   await test('Debugger: source lines, step, data breakpoint in bank 1', async () => {

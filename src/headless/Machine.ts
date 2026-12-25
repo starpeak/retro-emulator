@@ -68,7 +68,7 @@ export class Machine {
     const kind = machineFor(name, data, manifest);
     const core = await LibretroCore.create(await cores(kind), { ...viceOptions(name, kind, manifest), content: name && data ? { name, data } : undefined });
     const m = new Machine(core, kind);
-    if (manifest?.columns) core.columns(manifest.columns);
+    if (manifest?.columns) core.show(manifest.columns);
     m.program = program;
     m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);

@@ -35,7 +35,7 @@ export function readManifest(folder: string): Manifest | undefined {
     if (p.type && typeof value !== p.type) throw fail(t('"{0}" has to be text.', name));
   }
   const m = data as Manifest;
-  if (m.columns === 80 && m.machine === 'c64') throw fail(t('80 columns need the C128.'));
+  if ((m.columns === 80 || m.columns === 'both') && m.machine === 'c64') throw fail(t('80 columns need the C128.'));
   const { machine, video, sid, ramExpansion, columns, joystick } = m;
   const near = (f?: string) => f && path.resolve(folder, f);
   return { machine, video, sid, ramExpansion, columns, joystick, program: near(m.program), symbols: near(m.symbols) };

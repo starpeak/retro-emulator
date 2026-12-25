@@ -1,7 +1,7 @@
 // Runs in the webview of the emulator tab: load the core, picture, sound, input, toolbar.
 // Messages from the extension host: see HostMessage in ../panel/messages.ts.
 
-import { LED, LibretroCore, type CoreFactory } from '../core/libretro/LibretroCore';
+import { LED, LibretroCore, type Columns, type CoreFactory } from '../core/libretro/LibretroCore';
 import { CORE_FILES, machineFor, type Emulation, type MachineKind } from '../core/libretro/machines';
 import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
@@ -28,7 +28,8 @@ const speedSelect = byId<HTMLSelectElement>('speed');
 const joystickSelect = byId<HTMLSelectElement>('joystick');
 const columnsSelect = byId<HTMLSelectElement>('columns');
 const driveLed = byId('drive');
-const ctx = canvas.getContext('2d')!;
+/** C128 with both pictures: the VDC. The first one shows the VIC-II then, otherwise the only picture. */
+const second = byId<HTMLCanvasElement>('screen2');
 
 let core: LibretroCore | null = null;
 let running = false;
@@ -101,7 +102,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
     }
     byId('columnsLabel').hidden = machine !== 'c128';
     columnsSelect.value = saved?.columns ?? String(content?.emulation?.columns ?? (content?.file === currentFile ? columnsSelect.value : 40));
-    if (machine === 'c128') next.columns(columnsSelect.value === '80' ? 80 : 40);
+    if (machine === 'c128') next.show(wantedPicture());
     core = next;
     debug.setCore(next);
     currentFile = content?.file;
@@ -215,22 +216,41 @@ function advance(now: number, catchUp = 0): void {
 }
 requestAnimationFrame(tick);
 
-let image: ImageData | null = null;
+const wantedPicture = (): Columns | 'both' => (columnsSelect.value === 'both' ? 'both' : columnsSelect.value === '80' ? 80 : 40);
+
 function draw(c: LibretroCore): void {
-  const { width, height } = c.frameSize();
-  if (!width) return;
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
+  const { shown } = c;
+  second.hidden = shown.length < 2;
+  shown.forEach((of, i) => paint(c, of, i ? second : canvas, shown.length > 1));
+}
+
+const images = new WeakMap<HTMLCanvasElement, ImageData>();
+/**
+ * The VDC picture has more border than the one of the VIC-II. Next to each other only as much of it is shown that both
+ * pictures and both text areas (320 × 200 and 640 × 400) have the same size. Its text starts at 112, 78 (NTSC 38), that
+ * of the VIC-II at 32, 35 (NTSC 23).
+ */
+function paint(c: LibretroCore, of: Columns, to: HTMLCanvasElement, sameSize: boolean): void {
+  const picture = c.picture(of);
+  if (!picture) return;
+  const { width, height, data } = picture;
+  const ctx = to.getContext('2d')!;
+  const crop = sameSize && of === 80 && width === 856;
+  const w = crop ? 768 : width;
+  const h = crop ? (height > 500 ? 544 : 494) : height;
+  if (to.width !== w || to.height !== h) {
+    to.width = w;
+    to.height = h;
   }
-  if (!image || image.width !== width || image.height !== height) image = ctx.createImageData(width, height);
-  image.data.set(c.framebuffer());
-  ctx.putImageData(image, 0, 0);
-  if (debug.stopped && c.columns() === 40 && c.av.fps < 55) drawRaster(c); // not for the VDC; NTSC pictures start at another line
+  let image = images.get(to);
+  if (!image || image.width !== width || image.height !== height) images.set(to, image = ctx.createImageData(width, height));
+  image.data.set(data);
+  ctx.putImageData(image, crop ? -48 : 0, crop ? (height > 500 ? -8 : 8) : 0);
+  if (debug.stopped && of === 40 && c.av.fps < 55) drawRaster(c, ctx); // not for the VDC; NTSC pictures start at another line
 }
 
 /** While stopped in the debugger: where the raster beam is. The picture starts at raster line 16. */
-function drawRaster(c: LibretroCore): void {
+function drawRaster(c: LibretroCore, ctx: CanvasRenderingContext2D): void {
   const { rasterLine, rasterCycle } = c.readRegisters();
   const y = rasterLine - 16 + 0.5;
   const x = (rasterCycle - 11) * 8;
@@ -238,7 +258,7 @@ function drawRaster(c: LibretroCore): void {
   ctx.strokeStyle = 'rgba(255, 80, 80, 0.8)';
   ctx.beginPath();
   ctx.moveTo(0, y);
-  ctx.lineTo(canvas.width, y);
+  ctx.lineTo(ctx.canvas.width, y);
   ctx.stroke();
   ctx.fillStyle = '#ff5050';
   ctx.fillRect(x - 2, y - 2.5, 5, 5);
@@ -319,7 +339,10 @@ speedSelect.addEventListener('change', () => {
 joystickSelect.addEventListener('change', () => { releaseInputs(); storeState(); canvas.focus(); });
 
 columnsSelect.addEventListener('change', () => {
-  core?.columns(columnsSelect.value === '80' ? 80 : 40); // shown from the next frame on
+  if (core) {
+    core.show(wantedPicture());
+    draw(core); // also while paused
+  }
   storeState();
   canvas.focus();
 });
@@ -417,10 +440,11 @@ function setFullscreen(on: boolean): void {
 }
 
 fullscreenButton.addEventListener('click', () => vscode.postMessage({ type: 'toggleFullscreen' }));
-canvas.addEventListener('dblclick', () => vscode.postMessage({ type: 'toggleFullscreen' }));
+root.addEventListener('dblclick', () => vscode.postMessage({ type: 'toggleFullscreen' }));
 window.addEventListener('mousemove', showBar);
 window.addEventListener('resize', reportSize);
-canvas.addEventListener('mousedown', () => { userAction(); canvas.focus(); });
+// The keyboard belongs to the first picture; a click anywhere must not take the focus away from it.
+root.addEventListener('mousedown', (e) => { e.preventDefault(); userAction(); canvas.focus(); });
 
 // --- Messages from the extension host.
 window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
