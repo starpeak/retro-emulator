@@ -20,6 +20,7 @@ const fake = {
   Uri, ViewColumn: { Beside: -2 },
   commands: { registerCommand: () => ({ dispose() {} }) },
   window: {
+    createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }),
     registerWebviewPanelSerializer: (type, s) => { assert.equal(type, 'retroEmulator'); serializer = s; return { dispose() {} }; },
     showWarningMessage: (m) => warnings.push(m),

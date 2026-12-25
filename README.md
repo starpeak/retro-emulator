@@ -69,6 +69,7 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 | `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"` or `"amiga"`; if omitted, file name and load address decide |
 | `model` | variant with its chips, see the next table |
 | `program`, `symbols` | relative to the folder; F5 in any source file there starts this program |
+| `build` | command that builds the program, see below |
 | `video` | `"pal"` (default) or `"ntsc"` |
 | `sid` | C64, C128: `"6581"` or `"8580"` |
 | `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
@@ -90,6 +91,15 @@ It applies to every program in the folder.
 CPU, memory and the folder with Kickstart ROMs. "Start" only tries them, also with F5, until the `retro.json` changes or
 another configuration is chosen; "Save in retro.json" writes them down, "Save as new configuration …" next to the ones that
 are there.
+
+**Building before the start:** with `build`, F5, the bug button and the play button first build the program if a source in the
+folder is newer, the program is missing or the command has changed:
+
+    { "machine": "amiga", "program": "demo", "build": "m68k-amigaos-gcc -mcrt=nix13 -O0 -g -o demo demo.c" }
+
+The command runs in a shell in the folder of the `retro.json` and finds the Amiga tools that the extension has installed.
+Messages of gcc, vasm, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
+files in a trusted workspace. Tests and the MCP server do not build.
 
 **Several configurations**, to support more than one computer or to compare them:
 

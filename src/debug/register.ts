@@ -1,6 +1,7 @@
 // Registers the debug adapter with VS Code: type "c64", F5 with and without launch.json.
 import { t } from '../l10n';
 import * as fs from 'fs';
+import { ensureBuilt } from '../buildCommand';
 import { computerFor, machineName, MACHINES } from '../core/libretro/machines';
 import { programFor as builtProgram, resolveProgram } from '../manifest';
 import * as path from 'path';
@@ -66,9 +67,9 @@ const noBreakpoints = () => !vscode.debug.breakpoints.some((b) => b.enabled);
 /** Source changed without a new build: lines and program no longer match. */
 function warnIfStale(program: string): void {
   const source = vscode.window.activeTextEditor?.document;
-  if (!source || source.uri.scheme !== 'file' || programFor(source.uri) !== program || source.uri.fsPath === program) return;
+  if (!source || source.uri.scheme !== 'file' || programFor(source.uri) !== program || source.uri.fsPath === program || resolveProgram(program).manifest?.build) return;
   if (source.isDirty || fs.statSync(source.uri.fsPath).mtimeMs > fs.statSync(program).mtimeMs) {
-    void vscode.window.showWarningMessage(t('Retro Emulator: {0} is newer than the built program. Please assemble again, otherwise the lines will not match.', vscode.workspace.asRelativePath(source.uri)));
+    void vscode.window.showWarningMessage(t('Retro Emulator: {0} is newer than the built program. Build it again, otherwise the lines will not match; with "build" in the retro.json that happens by itself.', vscode.workspace.asRelativePath(source.uri)));
   }
 }
 
@@ -115,6 +116,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
         }
         if (config.request === 'launch') {
           config.configuration ??= EmulatorPanel.choiceFor(config.program);
+          if (!await ensureBuilt(config.program, config.configuration)) return undefined;
           warnIfStale(config.program);
           if (await runOnly(context.extensionUri, config.program, config.configuration)) return undefined;
         }
@@ -125,7 +127,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
     EmulatorPanel.onDidConfigure(async (program) => {
       try {
         const session = vscode.debug.activeDebugSession;
-        if (!session || !running.has(session.id)) { await EmulatorPanel.active?.load(vscode.Uri.file(program)); return; }
+        if (!session || !running.has(session.id)) { if (await ensureBuilt(program, EmulatorPanel.choiceFor(program))) await EmulatorPanel.active?.load(vscode.Uri.file(program)); return; }
         const { configuration, workspaceFolder } = session;
         // stopDebugging may return before the end is reported, and until then a new session is refused.
         const ended = new Promise<void>((resolve) => {

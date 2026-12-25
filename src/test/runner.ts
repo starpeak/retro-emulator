@@ -1,4 +1,5 @@
 // Runs the tests of one file, each from the same state: program loaded, stopped at its first instruction.
+import { CHECKOUT } from '../build';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Cores } from '../core/libretro/machines';
@@ -19,9 +20,6 @@ export type TestEvent =
   /** configuration: variant of the retro.json; last: the test does not run in another one after this. */
   | { event: 'passed'; name: string; ms: number; configuration?: string; last: boolean }
   | { event: 'failed'; name: string; ms: number; configuration?: string; line: number; message: string; expected?: string; actual?: string; state: string };
-
-/** A fresh checkout writes sources and programs in any order within a few seconds. */
-const CHECKOUT = 10_000;
 
 export function describeFormatError(e: FormatError): string {
   switch (e.code) {

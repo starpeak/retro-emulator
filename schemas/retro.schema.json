@@ -53,6 +53,10 @@
       "type": "string",
       "description": "Program to start, relative to this file, e.g. main.prg. F5 in any source file of the folder starts it."
     },
+    "build": {
+      "type": "string",
+      "description": "Command that builds the program, run in this folder before the start if a source is newer, e.g. m68k-amigaos-gcc -mcrt=nix13 -O0 -g -o demo demo.c. Only in trusted workspaces of VS Code."
+    },
     "symbols": {
       "type": "string",
       "description": "Symbol file, relative to this file. If omitted, it is looked up next to the program."
@@ -180,6 +184,9 @@
           },
           "program": {
             "$ref": "#/properties/program"
+          },
+          "build": {
+            "$ref": "#/properties/build"
           },
           "symbols": {
             "$ref": "#/properties/symbols"

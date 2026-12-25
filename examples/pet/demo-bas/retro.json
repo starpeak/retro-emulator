@@ -1,5 +1,6 @@
 {
   "machine": "pet",
   "model": "4032",
-  "program": "demo.prg"
+  "program": "demo.prg",
+  "build": "petcat -w2 -l 0401 -o demo.prg -- demo.bas"
 }

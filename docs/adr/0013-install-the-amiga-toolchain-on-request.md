@@ -40,4 +40,3 @@ files of the folder.
   uninstalling the extension leaves it behind.
 - A new version of the tools needs a new version of the extension, because the checksum is part of it.
 - If the release is withdrawn, the command fails until the address is updated.
-- Follow-up: building with F5.

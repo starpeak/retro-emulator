@@ -1,6 +1,7 @@
 {
   "machine": "amiga",
   "program": "demo",
+  "build": "m68k-amigaos-gcc -mcrt=nix13 -O2 -fno-inline -g -Wall -o demo demo.c",
   "video": "pal",
   "configurations": {
     "OCS (A500)": {

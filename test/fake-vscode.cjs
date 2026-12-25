@@ -12,8 +12,8 @@ exports.tests = { createTestController: () => ({ items: new Map(), createRunProf
 exports.TestRunProfileKind = { Run: 1, Debug: 2 };
 exports.workspace = {
   getConfiguration: () => ({ get: () => '' }),
-  textDocuments: [], onDidOpenTextDocument: nothing, onDidChangeTextDocument: nothing,
+  textDocuments: [], onDidOpenTextDocument: nothing, onDidSaveTextDocument: nothing, onDidChangeTextDocument: nothing,
   createFileSystemWatcher: () => ({ onDidCreate: nothing, onDidChange: nothing, onDidDelete: nothing, dispose() {} }),
 };
 exports.debug = { onDidChangeActiveDebugSession: nothing, onDidStartDebugSession: nothing, onDidTerminateDebugSession: nothing, registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
-exports.languages = { registerInlineValuesProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };
+exports.languages = { createDiagnosticCollection: () => ({ clear() {}, set() {}, dispose() {} }), registerInlineValuesProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };

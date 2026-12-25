@@ -36,6 +36,11 @@ start, because a misspelled entry that is ignored would look like a bug of the e
 first one is the default. They are in the same file and not in several (`retro.ntsc.json`), so that the common part is
 written once and every reader finds all of them. Tests run in every configuration.
 
+`build` is a command line that F5 and the play button run if a source is newer ([`build.ts`](../../src/build.ts)). Tasks of VS Code
+could do the same with `preLaunchTask`, but need two more files, know nothing about the variant and always run. The command is
+one line for the shell and not a build system; for more than that it calls `make`. Because opening a program must not run
+commands from an unknown folder, it only runs for files in a trusted workspace; tests and the MCP server never build.
+
 ## Consequences
 
 - F5 in any source file of the folder starts the right program on the right computer.

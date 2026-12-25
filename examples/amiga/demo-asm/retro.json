@@ -1,6 +1,7 @@
 {
   "machine": "amiga",
   "program": "demo.adf",
+  "build": "node ../../../scripts/asm68k.mjs demo.asm",
   "video": "pal",
   "configurations": {
     "OCS (A500)": {

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { registerAmigaHover } from './amigaHover';
+import { ensureBuilt, registerBuild } from './buildCommand';
 import { registerCppIncludes } from './cppIncludes';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
@@ -16,6 +17,7 @@ const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES];
 export function activate(context: vscode.ExtensionContext): void {
   setBundle(vscode.l10n.bundle);
   const uri = context.extensionUri;
+  registerBuild(context);
   registerDebugger(context);
   registerTests(context);
   registerToolchain(context);
@@ -53,6 +55,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!program) throw new Error(t('There is no built program for {0}.', vscode.workspace.asRelativePath(file)));
         file = vscode.Uri.file(program);
       }
+      if (file.scheme === 'file' && !await ensureBuilt(file.fsPath, EmulatorPanel.choiceFor(file.fsPath))) return;
       await EmulatorPanel.show(uri).load(file);
     }),
     vscode.commands.registerCommand('retroEmulator.fullscreen', () => EmulatorPanel.show(uri).toggleFullscreen()),

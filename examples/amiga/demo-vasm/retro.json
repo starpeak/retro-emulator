@@ -1,6 +1,7 @@
 {
   "machine": "amiga",
   "program": "demo",
+  "build": "vasmm68k_mot -quiet -Fhunkexe -kick1hunks -linedebug -o demo demo.asm",
   "video": "pal",
   "configurations": {
     "OCS (A500)": {

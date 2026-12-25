@@ -13,6 +13,8 @@ export interface Manifest extends Emulation {
   program?: string;
   /** absolute */
   symbols?: string;
+  /** command that builds the program, run in the folder of the manifest */
+  build?: string;
   /** the chosen variant and all there are, in their order; empty if the manifest has none */
   configuration?: string;
   configurations: string[];

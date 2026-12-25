@@ -94,7 +94,7 @@ export class EmulatorPanel {
   }
 
   private static savedFor(file: string, configuration?: string): string {
-    const { program: _p, symbols: _s, configurations: _c, ...rest } = resolveProgram(file, configuration).manifest ?? { configurations: [] };
+    const { program: _p, symbols: _s, build: _b, configurations: _c, ...rest } = resolveProgram(file, configuration).manifest ?? { configurations: [] };
     return JSON.stringify(rest);
   }
 
@@ -203,7 +203,7 @@ export class EmulatorPanel {
     const local = file.scheme === 'file';
     const found = local ? resolveProgram(file.fsPath, configuration ?? EmulatorPanel.choiceFor(file.fsPath)) : undefined;
     if (found && found.program !== file.fsPath) file = vscode.Uri.file(found.program);
-    const { program: _p, symbols: _s, configuration: chosen, configurations = [], ...saved } = found?.manifest ?? {};
+    const { program: _p, symbols: _s, build: _b, configuration: chosen, configurations = [], ...saved } = found?.manifest ?? {};
     this.file = local ? file.fsPath : undefined;
     this.computer = undefined;
     const trial = this.file === undefined ? undefined : EmulatorPanel.trials.get(this.file);

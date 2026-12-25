@@ -1,0 +1,88 @@
+// Building a program with the command from its retro.json: when it is necessary, running it, and reading the messages.
+import { spawn } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { MANIFEST } from './manifest';
+
+const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
+const DEPTH = 4;
+/** A fresh checkout writes sources and programs in any order within a few seconds. */
+export const CHECKOUT = 10_000;
+
+/** The sources of a folder, also in folders below unless they have a retro.json of their own. */
+export function sourcesIn(folder: string, depth = DEPTH): string[] {
+  return fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(folder, entry.name);
+    if (entry.isFile()) return SOURCES.test(entry.name) ? [file] : [];
+    if (!entry.isDirectory() || !depth || /^\.|^node_modules$/.test(entry.name) || fs.existsSync(path.join(file, MANIFEST))) return [];
+    return sourcesIn(file, depth - 1);
+  });
+}
+
+/** last: the command that built this program the last time, if that was us. edited: sources that have certainly changed by hand. */
+export function needsBuild(folder: string, program: string, command: string, last: string | undefined, edited: ReadonlySet<string> = new Set()): boolean {
+  if (!fs.existsSync(program) || (last !== undefined && last !== command)) return true;
+  const built = fs.statSync(program).mtimeMs;
+  return sourcesIn(folder).some((f) => fs.statSync(f).mtimeMs > built + (last === undefined && !edited.has(f) ? CHECKOUT : 0));
+}
+
+export interface Result {
+  /** undefined if it was cancelled */
+  code: number | undefined;
+  output: string;
+}
+
+/** Runs the command in a shell. bin: folder with the Amiga tools, behind what the user has in the PATH. */
+export function runBuild(command: string, folder: string, bin: string | undefined, signal: AbortSignal, write: (text: string) => void): Promise<Result> {
+  const env = { ...process.env };
+  if (bin) {
+    const name = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    env[name] = [env[name], bin].filter(Boolean).join(path.delimiter);
+    env.AMIGA_INCLUDE = path.join(bin, '..', 'm68k-amigaos', 'ndk-include');
+  }
+  return new Promise((resolve, reject) => {
+    const group = process.platform !== 'win32'; // so that cancelling also ends what the shell has started
+    // Without input: vasm without a file would wait for it.
+    const child = spawn(command, { cwd: folder, env, shell: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d: string) => { output += d; write(d); });
+    const stop = () => {
+      try { if (group && child.pid) process.kill(-child.pid); else child.kill(); } catch { /* has just ended */ }
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    child.on('error', reject);
+    child.on('close', (code) => { signal.removeEventListener('abort', stop); resolve({ code: signal.aborted ? undefined : code ?? 1, output }); });
+  });
+}
+
+export interface Problem {
+  file: string;
+  /** from 1 */
+  line: number;
+  column?: number;
+  severity: 'error' | 'warning' | 'note';
+  message: string;
+}
+
+const FORMATS = [
+  // gcc, cc65, ACME: demo.c:5:3: error: …
+  /^(?<file>(?:[A-Za-z]:)?[^:\s][^:]*):(?<line>\d+):(?:(?<column>\d+):)? *(?<kind>fatal error|error|warning|note): *(?<message>.+)$/i,
+  // vasm: error 2 in line 2 of "a.asm": …
+  /^(?<kind>fatal error|error|warning|message) \d+ in line (?<line>\d+) of "(?<file>[^"]+)": *(?<message>.+)$/i,
+  // scripts/asm68k.mjs: a.asm, line 2: …
+  /^(?<file>[^,]+), line (?<line>\d+): *(?<message>.+)$/,
+];
+
+/** The messages of compilers and assemblers that name a line. */
+export function problemsIn(output: string, folder: string): Problem[] {
+  return output.split(/\r?\n/).flatMap((text) => {
+    const m = FORMATS.map((f) => f.exec(text)?.groups).find((g) => g);
+    if (!m) return [];
+    const kind = (m.kind ?? 'error').toLowerCase();
+    return [{
+      file: path.resolve(folder, m.file), line: Math.max(1, +m.line), column: m.column ? +m.column : undefined, message: m.message,
+      severity: kind.includes('error') ? 'error' as const : kind === 'warning' ? 'warning' as const : 'note' as const,
+    }];
+  });
+}

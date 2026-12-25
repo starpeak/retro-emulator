@@ -22,6 +22,7 @@ const fake = {
   ...base, Uri, ViewColumn: { Beside: -2, One: 1 }, ConfigurationTarget: { Global: 1, Workspace: 2 },
   commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async () => {} },
   window: {
+    createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }), registerWebviewPanelSerializer: () => ({ dispose() {} }),
     createWebviewPanel: () => panel, setStatusBarMessage: () => {},
     showWarningMessage: (m) => said.warnings.push(m), showInformationMessage: (m) => said.infos.push(m), showErrorMessage: (m) => said.errors.push(m),
