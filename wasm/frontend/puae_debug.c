@@ -39,7 +39,7 @@ static evt_t stop_cycles = 0;
    executed. */
 #define MAX_SECTIONS 16
 #define MAX_SIGNATURE 32
-static struct { int length; uae_u8 bytes[MAX_SIGNATURE]; } sections[MAX_SECTIONS];
+static struct { int length; uae_u8 bytes[MAX_SIGNATURE], mask[MAX_SIGNATURE]; } sections[MAX_SECTIONS];
 static int sections_left = 0;
 static int section_found = -1;
 
@@ -323,8 +323,18 @@ int frontend_debug_take_accesses(int32_t *out)
 
 /* --- Sections */
 
+/* mask: 0 for the bits that the loader changes. */
+static int same(const uae_u8 *p, const uint8_t *bytes, const uint8_t *mask, int length)
+{
+   int i;
+   for (i = 0; i < length; i++)
+      if ((p[i] ^ bytes[i]) & mask[i])
+         return 0;
+   return 1;
+}
+
 /* length 0 removes it */
-void frontend_debug_section(int index, const uint8_t *bytes, int length)
+void frontend_debug_section(int index, const uint8_t *bytes, const uint8_t *mask, int length)
 {
    if (index < 0 || index >= MAX_SECTIONS)
       return;
@@ -333,6 +343,7 @@ void frontend_debug_section(int index, const uint8_t *bytes, int length)
    sections_left += (length > 0) - (sections[index].length > 0);
    sections[index].length = length;
    memcpy(sections[index].bytes, bytes, length);
+   memcpy(sections[index].mask, mask, length);
    update_active();
 }
 
@@ -348,13 +359,13 @@ static int section_at(uae_u32 pc)
       return -1;
    p = bank->xlateaddr(pc);
    for (i = 0; i < MAX_SECTIONS; i++)
-      if (sections[i].length && p[0] == sections[i].bytes[0] && !memcmp(p, sections[i].bytes, sections[i].length))
+      if (sections[i].length && same(p, sections[i].bytes, sections[i].mask, sections[i].length))
          return i;
    return -1;
 }
 
 /* Where these bytes are in RAM, from this address on; ~0: nowhere. For programs that already run. */
-unsigned int frontend_debug_find(unsigned int from, const uint8_t *bytes, int length)
+unsigned int frontend_debug_find(unsigned int from, const uint8_t *bytes, const uint8_t *mask, int length)
 {
    const uae_u32 banks = currprefs.address_space_24 ? 256 : MEMORY_BANKS;
    uae_u32 i;
@@ -369,7 +380,7 @@ unsigned int frontend_debug_find(unsigned int from, const uint8_t *bytes, int le
       for (addr = addr < from ? from : addr; addr < end; addr += 2) {
          if (!bank->check(addr, length))
             break;
-         if (!memcmp(bank->xlateaddr(addr), bytes, length))
+         if (same(bank->xlateaddr(addr), bytes, mask, length))
             return addr;
       }
    }

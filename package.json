@@ -58,19 +58,19 @@
       "explorer/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha|exe)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@90"
         },
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf|exe)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@91"
         }
       ],
       "editor/title/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha)$/i"
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|lha|exe)$/i"
         }
       ],
       "editor/title/run": [
@@ -274,7 +274,7 @@
     "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/amiga-debugger.cjs && node test/hardware.cjs && node test/manifest.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/amiga-debugger.cjs && node test/amiga-programs.cjs && node test/hardware.cjs && node test/manifest.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh",
     "build:amiga-demo": "node scripts/asm68k.mjs examples/amiga/demo-asm/demo.asm"

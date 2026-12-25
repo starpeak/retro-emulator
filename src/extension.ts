@@ -28,7 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('retroEmulator.run', async (file?: vscode.Uri) => {
       if (!(file instanceof vscode.Uri)) {
-        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('Commodore programs')]: PROGRAMS } });
+        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('Commodore programs')]: [...PROGRAMS, 'exe'], [t('All files')]: ['*'] } });
         if (!picked) return;
         file = picked[0];
       }

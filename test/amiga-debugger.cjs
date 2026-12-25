@@ -176,7 +176,7 @@ class Client {
     const line = lineOf(SOURCE, 'bsr add');
     assert.equal(s.addressesFor(at('count.asm'), line), undefined);
     assert.equal(s.expects(at('count.asm'), line), line);
-    const both = s.located(0, 0x1000c).located(1, 0x20000);
+    const both = s.located(0, [0x1000c]).located(1, [0x20000]);
     assert.ok(both.complete);
     assert.equal(both.labels.get('boot'), 0x1000c);
     assert.equal(both.labels.get('MAIN'), 0x20000);

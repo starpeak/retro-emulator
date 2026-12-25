@@ -1,5 +1,6 @@
 // Settings for PUAE, the Amiga core.
 
+import { diskWith, isExecutable } from './amigaDisk';
 import type { LibretroOptions } from './LibretroCore';
 import { modelOf, type Computer } from './machines';
 
@@ -18,6 +19,7 @@ const megabytes = (kb?: number) => (kb === undefined ? undefined : String(kb / 1
 /** system: the Kickstart ROM under any name (src/kickstart.ts). Without it the free replacement AROS starts, which is part of the core. */
 export function puaeOptions(computer: Computer, content?: { name: string; data: Uint8Array }, system: Record<string, Uint8Array> = {}): LibretroOptions {
   const [rom] = Object.keys(system);
+  const program = content !== undefined && isExecutable(content.data);
   const { cpu, fpu, cpuClock, chipRam, slowRam, zorro3Ram, ramExpansion, video } = computer;
   const model = modelOf(computer)!;
   // Cycle-exact is only known for the slow ones; the others run as fast as the host allows.
@@ -33,13 +35,13 @@ export function puaeOptions(computer: Computer, content?: { name: string; data: 
     puae_cpu_multiplier: cpuClock === undefined ? undefined : CLOCKS[cpuClock],
     puae_chipmem_size: chipRam === undefined ? undefined : String(chipRam / 512),
     puae_bogomem_size: slowRam === undefined ? undefined : SLOW[slowRam],
-    // WHDLoad keeps the whole game in memory.
-    puae_fastmem_size: megabytes(ramExpansion) ?? (content && /\.lha$/i.test(content.name) ? '8' : undefined),
+    // WHDLoad keeps the whole game in memory; next to AROS there is little room for a program on an A500.
+    puae_fastmem_size: megabytes(ramExpansion) ?? ((content && /\.lha$/i.test(content.name)) || (program && !rom) ? '8' : undefined),
     puae_z3mem_size: megabytes(zorro3Ram),
   };
   return {
     computer,
-    content,
+    content: program ? { name: 'program.adf', data: diskWith(content.data) } : content,
     system,
     options: Object.fromEntries(Object.entries(options).filter((o): o is [string, string] => o[1] !== undefined)),
     // The first libretro port is the joystick port of the Amiga, the second one the mouse port.

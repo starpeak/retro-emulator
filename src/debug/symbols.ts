@@ -4,10 +4,13 @@
 //   VICE labels    .vs .lbl .labels             labels only (ld65 -Ln, ACME --vicelabels, 64tass)
 //   KickAssembler  -symbolfile  .sym            labels only
 //   scripts/asm68k.mjs          .dbg (JSON)     Amiga: lines, labels and constants, for each part of the program
+//   vasm, vlink, gcc, SAS/C     the program     Amiga: labels, and lines if the format is LINE (hunks.ts)
 import * as fs from 'fs';
 import * as path from 'path';
 import { t } from '../l10n';
 import { M68000, MOS6502, type Cpu, type Size } from './cpu';
+import { isExecutable, isExecutableFile, readHunks } from './hunks';
+import type { Entries, Signature } from './protocol';
 
 export interface LineRange {
   file: string;
@@ -27,8 +30,8 @@ export interface Section {
   start: number;
   size: number;
   entry: number;
-  /** the first bytes from the entry on, to recognise it */
-  signature: Uint8Array;
+  /** the first bytes from the entry on; without it another section tells where this one is */
+  signature?: Signature;
 }
 
 interface Extras {
@@ -83,8 +86,11 @@ export class SymbolTable {
   /** All parts of the program are in memory. */
   get complete(): boolean { return true; }
 
-  /** The same program with a section whose entry is at a known place. */
-  located(_index: number, _entry: number): SymbolTable { return this; }
+  /** How to recognise the sections. */
+  get signatures(): Signature[] { return this.sections.flatMap((s) => s.signature ?? []); }
+
+  /** The same program, now that the entries of the sections from an index on are known. */
+  located(_index: number, _entries: Entries): SymbolTable { return this; }
 
   /** The line with code for a breakpoint, even if its part of the program is not in memory yet. */
   expects(_file: string, _line: number): number | undefined { return undefined; }
@@ -168,13 +174,14 @@ interface Image { labels: [string, number, Size | 0][]; constants: [string, numb
 
 /** A program in parts that the operating system loads somewhere. bases: where the entry of each section is, if known. */
 class RelocatableTable extends SymbolTable {
-  constructor(private readonly image: Image, private readonly bases: readonly (number | undefined)[] = []) {
+  constructor(private readonly image: Image, private readonly bases: readonly (number | null | undefined)[] = []) {
     const { labels, ranges, sections } = image;
     /** How far a section is from where it was assembled. */
     const shift = (addr: number, end = addr): number | undefined => {
-      const i = sections.findIndex((s) => addr >= s.start && end <= s.start + s.size && (addr < s.start + s.size || s === sections.at(-1)));
+      let i = sections.findIndex((s) => addr >= s.start && addr < s.start + s.size && end <= s.start + s.size);
+      if (i < 0 && addr === end) i = sections.findIndex((s) => addr === s.start + s.size); // a label at the end
       const base = bases[i];
-      return base === undefined ? undefined : base - sections[i].entry;
+      return base === undefined || base === null ? undefined : base - sections[i].entry;
     };
     super(
       labels.flatMap(([name, addr]): [string, number][] => {
@@ -191,10 +198,10 @@ class RelocatableTable extends SymbolTable {
 
   override get sections(): readonly Section[] { return this.image.sections; }
 
-  override get complete(): boolean { return this.sections.every((_, i) => this.bases[i] !== undefined); }
+  override get complete(): boolean { return this.sections.every((s, i) => !s.size || typeof this.bases[i] === 'number'); }
 
-  override located(index: number, entry: number): SymbolTable {
-    return new RelocatableTable(this.image, this.sections.map((_, i) => (i === index ? entry : this.bases[i])));
+  override located(index: number, entries: Entries): SymbolTable {
+    return new RelocatableTable(this.image, this.sections.map((_, i) => entries[i - index] ?? this.bases[i]));
   }
 
   override expects(file: string, line: number): number | undefined {
@@ -205,13 +212,16 @@ class RelocatableTable extends SymbolTable {
 
 /** Looks for the symbol file of a program. */
 export function findSymbolFile(program: string): string | undefined {
+  if (isExecutableFile(program)) return program;
   const base = program.replace(/\.[^./\\]+$/, '');
   return ['.dbg', '.vs', '.lbl', '.labels', '.sym'].map((e) => base + e).find((f) => fs.existsSync(f));
 }
 
 export function loadSymbols(file: string): SymbolTable {
-  const text = fs.readFileSync(file, 'utf8');
+  const data = fs.readFileSync(file);
   const resolve = resolver(path.dirname(path.resolve(file)));
+  if (isExecutable(data)) return fromHunks(data, resolve);
+  const text = data.toString('utf8');
   if (text.includes('<C64debugger')) return parseKickAss(text, resolve);
   if (/^version\tmajor=/.test(text)) return parseCc65(text, resolve);
   if (text.startsWith('{')) return parse68000(text, resolve);
@@ -295,8 +305,42 @@ function parse68000(text: string, resolve: (name: string) => string): SymbolTabl
     labels: d.labels,
     constants: d.constants,
     ranges: d.lines.map(([start, length, line]) => ({ file, line, start, end: start + length - 1 })),
-    sections: d.sections.map((s) => ({ ...s, signature: Uint8Array.from(Buffer.from(s.signature, 'hex')) })),
+    sections: d.sections.map((s) => ({ ...s, signature: { bytes: Uint8Array.from(Buffer.from(s.signature, 'hex')) } })),
   });
+}
+
+const SIGNATURE = 32;
+
+/** The hunks one after the other, as if they were loaded from address 0 on. */
+function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolTable {
+  const hunks = readHunks(data);
+  const image: Image = { labels: [], constants: [], ranges: [], sections: [] };
+  let start = 0;
+  hunks.forEach((hunk, i) => {
+    const { kind, size, relocations } = hunk;
+    let signature: Signature | undefined;
+    if (i === 0) { // execution starts here; the others may never be executed
+      const bytes = Uint8Array.from(hunk.bytes.subarray(0, SIGNATURE)); // no Buffer: VS Code does not pass it on to the tab as bytes
+      const mask = new Uint8Array(bytes.length).fill(0xff);
+      for (const r of relocations) mask.fill(0, Math.min(r.offset, SIGNATURE), Math.min(r.offset + r.size, SIGNATURE));
+      signature = { bytes, mask, hunks: hunks.map((h) => h.size) };
+    }
+    image.sections.push({ name: `${kind} ${i}`, start, size, entry: start, signature });
+
+    const offsets = [...new Set(hunk.labels.map(([, offset]) => offset))].sort((a, b) => a - b);
+    for (const [name, offset] of hunk.labels) {
+      const room = (offsets.find((o) => o > offset) ?? size) - offset;
+      image.labels.push([name, start + offset, kind === 'code' ? 0 : room >= 4 ? 4 : room >= 2 ? 2 : 1]);
+    }
+    // A line reaches to the next one, but not over a label: the code behind it may come from a file without lines.
+    const lines = hunk.sources.flatMap(({ file, lines: list }) => list.map((l) => ({ ...l, file: resolve(file) }))).sort((a, b) => a.offset - b.offset);
+    lines.forEach(({ file, line, offset }, n) => {
+      const end = Math.min(lines[n + 1]?.offset ?? Infinity, offsets.find((o) => o > offset) ?? Infinity, hunk.bytes.length);
+      if (end > offset) image.ranges.push({ file, line, start: start + offset, end: start + end - 1 });
+    });
+    start += size + 16; // apart, so that the end of one is not the beginning of the next
+  });
+  return new RelocatableTable(image);
 }
 
 function parseLabels(text: string): [string, number][] {

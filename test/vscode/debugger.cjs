@@ -326,6 +326,28 @@ exports.run = async () => {
       }
     });
 
+    await test('Executable for the Amiga: F5 on its source starts it without a disk and stops at a breakpoint', async () => {
+      const { SOURCE, executable } = require('../fixtures/amiga-program.cjs');
+      const dir = path.join(examples, 'amiga/program');
+      fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+      const file = path.join(dir, 'src/main.asm');
+      fs.writeFileSync(file, SOURCE);
+      fs.writeFileSync(path.join(dir, 'src/main'), await executable());
+      const uri = vscode.Uri.file(file);
+      await vscode.window.showTextDocument(uri, vscode.ViewColumn.One);
+      const line = SOURCE.split('\n').findIndex((l) => l.includes('addq.l'));
+      const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line, 0)));
+      vscode.debug.addBreakpoints([breakpoint]);
+      events.length = 0;
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Amiga' }));
+      assert.equal((await event('stopped', 40000)).reason, 'breakpoint');
+      const [frame] = await top();
+      assert.deepEqual([frame.name, frame.line, frame.source.path], ['add', line + 1, file]);
+      assert.equal((await session().customRequest('evaluate', { expression: 'l[sum]' })).result, '$05 (5)');
+      await stop();
+      vscode.debug.removeBreakpoints([breakpoint]);
+    });
+
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const launch = async (expected) => {

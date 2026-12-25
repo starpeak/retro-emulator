@@ -53,8 +53,12 @@ verified.
   tested with 68000, 68020, 68030 and 68040 (`test/amiga-debugger.cjs`).
 - With a breakpoint set there is no measurable difference in speed.
 - A program can be found again after a reset, and in memory when attaching to a running one.
-- Not covered: programs of other assemblers and compilers. HUNK_DEBUG of vasm and the line tables of gcc would be a second
-  reader in `symbols.ts`, together with option 1 for the addresses.
+- Executables ([`hunks.ts`](../../src/debug/hunks.ts)) combine options 1 and 2: the first hunk is recognised by its first
+  32 bytes, without those that the loader relocates; the others, which may never be executed, are found through the segment
+  list in front of it. Labels and lines come from HUNK_SYMBOL and HUNK_DEBUG LINE. PUAE only starts media, so
+  [`amigaDisk.ts`](../../src/core/libretro/amigaDisk.ts) writes a bootable disk around the program.
+- Not covered: the line tables of gcc (stabs, DWARF). No output of vasm or gcc was available when this was written; the
+  tests build their programs from the description of the format.
 - The hook sees only the CPU, not blitter, copper or disk. The call list is estimated from the stack.
 - Cost: a second patch that has to fit with every update of the submodule.
-- Follow-up: HUNK executables, a view of the copper list, the 65816 of the SuperCPU.
+- Follow-up: source lines of gcc, a view of the copper list, the 65816 of the SuperCPU.

@@ -1,4 +1,5 @@
 // Which computer a program is for, and the core that emulates it.
+import { isExecutable } from './amigaDisk';
 import type { CoreFactory } from './LibretroCore';
 
 export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga';
@@ -119,7 +120,7 @@ export function computerFor(name?: string, data?: Uint8Array, emulation: Emulati
 const amigaModel = (name = ''): string => (/\.(hd[fz]|lha)$|[_(]?\b(aga|a1200)\b/i.test(name.replace(/_/g, ' ')) ? 'A1200' : 'A500');
 
 function machineOf(name?: string, data?: Uint8Array): MachineKind {
-  if (AMIGA_FILES.includes(name?.split('.').at(-1)!.toLowerCase() ?? '')) return 'amiga';
+  if (AMIGA_FILES.includes(name?.split('.').at(-1)!.toLowerCase() ?? '') || isExecutable(data)) return 'amiga';
   const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
   if (named) return named === 'vc20' ? 'vic20' : (named as MachineKind);
   const start = loadAddress(name, data);

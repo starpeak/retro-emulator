@@ -2,6 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { AMIGA_ENTRIES, MACHINES, modelOf, type Emulation } from './core/libretro/machines';
+import { isExecutableFile } from './debug/hunks';
 import { t } from './l10n';
 
 export const MANIFEST = 'retro.json';
@@ -99,8 +100,9 @@ export function resolveProgram(file: string, configuration?: string): { program:
 
 /** The built program for a source file: from the manifest, otherwise the one with the same name. */
 export function programFor(file: string, configuration?: string): string | undefined {
-  if (/\.(prg|d64|crt|adf)$/i.test(file)) return file;
+  if (/\.(prg|d64|crt|adf)$/i.test(file) || isExecutableFile(file)) return file;
   const program = readManifest(path.dirname(file), configuration)?.program;
   if (program || path.basename(file) === MANIFEST) return program;
-  return ['.prg', '.adf'].map((ending) => file.replace(/\.[^./\\]+$/, ending)).find((f) => f !== file && fs.existsSync(f));
+  const built = ['.prg', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
+  return built.find((f) => fs.existsSync(f) && (/\.(prg|adf)$/.test(f) || isExecutableFile(f)));
 }

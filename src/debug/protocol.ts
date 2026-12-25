@@ -23,6 +23,18 @@ export interface DataBreakpointSpec extends BreakpointSpec {
 }
 export type DataAccess = 'read' | 'write' | 'readWrite';
 
+/** How to recognise a part of a program in memory. */
+export interface Signature {
+  bytes: Uint8Array;
+  /** 0 for bits that the loader changes */
+  mask?: Uint8Array;
+  /** AmigaDOS loads it as the first of hunks with these sizes and links them. */
+  hunks?: number[];
+}
+
+/** Addresses of the entries of consecutive parts; null: unknown. */
+export type Entries = (number | null)[];
+
 export type DebugRequest =
   /** Answer: the MachineKind that runs, if any. */
   | { op: 'attach' }
@@ -36,9 +48,10 @@ export type DebugRequest =
   | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null }
   /**
    * The operating system decides where the parts of the program are. As soon as the CPU gets to one of them, the event
-   * 'section' follows and the computer waits for 'located'. running: look for them in memory, too; answer: where.
+   * 'section' follows and the computer waits for 'located'. running: look for them in memory, too; answer: the entries
+   * as in the event, or null.
    */
-  | { op: 'sections'; signatures: Uint8Array[]; running?: boolean }
+  | { op: 'sections'; signatures: Signature[]; running?: boolean }
   | { op: 'located' }
   | { op: 'continue' }
   | { op: 'pause' }
@@ -73,7 +86,8 @@ export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'da
 
 export type DebugEvent =
   /** The first instruction of a part of the program is at entry; the computer waits. */
-  | { event: 'section'; index: number; entry: number }
+  /** index: which signature; entries: where this part is, and with {@link Signature.hunks} the following ones (null: unknown) */
+  | { event: 'section'; index: number; entries: Entries }
   /** The test is over; after a failure the computer is halted, reason 'test'. */
   | { event: 'script'; failure?: ScriptFailure }
   | { event: 'stopped'; reason: StopCause; access?: MemoryAccess } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };

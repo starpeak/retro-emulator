@@ -21,7 +21,8 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 - The tab ("Retro Emulator: Open") starts a C64 with BASIC prompt, sound and keyboard; "Retro Emulator: Start
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
-  CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ or LHA (WHDLoad).
+  CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ, LHA (WHDLoad)
+  or a plain executable.
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
@@ -169,6 +170,8 @@ given with `symbols`:
 | cc65 | `ca65 -g`, `ld65 --dbgfile` | `.dbg` | yes |
 | ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
 | asm68k (Amiga) | `node scripts/asm68k.mjs demo.asm` | `.dbg` | yes |
+| vasm (Amiga) | `vasmm68k_mot -Fhunkexe -linedebug -o demo demo.asm` | the program | yes |
+| gcc, vlink and others (Amiga) | executable with HUNK_SYMBOL | the program | no, names only |
 
 - Steps skip interrupts and subroutines without source (KERNAL). A breakpoint in an interrupt routine
   does stop.
@@ -201,7 +204,12 @@ given with `symbols`:
 - `.asm` files get the language "68000 Assembler" if the `retro.json` next to them says `"machine": "amiga"`; `.m68k` and
   `.68k` always.
 - Data breakpoints see only the CPU, not blitter, copper or disk.
-- Not covered: debug information of vasm or gcc, and programs started from Workbench.
+- Executables start without a disk: the emulator puts them on one that boots and runs them from the shell, at most about
+  850 KB. Unless `ramExpansion` says otherwise, they get 8 MB of fast memory with AROS, which leaves little room on an
+  A500. The extension `.exe` appears in the menus; F5 in a source file also finds a program without extension.
+- Labels and lines of executables are read from the program itself (HUNK_SYMBOL, HUNK_DEBUG in the format LINE). The reader
+  follows the description of the format and has not been tried with output of vasm yet.
+- Not covered: source lines of gcc (stabs, DWARF), overlays, and programs started from Workbench.
 
 To try it, open a source file and press F5:
 

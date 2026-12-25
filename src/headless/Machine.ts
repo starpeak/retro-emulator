@@ -9,7 +9,7 @@ import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
 import type { MemoryAccess } from '../core/EmulatorCore';
-import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, DisassembledCode, StepMode, StopCause } from '../debug/protocol';
+import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, DisassembledCode, Entries, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression } from '../debug/expression';
 import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { Keyboard } from '../input/Keyboard';
@@ -45,7 +45,7 @@ export class Machine {
   private scriptEnd: { failure?: ScriptFailure } | undefined;
   private readonly controller = new DebugController((e) => {
     if (e.event === 'stopped') { this.stop = e.reason; this.access = e.access; }
-    else if (e.event === 'section') this.sectionReached(e.index, e.entry);
+    else if (e.event === 'section') this.sectionReached(e.index, e.entries);
     else if (e.event === 'script') this.scriptEnd = { failure: e.failure };
     else if (e.event === 'log') {
       this.log.push(...e.lines.map((l) => l.text));
@@ -93,12 +93,12 @@ export class Machine {
     if (opts.entry) {
       if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
       entry = core.canDebug ? programStart : undefined;
-      if (entry === undefined && opts.entry !== 'try' && !parts.length) throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code, on the Amiga a disk with a file for the debugger.');
+      if (entry === undefined && opts.entry !== 'try' && !parts.length) throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code, on the Amiga an executable or a disk with a file for the debugger.');
     }
     m.controller.setCore(core);
     if (parts.length) {
       m.loading = { entry: opts.entry ?? false, breakpoints: opts.breakpoints && (() => opts.breakpoints!(m)) };
-      m.controller.handle({ op: 'sections', signatures: parts.map((s) => s.signature) });
+      m.controller.handle({ op: 'sections', signatures: m.symbols.signatures });
     }
     m.controller.handle({ op: 'breakpoints', ...((!parts.length && opts.breakpoints?.(m)) || { list: [], data: [] }), entry: entry ?? null, start: (core.canDebug ? programStart : undefined) ?? null });
     let started = false;
@@ -124,8 +124,8 @@ export class Machine {
   }
 
   /** The CPU is at the first instruction of a part of the program: from now on its labels have addresses. */
-  private sectionReached(index: number, entry: number): void {
-    this.symbols = this.symbols.located(index, entry);
+  private sectionReached(index: number, entries: Entries): void {
+    this.symbols = this.symbols.located(index, entries);
     const { loading } = this;
     const { complete } = this.symbols;
     let set: Breakpoints = { list: [], data: [] };
@@ -137,7 +137,7 @@ export class Machine {
       }
     }
     const begin = loading !== undefined && (loading.entry === 'try' ? complete : loading.entry && index === 0);
-    if (loading && (loading.breakpoints || begin)) this.controller.handle({ op: 'breakpoints', ...set, ...(begin && { entry }) });
+    if (loading && (loading.breakpoints || begin)) this.controller.handle({ op: 'breakpoints', ...set, ...(begin && { entry: entries[0]! }) });
     if (complete && !loading?.error) this.loading = undefined;
     this.controller.handle({ op: 'located' });
   }

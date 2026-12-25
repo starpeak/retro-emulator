@@ -14,7 +14,7 @@ import { ACCESS_NAMES, parseConditions } from './conditions';
 import { bytesOf, cpuOf, MOS6502, numberFrom, sized, type Cpu, type Size } from './cpu';
 import { hex, type Instruction } from './disasm6502';
 import { parseExpression, type Expr } from './expression';
-import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, StepMode, StopCause } from './protocol';
+import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, Entries, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
@@ -139,7 +139,7 @@ export class DebugSession {
       if (e.dropped) this.log(t('… {0} more log lines skipped in this frame', e.dropped));
       return;
     }
-    if (e.event === 'section') { void this.sectionReached(e.index, e.entry); return; }
+    if (e.event === 'section') { void this.sectionReached(e.index, e.entries); return; }
     if (e.event === 'script') {
       this.failure = e.failure;
       if (e.failure) return; // the stop follows and shows it
@@ -298,28 +298,24 @@ export class DebugSession {
     if (args.stopOnEntry && this.entry === undefined && !this.symbols.sections.length) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
     if (args.test && this.symbols.complete) await this.sendTest(); // reports unknown labels before anything starts
     if (!launch && this.symbols.sections.length) {
-      const found = (await this.target.request({ op: 'sections', signatures: this.signatures(), running: true })) as (number | undefined)[];
-      found.forEach((entry, i) => { if (entry !== undefined) this.symbols = this.symbols.located(i, entry); });
+      const found = (await this.target.request({ op: 'sections', signatures: this.symbols.signatures, running: true })) as (Entries | null)[];
+      found.forEach((entries, i) => { if (entries) this.symbols = this.symbols.located(i, entries); });
       if (!this.symbols.complete) this.log(t('The program is not in memory yet; its breakpoints wait until it is.'));
     }
   }
 
   // --- Programs that the operating system loads somewhere
 
-  private signatures(): Uint8Array[] {
-    return this.symbols.sections.map((s) => s.signature);
-  }
-
   /** The CPU is at the first instruction of a part of the program, and waits: now its addresses are known. */
-  private async sectionReached(index: number, entry: number): Promise<void> {
+  private async sectionReached(index: number, entries: Entries): Promise<void> {
     try {
       this.state = null;
-      this.symbols = this.symbols.located(index, entry);
+      this.symbols = this.symbols.located(index, entries);
       this.resolveAll();
       const { test, stopOnEntry } = this.args;
       const begin = test ? this.symbols.complete : stopOnEntry && index === 0;
       if (test && begin) await this.sendTest();
-      await this.applyBreakpoints(begin ? entry : undefined);
+      await this.applyBreakpoints(begin ? entries[0]! : undefined);
     } catch (e) { // a label that does not exist in a test
       this.log((e as Error).message);
       this.terminate();
@@ -380,7 +376,7 @@ export class DebugSession {
   /** Load first, then set breakpoints: otherwise they would hit the previous program. */
   private async run(): Promise<void> {
     const parts = this.launched && this.symbols.sections.length > 0;
-    if (parts) await this.target.request({ op: 'sections', signatures: this.signatures() });
+    if (parts) await this.target.request({ op: 'sections', signatures: this.symbols.signatures });
     if (this.launched) await this.target.load(this.args.program!, this.args.configuration);
     await this.applyBreakpoints(parts ? undefined : this.entry ?? null);
   }

@@ -5,6 +5,7 @@
 import { t } from '../../l10n';
 import { MACHINES, machineName, type Computer, type VideoChip } from './machines';
 import { cpuOf, type Cpu, type Size } from '../../debug/cpu';
+import type { Signature } from '../../debug/protocol';
 import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason, WatchRange } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
@@ -33,9 +34,9 @@ export interface CoreModule {
   _frontend_debug_watch?(addr: number, mode: number): void;
   _frontend_debug_watch_range?(addr: number, len: number, mode: number): number;
   _frontend_debug_unwatch_all?(): void;
-  _frontend_debug_section?(index: number, bytes: number, len: number): void;
+  _frontend_debug_section?(index: number, bytes: number, mask: number, len: number): void;
   _frontend_debug_section_found?(): number;
-  _frontend_debug_find?(from: number, bytes: number, len: number): number;
+  _frontend_debug_find?(from: number, bytes: number, mask: number, len: number): number;
   _frontend_debug_disassemble?(addr: number, out: number, size: number): number;
   _frontend_debug_take_accesses?(out: number): number;
   _frontend_debug_registers?(out: number): void;
@@ -352,11 +353,11 @@ export class LibretroCore implements EmulatorCore {
    * Makes the CPU halt, reason 'section', once it executes one of these parts of a program. They are recognised by their
    * first bytes, because the operating system decides where they are. Each one is found once.
    */
-  findSections(signatures: readonly Uint8Array[]): void {
+  findSections(signatures: readonly Signature[]): void {
     const { M } = this;
     const section = this.debug('_frontend_debug_section');
-    signatures.forEach((bytes, i) => this.withBytes(bytes, (ptr) => section(i, ptr, bytes.length)));
-    for (let i = signatures.length; i < this.sectionCount; i++) M._frontend_debug_section!(i, 0, 0);
+    signatures.forEach((s, i) => this.withSignature(s, (bytes, mask, length) => section(i, bytes, mask, length)));
+    for (let i = signatures.length; i < this.sectionCount; i++) M._frontend_debug_section!(i, 0, 0, 0);
     this.sectionCount = signatures.length;
   }
 
@@ -365,9 +366,9 @@ export class LibretroCore implements EmulatorCore {
     return this.debug('_frontend_debug_section_found')();
   }
 
-  /** Where these bytes are in RAM, for programs that already run. */
-  find(bytes: Uint8Array): number | undefined {
-    const at = this.withBytes(bytes, (ptr) => this.debug('_frontend_debug_find')(0, ptr, bytes.length)) >>> 0;
+  /** Where these bytes are in RAM from an address on, for programs that already run. */
+  find(signature: Signature, from = 0): number | undefined {
+    const at = this.withSignature(signature, (bytes, mask, length) => this.debug('_frontend_debug_find')(from, bytes, mask, length)) >>> 0;
     return at === NOWHERE ? undefined : at;
   }
 
@@ -381,6 +382,10 @@ export class LibretroCore implements EmulatorCore {
     } finally {
       M._free(out);
     }
+  }
+
+  private withSignature<T>({ bytes, mask = new Uint8Array(bytes.length).fill(0xff) }: Signature, use: (bytes: number, mask: number, length: number) => T): T {
+    return this.withBytes(bytes, (b) => this.withBytes(mask, (m) => use(b, m, bytes.length)));
   }
 
   private withBytes<T>(bytes: Uint8Array, use: (ptr: number) => T): T {

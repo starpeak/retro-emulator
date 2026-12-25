@@ -220,5 +220,10 @@
   "{0} words, period {1}, volume {2}": "{0} Wörter, Periode {1}, Lautstärke {2}",
   "Colours {0} to {1}": "Farben {0} bis {1}",
   "Unknown format of the symbol file.": "Unbekanntes Format der Symboldatei.",
-  "{0} does not fit into a longword.": "{0} passt nicht in ein Langwort."
+  "{0} does not fit into a longword.": "{0} passt nicht in ein Langwort.",
+  "All files": "Alle Dateien",
+  "The program is too big for a disk ({0} KB).": "Das Programm ist zu groß für eine Diskette ({0} KB).",
+  "The Amiga program is damaged: it ends too early.": "Das Amiga-Programm ist beschädigt: Es endet zu früh.",
+  "This is not an Amiga program.": "Das ist kein Amiga-Programm.",
+  "Unknown part ${0} in the Amiga program.": "Unbekannter Teil ${0} im Amiga-Programm."
 }

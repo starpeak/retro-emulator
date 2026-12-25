@@ -56,7 +56,7 @@ let lastFile: vscode.Uri | undefined;
 const openFile = () => vscode.window.activeTextEditor?.document.uri ?? lastFile;
 
 async function pickProgram(): Promise<string | undefined> {
-  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug program'), filters: { [t('Commodore programs')]: ['prg', 'd64', 'crt', 'adf'] } });
+  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug program'), filters: { [t('Commodore programs')]: ['prg', 'd64', 'crt', 'adf', 'exe'], [t('All files')]: ['*'] } });
   return picked?.[0].fsPath;
 }
 

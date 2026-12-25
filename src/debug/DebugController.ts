@@ -6,7 +6,7 @@ import type { MemoryAccess, Registers } from '../core/EmulatorCore';
 import { sized } from './cpu';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
-import type { BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, StepMode, StopCause } from './protocol';
+import type { BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, Entries, Signature, StepMode, StopCause } from './protocol';
 
 /** Single steps per frame before the caller gets control again. */
 const STEP_BUDGET = 20000;
@@ -33,8 +33,8 @@ export class DebugController {
   private data: (DataBreakpointSpec & { hits: number })[] = [];
   /** The core watches memory for them. */
   private watching = false;
-  /** First bytes of the parts of the program, if the operating system decides where they are. */
-  private sections: Uint8Array[] = [];
+  /** How to recognise the parts of the program, if the operating system decides where they are. */
+  private sections: Signature[] = [];
   private sectionsLeft = new Set<number>();
   /** Halted at the entry of a part until whoever has the symbols has placed its breakpoints: 'told', then 'located'. */
   private locating: 'told' | 'located' | null = null;
@@ -95,7 +95,42 @@ export class DebugController {
     const index = this.core!.sectionFound();
     this.sectionsLeft.delete(index);
     this.locating = 'told';
-    this.emit({ event: 'section', index, entry: pc });
+    this.emit({ event: 'section', index, entries: this.entriesOf(this.sections[index], pc) });
+  }
+
+  /** AmigaDOS puts two longwords before every hunk: its size with them, and where the next one is, divided by 4. */
+  private entriesOf({ hunks }: Signature, first: number): Entries {
+    if (!hunks) return [first];
+    let next = first;
+    return hunks.map((size, i) => {
+      if (!next || !this.isHunk(next, size)) return i ? null : first;
+      const at = next;
+      next = this.long(at - 4) * 4;
+      if (next) next += 4;
+      return at;
+    });
+  }
+
+  private isHunk(addr: number, size: number): boolean {
+    const more = this.long(addr - 8) - 8 - size;
+    return more >= 0 && more < 16; // rounded up
+  }
+
+  private long(addr: number): number {
+    try {
+      return new DataView(this.core!.readMemory(addr, 4).slice().buffer).getUint32(0);
+    } catch { // no memory there: not the list of AmigaDOS
+      return 0;
+    }
+  }
+
+  /** In a program that already runs. */
+  private findEntries(signature: Signature): Entries | null {
+    for (let at = this.core!.find(signature); at !== undefined; at = this.core!.find(signature, at + 2)) {
+      // The buffer of the disk drive has the same bytes.
+      if (!signature.hunks || this.isHunk(at, signature.hunks[0])) return this.entriesOf(signature, at);
+    }
+    return null;
   }
 
   /** Now that the breakpoints are in place: do they concern the current instruction? */
@@ -129,7 +164,7 @@ export class DebugController {
         this.sections = req.signatures;
         this.lookForSections();
         if (!req.running || !this.core?.canDebug) return;
-        return this.sections.map((bytes) => this.core!.find(bytes));
+        return this.sections.map((s) => this.findEntries(s));
       case 'located':
         if (this.locating) this.locating = 'located';
         return;
