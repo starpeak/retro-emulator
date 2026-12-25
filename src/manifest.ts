@@ -97,6 +97,15 @@ export function saveManifest(folder: string, emulation: Emulation, options: Para
   return file;
 }
 
+/** C is everywhere; only next to a retro.json for the Amiga it is about its system. */
+export function isAmiga(file: string): boolean {
+  try {
+    return readManifest(path.dirname(file))?.machine === 'amiga';
+  } catch { // a mistake in the retro.json is reported when the program starts
+    return false;
+  }
+}
+
 /** The variants of the manifest in this folder. */
 export const configurationsOf = (folder: string): string[] => readManifest(folder)?.configurations ?? [];
 

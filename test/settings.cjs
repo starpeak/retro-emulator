@@ -105,7 +105,7 @@ const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) retu
   });
 
   await test('In the tab: try without saving, save, new configuration, a newer retro.json wins', async () => {
-    require('../out/extension').activate({ environmentVariableCollection: { clear() {}, append() {}, replace() {} }, extensionUri: new Uri('/ext'), subscriptions: [] });
+    require('../out/extension').activate({ extension: { id: 'x.retro-emulator' }, environmentVariableCollection: { clear() {}, append() {}, replace() {} }, extensionUri: new Uri('/ext'), subscriptions: [] });
     const { EmulatorPanel } = require('../out/panel/EmulatorPanel');
     fs.mkdirSync(at('game'));
     fs.writeFileSync(at('game', 'game.prg'), Buffer.from([1, 8, 0]));

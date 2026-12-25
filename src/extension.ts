@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { registerAmigaHover } from './amigaHover';
+import { registerCppIncludes } from './cppIncludes';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
@@ -18,7 +19,8 @@ export function activate(context: vscode.ExtensionContext): void {
   registerDebugger(context);
   registerTests(context);
   registerToolchain(context);
-  context.subscriptions.push(...registerAmigaHover(context));
+  registerCppIncludes(context);
+  context.subscriptions.push(...registerAmigaHover());
   context.subscriptions.push(
     vscode.window.registerWebviewPanelSerializer(EmulatorPanel.viewType, {
       deserializeWebviewPanel: (panel, state: WebviewState | undefined) => EmulatorPanel.restore(panel, uri, state),

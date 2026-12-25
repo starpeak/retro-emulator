@@ -229,8 +229,9 @@ given with `symbols`:
 - **System functions:** pointing at one (`OpenLibrary`, `_LVOWaitTOF`) shows prototype, registers, offset and its autodoc, in
   assembler and, next to a `retro.json` for the Amiga, in C. Other autodocs: setting `retroEmulator.autodocFolder`.
 - **Includes:** gcc finds them by itself; for vasm `$AMIGA_INCLUDE` names the folder in the terminals:
-  `vasmm68k_mot -I$AMIGA_INCLUDE …`, then `include "lvo/exec_lib.i"`. For the C/C++ extension of Microsoft we offer to enter
-  m68k-amigaos-gcc as compiler, so that it knows the includes, too.
+  `vasmm68k_mot -I$AMIGA_INCLUDE …`, then `include "lvo/exec_lib.i"`. The C/C++ extension of Microsoft gets
+  them from us for C files next to a `retro.json` for the Amiga. If CMake Tools or a similar extension is active, too, it needs
+  the setting `"C_Cpp.default.configurationProvider": "undefined_publisher.retro-emulator"`, which we offer to add.
 - **Variables of C:** the variables view has the locals of every function in the call list, with structures, arrays and pointers
   to open; they can be changed. Inlined functions are levels of their own. Hover, watch and the debug console understand
   `node->points[2]`, `*p`, `&x` and `count + 1`, conditions and logpoints numbers and pointers such as `i == 5`. Compile with

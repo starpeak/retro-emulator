@@ -30,6 +30,10 @@ The same command fetches the autodocs. They belong to Hyperion Entertainment, wh
 we do not pass them on either. Prototypes, registers and offsets come from the `.sfd` files in the package
 ([`amigaDocs.ts`](../../src/amigaDocs.ts)), so the help on hover works without autodocs, only shorter.
 
+The C/C++ extension of Microsoft gets the includes through its interface for configuration providers
+([`cppIncludes.ts`](../../src/cppIncludes.ts)), per file, instead of a compiler in the settings, which would hold for all C
+files of the folder.
+
 ## Consequences
 
 - One command instead of a build. Outside of VS Code there is only the folder `~/.retro-emulator`;
