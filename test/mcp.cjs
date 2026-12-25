@@ -83,6 +83,15 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('run', { frames: 0 }, /allowed/);
   });
 
+  await test('Test files: result, failure with line, own C64', async () => {
+    const before = await call('state', {});
+    const file = path.join(__dirname, 'fixtures', 'demo.c64test');
+    assert.match(await call('run_tests', { file }), /^5 passed, 0 failed\n/);
+    assert.match(await call('run_tests', { file, names: ['every test starts from the same state'] }), /^1 passed, 0 failed\n/);
+    assert.match(await call('run_tests', { file: '/no/such.c64test' }), /^0 passed, 1 failed\nERROR ENOENT/);
+    assert.equal(await call('state', {}), before);
+  });
+
   await test('Demo: stop at a source line on start, picture, sound, VIC', async () => {
     const line = lineOf('nextRow:') + 1;
     assert.match(await call('start', { program: demo, breakpoints: [{ at: `demo.asm:${line}` }] }), new RegExp(`Stopped at breakpoint[^]*demo\\.asm:${line}`));

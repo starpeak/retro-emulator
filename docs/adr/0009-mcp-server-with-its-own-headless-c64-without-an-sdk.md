@@ -22,7 +22,7 @@ to minutes between two calls; a C64 that keeps running meanwhile gives different
 ## Decision
 
 Option 2, without the SDK. [`src/mcp/server.ts`](../../src/mcp/server.ts) speaks JSON-RPC over stdin
-and stdout. [`Machine`](../../src/mcp/Machine.ts) holds one C64 with the `DebugController` of
+and stdout. [`Machine`](../../src/headless/Machine.ts) holds one C64 with the `DebugController` of
 [ADR-EMU-0008](0008-debug-logic-next-to-the-core-inline-debug-adapter.md); it is halted between calls,
 time passes only in `run`, `type`, `joystick` and `step`. The tools are in
 [`src/mcp/tools.ts`](../../src/mcp/tools.ts). Their texts are always English, whatever the language of

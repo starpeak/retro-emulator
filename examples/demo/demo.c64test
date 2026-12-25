@@ -1,0 +1,39 @@
+// Tests for the demo. Every test starts with the program loaded, before its first instruction.
+// "call" runs a single subroutine, "run" the whole program.
+program demo.prg
+
+test "clearScreen fills screen and colours"
+  set bytes $0400 = 1 2 3
+  call clearScreen
+  expect bytes $0400 == $20 $20 $20
+  expect [$07e7] == $20
+  expect ([$d800] & 15) == 1
+
+test "nextColumn shows both halves of a letter"
+  call nextColumn
+  expect [half] == 1
+  expect [tile] == 8 * 4            // h, the first letter of the scroller
+  call nextColumn
+  expect [half] == 0
+
+test "the scroller starts over at the end of the text"
+  set w[readText + 1] = credit - 1  // any place before the text
+  set [credit - 1] = $ff
+  call nextColumn
+  expect w[readText + 1] == scrollText + 1
+
+test "music plays one row every few frames"
+  run to nextRow
+  run to nextRow within 10 frames
+  expect [musicRow] < 32
+
+test "every frame is finished in time"
+  run 100 frames
+  set w[frames] = 0
+  run 50 frames
+  expect w[frames] >= 49 && w[frames] <= 51
+
+test "the credit line is on the screen"
+  run until [frames] > 5
+  expect screen contains "a demo for the retro emulator"
+  expect screen lacks "ready."

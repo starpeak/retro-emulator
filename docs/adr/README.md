@@ -15,3 +15,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0007](0007-own-debug-hook-in-vice-instead-of-its-monitor.md) | Own debug hook in VICE instead of its monitor | Proposed | 2026-12-25 |
 | [ADR-EMU-0008](0008-debug-logic-next-to-the-core-inline-debug-adapter.md) | Debug logic next to the core, inline debug adapter | Proposed | 2026-12-25 |
 | [ADR-EMU-0009](0009-mcp-server-with-its-own-headless-c64-without-an-sdk.md) | MCP server with its own headless C64, without an SDK | Proposed | 2026-12-25 |
+| [ADR-EMU-0010](0010-text-format-for-c64-tests-run-in-a-process-of-its-own.md) | Text format for C64 tests, run in a process of its own | Proposed | 2026-12-25 |

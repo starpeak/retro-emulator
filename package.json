@@ -10,11 +10,13 @@
   },
   "categories": [
     "Debuggers",
+    "Testing",
     "Other"
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "onWebviewPanel:retroEmulator"
+    "onWebviewPanel:retroEmulator",
+    "workspaceContains:**/*.c64test"
   ],
   "contributes": {
     "commands": [
@@ -92,6 +94,16 @@
           ".a65"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "c64test",
+        "aliases": [
+          "C64 Test"
+        ],
+        "extensions": [
+          ".c64test"
+        ],
+        "configuration": "./c64test-configuration.json"
       }
     ],
     "breakpoints": [
@@ -197,6 +209,11 @@
         "language": "asm6502",
         "scopeName": "source.asm6502",
         "path": "./syntaxes/asm6502.tmLanguage.json"
+      },
+      {
+        "language": "c64test",
+        "scopeName": "source.c64test",
+        "path": "./syntaxes/c64test.tmLanguage.json"
       }
     ]
   },
@@ -207,7 +224,7 @@
     "build:cores": "wasm/build.sh vice puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh"
   },

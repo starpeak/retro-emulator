@@ -117,6 +117,43 @@ exports.run = async () => {
       assert.ok(vscode.window.tabGroups.all.flatMap((g) => g.tabs).some((t) => t.label === 'Retro Emulator'), 'tab stays open');
     });
 
+    await test('Test explorer: runs the tests of the demo, new file, single test, unsaved change, continuous run', async () => {
+      const { onDidFinishRun } = require('../../out/test/explorer');
+      const run = async (command) => {
+        const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
+        await vscode.commands.executeCommand(command);
+        return Promise.race([done, sleep(15000).then(() => { throw new Error('test run did not finish'); })]);
+      };
+      const all = await run('testing.runAll');
+      assert.deepEqual([...all.failed], []);
+      assert.equal(all.passed.length, 6);
+      // A single test at the cursor, in a file of its own that is new in the workspace.
+      const file = vscode.Uri.file(path.join(demo, 'temporary.c64test'));
+      try {
+        await vscode.workspace.fs.writeFile(file, Buffer.from('program demo.prg\ntest "good"\n  call nextColumn\ntest "bad"\n  expect [half] == 1\n'));
+        const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        assert.equal(editor.document.languageId, 'c64test');
+        editor.selection = new vscode.Selection(4, 0, 4, 0);
+        await sleep(500);
+        const one = await run('testing.runAtCursor');
+        assert.deepEqual([one.passed, [...one.failed.keys()]], [[], ['bad']]);
+        assert.match(one.failed.get('bad'), vscode.env.language === 'de' ? /ist \$00/ : /is \$00/);
+        await editor.edit((e) => e.replace(new vscode.Range(4, 0, 4, 100), '  expect [half] == 0'));
+        assert.deepEqual((await run('testing.runCurrentFile')).passed.sort(), ['bad', 'good']);
+        // Continuous run: a new build starts the tests by itself.
+        await vscode.commands.executeCommand('testing.startContinuousRun');
+        await sleep(1000);
+        const again = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
+        fs.utimesSync(path.join(demo, 'demo.prg'), new Date(), new Date());
+        const built = await Promise.race([again, sleep(10000).then(() => { throw new Error('no run after the build'); })]);
+        assert.deepEqual([built.passed.length, built.failed.size], [8, 0]);
+        await vscode.commands.executeCommand('testing.stopContinuousRun');
+      } finally {
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await vscode.workspace.fs.delete(file);
+      }
+    });
+
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;

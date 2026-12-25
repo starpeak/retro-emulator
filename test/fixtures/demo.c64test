@@ -1,0 +1,34 @@
+program demo.prg
+
+setup
+  set [counter] = 10
+
+test "call returns with registers, counter and cycles"
+  call count x=$42 a=%11
+  expect [counter] == 11
+  expect y == 0
+  expect x == $42 && a == 3
+  expect cycles > 20 && cycles < 200
+
+test "every test starts from the same state"
+  expect [counter] == 10
+
+test "run to label and source line, set registers"
+  run to count
+  expect pc == count
+  run to demo.asm:14 within 1 frame
+  set x = 7
+  run to loop within 1 frame
+  expect x == 8                 // inx
+
+test "text and joystick"
+  type "{HOME}"
+  joystick 2 up fire for 3 frames
+  expect ([$dc00] & %11111) == %11111 // released again
+
+test "bytes, words and slashes in texts"
+  set bytes $0400 = 8 9 $2f %101111
+  set w[$c000] = $1234
+  expect bytes $c000 == $34 $12
+  expect screen contains "hi//"
+  expect screen lacks "ho//"

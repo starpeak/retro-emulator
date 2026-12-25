@@ -19,7 +19,7 @@ const fake = {
     registerWebviewPanelSerializer: (type, s) => { assert.equal(type, 'retroEmulator'); serializer = s; return { dispose() {} }; },
     showWarningMessage: (m) => warnings.push(m),
   },
-  workspace: { fs: { readFile: async (u) => { if (u.path.includes('gone')) throw new Error('ENOENT'); return Buffer.from([1, 8]); } } },
+  workspace: { ...require('./fake-vscode.cjs').workspace, fs: { readFile: async (u) => { if (u.path.includes('gone')) throw new Error('ENOENT'); return Buffer.from([1, 8]); } } },
 };
 const load = Module._load;
 Module._load = (id, ...rest) => (id === 'vscode' ? fake : load(id, ...rest));

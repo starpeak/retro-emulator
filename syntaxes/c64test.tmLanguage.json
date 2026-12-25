@@ -1,0 +1,65 @@
+{
+  "scopeName": "source.c64test",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape",
+          "match": "\\\\.|\\{\\w+\\}"
+        }
+      ]
+    },
+    {
+      "match": "^\\s*(program|symbols)\\s+([^\"/\\s]\\S*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control"
+        },
+        "2": {
+          "name": "string.unquoted"
+        }
+      }
+    },
+    {
+      "name": "keyword.control",
+      "match": "^\\s*(program|symbols|setup|test)\\b"
+    },
+    {
+      "match": "^\\s*(run|call|set|type|joystick|expect)\\b(?:\\s+(to|until|bytes|screen)\\b)?(?:\\s+(contains|lacks)\\b)?",
+      "captures": {
+        "1": {
+          "name": "keyword.other"
+        },
+        "2": {
+          "name": "keyword.other"
+        },
+        "3": {
+          "name": "keyword.other"
+        }
+      }
+    },
+    {
+      "name": "keyword.other",
+      "match": "\\b(within|for)\\s+(?=\\d)|\\bframes?\\b"
+    },
+    {
+      "name": "constant.numeric",
+      "match": "\\$[0-9a-fA-F]+\\b|0x[0-9a-fA-F]+\\b|%[01]+\\b|\\b\\d+\\b"
+    },
+    {
+      "name": "variable.language",
+      "match": "(?i)\\b(?:pc|a|x|y|sp|p)\\b|\\bcycles\\b"
+    },
+    {
+      "name": "keyword.operator",
+      "match": "[=!<>]=|[-+*&|^~<>=!]+"
+    }
+  ]
+}

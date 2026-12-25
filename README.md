@@ -6,7 +6,9 @@ not in the tab yet. Working title. License: GPL-3.0-or-later (because of the emu
 - `src/panel/`, `src/webview/` emulator tab
 - `src/core/` interface `EmulatorCore`, adapter for the libretro cores
 - `src/debug/` debug adapter, symbols and line information
-- `src/mcp/` MCP server with a headless C64
+- `src/headless/` C64 without a window, for tests and MCP server
+- `src/test/` test files, test explorer, command line
+- `src/mcp/` MCP server
 - `media/cores/` built WASM cores (not checked in)
 - `wasm/` cores as submodules, build, our own exports
 - `l10n/`, `package.nls.*.json` translations
@@ -27,7 +29,7 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
   program writes to a disk image does not end up in the file.
 - The interface follows the display language of VS Code: English and German.
 - PUAE (Amiga, AGA) runs headless, but not in the tab yet.
-- Still missing: a test runner for C64 programs.
+- Tests for C64 programs, see below.
 
 ## Keys in the C64
 
@@ -79,11 +81,53 @@ given with `symbols`:
 To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
 configuration "C64: Debug demo".
 
+## Testing C64 programs
+
+Files named `*.c64test` appear in the test explorer of VS Code and run in a C64 without a window. Example:
+[examples/demo/demo.c64test](examples/demo/demo.c64test).
+
+    program main.prg                    // relative to this file; "symbols file" if not next to it
+
+    setup                               // optional, before every test
+      set [lives] = 3
+
+    test "a hit costs a life"
+      call hit x=2                      // runs one subroutine until its RTS
+      expect [lives] == 2
+      expect cycles < 200
+
+    test "the title appears"
+      run until [ready] == 1 within 200 frames
+      expect screen contains "press fire"
+
+Every test starts from the same state: program loaded, stopped before its first instruction (address from
+the SYS line; without one, shortly after the start).
+
+| Step | |
+|---|---|
+| `run 50 frames` | 50 frames are one second |
+| `run to label`, `run to main.asm:42` | until the C64 gets there |
+| `run until [state] == 2` | checked after every frame |
+| `call sub a=5 x=$10` | registers are optional; interrupts keep running |
+| `set x = 3`, `set [addr] = 3`, `set w[addr] = $1234`, `set bytes addr = 1 2 $ff` | registers and memory |
+| `type "run\n"` | special keys in braces: `{F1}`, `{HOME}` |
+| `joystick 2 up fire for 10 frames` | port 2 and 10 frames if omitted, then released |
+| `expect [lives] == 2`, `expect a < 5 && x == 0` | expressions as in the debugger |
+| `expect bytes addr == 1 2 $ff` | several bytes |
+| `expect screen contains "text"`, `expect screen lacks "text"` | one line of the text screen, case does not count |
+
+- `run to`, `run until` and `call` fail after 500 frames, or as many as `within 100 frames` says.
+- `cycles` are the CPU cycles of the last `run` or `call`, including interrupts and what the VIC takes.
+- As in C, `&` binds weaker than `==`: write `([$d800] & 15) == 1`.
+- The tests run the built program; assembling is up to you. With "continuous run" in the test explorer they
+  start again after every build.
+- Without VS Code, also for CI: `node out/test/cli.js main.c64test`. Exit code 1 if something fails.
+
 ## MCP server
 
 A C64 without a window for language models: start a program, let it run, type, use the joystick, read
 the screen as text or picture, set breakpoints and logpoints, step, read and change memory and
-registers, save and restore the state. The C64 is halted between calls, so results do not depend on
+registers, save and restore the state, run test files. The C64 is halted between calls, so results do not depend on
 how fast the model answers. It is separate from the C64 in the tab.
 
 In this repo [.mcp.json](.mcp.json) sets it up (after `npm run compile`). In other projects, with the

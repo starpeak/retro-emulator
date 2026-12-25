@@ -20,7 +20,8 @@ const LEVELS = [['||'], ['&&'], ['|'], ['^'], ['&'], ['==', '!='], ['<=', '>=', 
 const COMPARE = new Set(['==', '!=', '<', '>', '<=', '>=']);
 const TOKEN = /\s*(\$[0-9a-f]+|0x[0-9a-f]+|%[01]+|\d+|w\[|[a-z_][\w.]*|\|\||&&|==|!=|<=|>=|<<|>>|[-+*&|^~!<>()[\]])/iy;
 
-export function parseExpression(text: string, labels: ReadonlyMap<string, number>): Expr {
+/** names: further values that env.reg knows, besides the registers */
+export function parseExpression(text: string, labels: ReadonlyMap<string, number>, names: readonly string[] = []): Expr {
   const tokens: string[] = [];
   TOKEN.lastIndex = 0;
   for (let at = 0; text.slice(at).trim(); at = TOKEN.lastIndex) {
@@ -51,6 +52,7 @@ export function parseExpression(text: string, labels: ReadonlyMap<string, number
     if (/^(\$|0x)/i.test(token)) return { t: 'num', v: parseInt(token.replace(/^(\$|0x)/i, ''), 16) };
     if (token[0] === '%') return { t: 'num', v: parseInt(token.slice(1), 2) };
     if (/^\d/.test(token)) return { t: 'num', v: Number(token) };
+    if (names.includes(token)) return { t: 'reg', name: token };
     const label = labels.get(token);
     if (label !== undefined) return { t: 'num', v: label, label: token };
     if (REGISTERS.has(token.toLowerCase())) return { t: 'reg', name: token.toLowerCase() };

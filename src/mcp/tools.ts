@@ -3,13 +3,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
 import type { CoreFactory } from '../core/libretro/LibretroCore';
-import { parseConditions } from '../debug/conditions';
 import { flags } from '../debug/DebugSession';
 import { disassembleRange, hex } from '../debug/disasm6502';
-import { evaluateExpression, parseExpression } from '../debug/expression';
 import type { BreakpointSpec, StepMode } from '../debug/protocol';
-import { describeVic } from '../debug/vic';
-import { DIRECTIONS, KEY_NAMES, Machine, type RunResult } from './Machine';
+import { DIRECTIONS, KEY_NAMES, Machine, type RunResult } from '../headless/Machine';
+import { runTestFile } from '../test/runner';
 import { encodePng } from './png';
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
@@ -41,6 +39,18 @@ const BREAKPOINTS: Property = {
   },
 };
 
+const TEST_FORMAT = `Format, one step per line, // for comments:
+program main.prg
+setup
+  set [lives] = 3
+test "name"
+  call sub a=5 x=$10 within 100 frames
+  run 50 frames | run to label | run to main.asm:42 | run until [state] == 2 within 200 frames
+  set x = 3 | set [addr] = 3 | set w[addr] = $1234 | set bytes addr = 1 2 $ff
+  type "run\\n" | joystick 2 up fire for 10 frames
+  expect ([addr] & 15) == 1 | expect cycles < 200 | expect bytes addr == 1 2 $ff | expect screen contains "text" | expect screen lacks "text"
+Every test starts with the program loaded, before its first instruction.`;
+
 export function createTools(factory: CoreFactory): Record<string, Tool> {
   let machine: Machine | undefined;
   const m = (): Machine => {
@@ -48,42 +58,14 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
     return machine;
   };
 
-  // --- Addresses
-
-  function address(at: string, on: Machine = m()): number[] {
-    const line = /^(.+):(\d+)$/.exec(at.trim());
-    if (line) {
-      const files = [...new Set(on.symbols.ranges.map((r) => r.file))];
-      const file = files.find((f) => f === line[1]) ?? files.find((f) => f.endsWith(path.sep + line[1]));
-      if (!file) throw new Error(`No source file ${line[1]} in the symbols. Available: ${files.map((f) => path.basename(f)).join(', ') || 'none'}`);
-      const found = on.symbols.addressesFor(file, Number(line[2]));
-      if (!found) throw new Error(`${line[1]} has no code from line ${line[2]} on.`);
-      return found.addrs;
-    }
-    const v = evaluate(at, on);
-    if (v < 0 || v > 0xffff) throw new Error(`${at} is outside of memory.`);
-    return [v];
-  }
-
-  function evaluate(text: string, on: Machine = m()): number {
-    const regs = () => on.state().registers;
-    return evaluateExpression(parseExpression(text, on.symbols.labels), { reg: (n) => regs()[n], byte: (a) => on.core.readMemory(a, 1)[0] });
-  }
-
   const breakpoints = (list: Args[], on: Machine = m()): BreakpointSpec[] => list.flatMap((b) => {
     if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
-    const extra = parseConditions({ condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log }, on.symbols.labels);
-    return address(b.at, on).map((addr) => ({ addr, ...extra }));
+    return on.breakpoint(b.at, { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log });
   });
 
   // --- Texts
 
-  function place(addr: number): string {
-    const { symbols } = m();
-    const line = symbols.lineAt(addr);
-    const name = symbols.nearest(addr);
-    return `$${hex(addr, 4)}${name ? ` ${name}` : ''}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
-  }
+  const place = (addr: number): string => m().place(addr);
 
   function source(addr: number, around = 3): string[] {
     const line = m().symbols.lineAt(addr);
@@ -127,28 +109,13 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
     ].join('\n');
   }
 
-  /** Screen codes as text. Graphics characters become ▒, solid cells █. */
   function screenText(): string {
-    const { core } = m();
-    const vic = describeVic(core.readMemory(0xd000, 0x1000, 'io'), core.readMemory(0, 0x10000, 'ram'));
-    const lower = (vic.chars & 0xfff) === 0x800;
-    const char = (code: number): string => {
-      const c = code & 0x7f;
-      if (code === 0xa0) return '█';
-      if (c === 0) return '@';
-      if (c <= 26) return String.fromCharCode((lower ? 96 : 64) + c);
-      if (c < 32) return '[£]↑←'[c - 27];
-      if (c < 64) return String.fromCharCode(c);
-      if (lower && c > 64 && c <= 90) return String.fromCharCode(c);
-      return c === 0x60 ? ' ' : '▒';
-    };
-    const screen = core.readMemory(vic.screen, 1000, 'ram');
-    const rows = Array.from({ length: 25 }, (_, y) => Array.from(screen.subarray(y * 40, y * 40 + 40), char).join('').trimEnd());
+    const vic = m().vic();
     const notes = [
       ...(vic.bitmap ? ['Note: the VIC is showing a bitmap right now, the text is not visible.'] : []),
       ...(vic.romChars ? [] : [`Custom character set at $${hex(vic.chars, 4)}, the characters may look different.`]),
     ];
-    return [...notes, '+' + '-'.repeat(40) + '+', ...rows.map((r) => `|${r.padEnd(40)}|`), '+' + '-'.repeat(40) + '+'].join('\n');
+    return [...notes, '+' + '-'.repeat(40) + '+', ...m().screenRows().map((r) => `|${r}|`), '+' + '-'.repeat(40) + '+'].join('\n');
   }
 
   const frames = { type: 'integer', minimum: 1, maximum: MAX_FRAMES } as const;
@@ -214,6 +181,23 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
         return [...(way.length ? ['Path:', ...way, ''] : []), report(r)].join('\n');
       },
     },
+    run_tests: {
+      description: 'Runs a test file (*.c64test) on a C64 of its own; the one from start is not touched. ' + TEST_FORMAT,
+      properties: { file: { type: 'string', description: 'Path to the .c64test file' }, names: { type: 'array', items: { type: 'string' }, description: 'only these tests' } },
+      required: ['file'],
+      async run(a) {
+        const out: string[] = [];
+        let passed = 0;
+        let failed = 0;
+        await runTestFile(factory, path.resolve(a.file), a.names, (e) => {
+          if (e.event === 'passed') { passed++; out.push(`ok    ${e.name}`); }
+          else if (e.event === 'failed') { failed++; out.push(`FAIL  ${e.name}\n  line ${e.line}: ${e.message}${e.expected ? `\n  expected ${e.expected}` : ''}\n  ${e.state}`); }
+          else if (e.event === 'error') { failed++; out.push(`ERROR ${e.line ? `line ${e.line}: ` : ''}${e.message}`); }
+          else if (e.event === 'note') out.push(`note  ${e.message}`);
+        });
+        return `${passed} passed, ${failed} failed\n${out.join('\n')}`;
+      },
+    },
     screenshot: {
       description: 'The current picture as PNG, with border. For plain text screen_text is cheaper.',
       properties: { scale: { type: 'integer', minimum: 1, maximum: 4, description: 'scale, default 2 (768 × 544)' } },
@@ -265,8 +249,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       properties: {},
       readOnly: true,
       run() {
-        const { core } = m();
-        const v = describeVic(core.readMemory(0xd000, 0x1000, 'io'), core.readMemory(0, 0x10000, 'ram'));
+        const v = m().vic();
         return [...v.general, ...v.sprites].map((x) => `${x.name}: ${x.value}`).join('\n');
       },
     },
@@ -276,7 +259,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       required: ['expression'],
       readOnly: true,
       run(a) {
-        const v = evaluate(a.expression);
+        const v = m().evaluate(a.expression);
         const label = v >= 0 && v <= 0xffff && m().symbols.labelAt(v);
         return `${v < 0 ? v : `$${hex(v, v > 0xff ? 4 : 2)} (${v})`}${label ? ` = ${label}` : ''}`;
       },
@@ -296,7 +279,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       description: 'Disassembly from a position on.',
       properties: { at: { type: 'string', description: `${AT}. Default: current position` }, count: { type: 'integer', minimum: 1, maximum: 500, description: 'instructions, default 20' } },
       readOnly: true,
-      run: (a) => listing(a.at ? address(a.at)[0] : m().state().registers.pc, 0, a.count ?? 20).join('\n'),
+      run: (a) => listing(a.at ? m().address(a.at)[0] : m().state().registers.pc, 0, a.count ?? 20).join('\n'),
     },
     read_memory: {
       description: 'Memory as a hex dump, without side effects on I/O registers.',
@@ -308,7 +291,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       required: ['at'],
       readOnly: true,
       run(a) {
-        const start = address(a.at)[0];
+        const start = m().address(a.at)[0];
         const data = m().core.readMemory(start, Math.min(a.length ?? 64, 0x10000 - start), (a.bank ?? 'cpu') as MemoryBank);
         const rows: string[] = [];
         for (let i = 0; i < data.length; i += 16) rows.push(`$${hex(start + i, 4)}  ${Array.from(data.subarray(i, i + 16), (b) => hex(b, 2)).join(' ')}`);
@@ -321,7 +304,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       required: ['at', 'bytes'],
       run(a) {
         if (!a.bytes.every((b: unknown) => Number.isInteger(b) && (b as number) >= 0 && (b as number) <= 255)) throw new Error('bytes: only integers from 0 to 255.');
-        const start = address(a.at)[0];
+        const start = m().address(a.at)[0];
         m().core.writeMemory(start, Uint8Array.from(a.bytes), 'cpu');
         return `${a.bytes.length} bytes written from ${place(start)} on.`;
       },
@@ -331,7 +314,7 @@ export function createTools(factory: CoreFactory): Record<string, Tool> {
       properties: { name: { type: 'string', enum: ['pc', 'a', 'x', 'y', 'sp', 'p'] }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
       required: ['name', 'value'],
       run(a) {
-        const v = evaluate(a.value);
+        const v = m().evaluate(a.value);
         if (v < 0 || v > (a.name === 'pc' ? 0xffff : 0xff)) throw new Error(`${a.value} does not fit into ${a.name}.`);
         m().core.writeRegister(a.name, v);
         return state();
