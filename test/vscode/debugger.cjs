@@ -25,6 +25,13 @@ async function event(name, ms = 8000) {
 }
 const until = async (what, fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await sleep(50); } throw new Error(`did not happen: ${what}`); };
 const session = () => vscode.debug.activeDebugSession;
+/** Ends the session and waits until VS Code is really done with it; before that it refuses a new one. */
+const stop = async () => {
+  const ended = new Promise((r) => { const s = vscode.debug.onDidTerminateDebugSession(() => { s.dispose(); r(); }); });
+  await vscode.commands.executeCommand('workbench.action.debug.stop');
+  await ended;
+  await until('no session', () => !session());
+};
 const top = async () => (await session().customRequest('stackTrace', { threadId: 1 })).stackFrames;
 const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
 
@@ -210,8 +217,7 @@ exports.run = async () => {
       assert.match(stopped.text, /^half \(\$[0-9A-F]{4}\) .*demo\.asm:\d+\)$/);
       const { line } = (await top())[0];
       await until('cursor on the line behind the write', () => vscode.window.activeTextEditor?.document.uri.fsPath === asm.fsPath && vscode.window.activeTextEditor.selection.active.line === line - 1);
-      await vscode.commands.executeCommand('workbench.action.debug.stop');
-      await until('ended', () => !session());
+      await stop();
     });
 
     await test('C128: loads its own core, stops at the entry, afterwards the C64 again', async () => {
@@ -223,8 +229,7 @@ exports.run = async () => {
         const [frame] = await top();
         assert.equal(frame.name, 'start');
         assert.equal(frame.source.path, prg.replace(/prg$/, 'asm'));
-        await vscode.commands.executeCommand('workbench.action.debug.stop');
-        await until('ended', () => !session());
+        await stop();
       }
     });
 
