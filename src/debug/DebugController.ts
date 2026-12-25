@@ -1,5 +1,6 @@
-// Controls the core while debugging. Runs next to the core (webview or headless), so that steps need no
-// message per instruction. Does not depend on Node, VS Code or the DOM.
+// Drives the core while debugging. Runs next to the core (webview or headless) so that steps do not
+// need a message per instruction. No dependency on Node, VS Code or the DOM.
+import { t } from '../l10n';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import type { Registers } from '../core/EmulatorCore';
 import { evaluateExpression, type Expr } from './expression';
@@ -117,7 +118,7 @@ export class DebugController {
     this.goal = { mode: req.mode, range: req.range, code: req.code };
     if (req.mode === 'out') {
       const frame = this.calls()[0];
-      if (!frame) { this.goal = null; throw new Error('There is no return to a caller on the stack.'); }
+      if (!frame) { this.goal = null; throw new Error(t('There is no return to a caller on the stack.')); }
       this.setUntil({ pc: frame.ret, sp: frame.sp });
     }
     this.stopped = false; // runFrame does the rest, a short step is already done here
@@ -258,12 +259,12 @@ export class DebugController {
   }
 
   private running(): LibretroCore {
-    if (!this.core) throw new Error('The C64 is still starting.');
+    if (!this.core) throw new Error(t('The C64 is still starting.'));
     return this.core;
   }
 
   private halted(): LibretroCore {
-    if (!this.stopped) throw new Error('The C64 is running; pause it first.');
+    if (!this.stopped) throw new Error(t('The C64 is running; pause it first.'));
     return this.running();
   }
 }

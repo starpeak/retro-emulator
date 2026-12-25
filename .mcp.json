@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "retro-emulator": { "command": "node", "args": ["out/mcp/server.js"] }
+  }
+}

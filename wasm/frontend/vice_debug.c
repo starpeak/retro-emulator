@@ -1,9 +1,9 @@
 /* Debugger access to VICE. In the libretro core the VICE monitor is only a stub
-   (retrodep/monitor/monitor.c), hence a hook of our own in the CPU loop, added by
-   patches/vice-debug.patch: after interrupt handling, before the next instruction is fetched.
+   (retrodep/monitor/monitor.c), hence our own hook in the CPU loop, added by
+   patches/vice-debug.patch: after interrupt handling, before fetching the next instruction.
 
    In the libretro core maincpu_mainloop() executes exactly one instruction. If the hook halts, it
-   returns without one; interrupts and traps (snapshots) are still handled. */
+   returns without executing one; interrupts and traps (snapshots) are still processed. */
 #include "vice.h"
 
 #include <string.h>
@@ -25,7 +25,7 @@ static int stepping = 0;
 static int breakpoint_count = 0;
 static uint8_t breakpoints[0x10000];
 /* The last stop was here: do not stop again right away when resuming. Includes the clock so that a
-   return to the same address or an interrupt in between is handled normally. */
+   jump back to the same address or an interrupt in between is handled normally. */
 static unsigned int stop_pc = ~0u;
 static CLOCK stop_clk = 0;
 

@@ -1,6 +1,7 @@
 // Audio output of the webview: AudioContext with AudioWorklet, fed with the samples of the core.
 // The browser allows sound only after a user action; until then push() drops the samples.
 
+import { t } from '../l10n';
 import type { WorkletIn, WorkletOut } from './audio-worklet';
 
 export type AudioStats = Omit<WorkletOut, 'type'>;
@@ -31,7 +32,7 @@ export class AudioOutput {
         this.node = node;
         this.post({ type: 'config', inRate: this.inRate });
       } catch (e) {
-        this.onError(`Sound is not available: ${(e as Error).message}`);
+        this.onError(t('Sound is not available: {0}', (e as Error).message));
       } finally {
         this.starting = null;
       }

@@ -49,6 +49,14 @@ exports.run = async () => {
       await until('selected stack frame', () => vscode.debug.activeStackItem);
     });
 
+    await test(`Interface in the display language (${vscode.env.language})`, async () => {
+      const { html } = require('../../out/panel/EmulatorPanel').EmulatorPanel.active.panel.webview;
+      const { title } = vscode.extensions.all.find((e) => e.packageJSON.name === 'retro-emulator').packageJSON.contributes.commands.find((c) => c.command === 'retroEmulator.fullscreen');
+      const german = vscode.env.language === 'de';
+      assert.ok(html.includes(german ? 'C64 zurücksetzen' : 'Reset C64'));
+      assert.equal(title.value ?? title, german ? 'Vollbild umschalten' : 'Toggle Fullscreen');
+    });
+
     await test('Values in the source and start button', async () => {
       const values = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', asm, new vscode.Range(0, 0, lines.length - 1, 0),
         { frameId: 1, stoppedLocation: new vscode.Range(lineAfter('nextRow'), 0, lineAfter('nextRow'), 0) }).then((v) => v, (e) => e.message);
@@ -93,7 +101,7 @@ exports.run = async () => {
       await vscode.commands.executeCommand('workbench.action.debug.continue');
       await vscode.commands.executeCommand('retroEmulator.reset');
       await event('stopped');
-      await until('Disassembly', () => vscode.window.tabGroups.all.some((g) => g.activeTab?.label === 'Disassembly'));
+      await until('Disassembly', () => vscode.window.tabGroups.all.some((g) => /^disassembl/i.test(g.activeTab?.label)));
     });
 
     await test('Restart and end', async () => {

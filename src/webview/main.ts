@@ -6,6 +6,7 @@ import { preferredPort, viceOptions } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
 import { C64Keyboard } from '../input/C64Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
+import { setBundle, t } from '../l10n';
 import type { DebugRequest } from '../debug/protocol';
 import type { HostMessage, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
@@ -17,6 +18,7 @@ declare const createCore: CoreFactory; // from media/cores/<core>.js
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const vscode = acquireVsCodeApi();
 const root = byId('app');
+setBundle(JSON.parse(root.dataset.l10n!));
 const coresBase = root.dataset.cores!;
 const canvas = byId<HTMLCanvasElement>('screen');
 const status = byId('status');
@@ -54,7 +56,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
   running = false;
   releaseInputs();
   setDriveLed(false);
-  status.textContent = content ? `Starting ${content.name} …` : 'Starting C64 …';
+  status.textContent = t('Starting {0} …', content?.name ?? 'C64');
   try {
     const next = await LibretroCore.create(createCore, {
       ...viceOptions(content?.name),
@@ -99,7 +101,7 @@ async function start(content?: Content, saved?: WebviewState): Promise<void> {
     status.textContent = title;
     canvas.focus();
   } catch (e) {
-    status.textContent = `Error:  ${(e as Error).message}`;
+    status.textContent = t('Error: {0}', (e as Error).message);
     vscode.postMessage({ type: 'error', message: (e as Error).message });
   }
 }
@@ -242,12 +244,18 @@ soundButton.addEventListener('click', () => {
 
 function updateSoundButton(): void {
   const on = soundWanted && audio.running;
-  soundButton.setAttribute('aria-pressed', String(on));
-  soundButton.textContent = on ? 'Sound on' : 'Sound off';
+  setButton(soundButton, on ? 'unmute' : 'mute', on ? t('Turn sound off') : t('Turn sound on'));
 }
 updateSoundButton();
 
-// --- Toolbar. Back to the picture after every use, so that the keyboard reaches the C64.
+// --- Toolbar. After every use back to the picture so that the keyboard reaches the C64.
+/** Icon buttons as in VS Code: the name is in the tooltip and for screen readers. */
+function setButton(button: HTMLButtonElement, icon: string, label: string): void {
+  button.firstElementChild!.className = `codicon codicon-${icon}`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
 function setPaused(value: boolean): void {
   paused = value;
   updatePauseButton();
@@ -256,8 +264,7 @@ function setPaused(value: boolean): void {
 
 function updatePauseButton(): void {
   const halted = paused || debug.stopped;
-  pauseButton.setAttribute('aria-pressed', String(halted));
-  pauseButton.textContent = halted ? 'Continue' : 'Pause';
+  setButton(pauseButton, halted ? 'debug-continue' : 'debug-pause', halted ? t('Continue') : t('Pause'));
 }
 
 function togglePause(): void {
@@ -273,7 +280,9 @@ function reset(): void {
 
 function setDriveLed(on: boolean): void {
   driveLed.classList.toggle('on', on);
-  driveLed.setAttribute('aria-label', on ? 'Drive active' : 'Drive idle');
+  const label = on ? t('Drive active') : t('Drive idle');
+  driveLed.setAttribute('aria-label', label);
+  driveLed.title = label;
 }
 
 pauseButton.addEventListener('click', () => { togglePause(); void saveState(); canvas.focus(); });
@@ -297,11 +306,11 @@ setInterval(() => {
   measuredAt = now;
   measuredFrames = framesRun;
   if (!running || !core) return;
-  const parts = [title, debug.stopped ? `stopped in the debugger, raster line ${core.readRegisters().rasterLine}` : core.autostartBusy ? 'loading …' : paused ? 'paused' : `${Math.round((fps / core.av.fps) * 100)} %`];
+  const parts = [title, debug.stopped ? t('stopped in the debugger, raster line {0}', core.readRegisters().rasterLine) : core.autostartBusy ? t('loading …') : paused ? t('paused') : `${Math.round((fps / core.av.fps) * 100)} %`];
   const s = audio.stats;
   if (audio.running && s && !paused && speed !== 0) {
-    parts.push(`Sound buffer ${Math.round(s.fill * 1000)} ms`);
-    if (s.underruns) parts.push(`Dropouts ${s.underruns}`);
+    parts.push(t('Sound buffer {0} ms', Math.round(s.fill * 1000)));
+    if (s.underruns) parts.push(t('Dropouts {0}', s.underruns));
   }
   status.textContent = parts.join(' · ');
 }, 1000);
@@ -373,8 +382,7 @@ function reportSize(): void {
 function setFullscreen(on: boolean): void {
   fullscreen = on;
   document.body.classList.toggle('fullscreen', on);
-  fullscreenButton.setAttribute('aria-pressed', String(on));
-  fullscreenButton.textContent = on ? 'Exit fullscreen' : 'Fullscreen';
+  setButton(fullscreenButton, on ? 'screen-normal' : 'screen-full', on ? t('Exit fullscreen') : t('Fullscreen'));
   showBar();
   reportSize();
   canvas.focus();

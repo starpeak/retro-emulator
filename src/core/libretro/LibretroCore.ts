@@ -2,6 +2,7 @@
 // No dependency on Node or VS Code: runs in the webview and headless.
 // See ADR-EMU-0005.
 
+import { t } from '../../l10n';
 import type { EmulatorCore, MemoryBank, Registers, RomKind, StopReason } from '../EmulatorCore';
 
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
@@ -215,7 +216,7 @@ export class LibretroCore implements EmulatorCore {
       M.HEAPU8.fill(0, info, info + 16);
       M.setValue(info, str(path), 'i32');
     }
-    if (!M._retro_load_game(info)) throw new Error('The core did not load the content (retro_load_game).');
+    if (!M._retro_load_game(info)) throw new Error(t('The core did not load the content (retro_load_game).'));
     if (info) M._free(info);
     for (const port of [0, 1]) M._retro_set_controller_port_device(port, DEVICE_JOYPAD);
 
@@ -287,7 +288,7 @@ export class LibretroCore implements EmulatorCore {
 
   writeRegister(name: string, value: number): void {
     const index = REGISTERS.indexOf(name);
-    if (index < 0 || index >= WRITABLE_REGISTERS) throw new Error(`Register ${name} cannot be written.`);
+    if (index < 0 || index >= WRITABLE_REGISTERS) throw new Error(t('Register {0} cannot be written.', name));
     this.debug('_frontend_debug_set_register')(index, value);
   }
 
@@ -305,7 +306,7 @@ export class LibretroCore implements EmulatorCore {
   readMemory(addr: number, len: number, bank: MemoryBank = 'cpu'): Uint8Array {
     const { M } = this;
     if (M._frontend_debug_peek) {
-      if (addr < 0 || addr + len > 0x10000) throw new RangeError('Address outside of $0000 to $FFFF');
+      if (addr < 0 || addr + len > 0x10000) throw new RangeError(t('Address outside of $0000 to $FFFF'));
       const out = M._malloc(len || 1);
       try {
         M._frontend_debug_peek(BANKS[bank], addr, len, out);
@@ -314,9 +315,9 @@ export class LibretroCore implements EmulatorCore {
         M._free(out);
       }
     }
-    if (bank !== 'cpu' && bank !== 'ram') throw new Error(`Memory bank ${bank} needs exports of our own in the core.`);
+    if (bank !== 'cpu' && bank !== 'ram') throw new Error(t('Memory bank {0} needs exports of our own in the core.', bank));
     const { ptr, size } = this.ram();
-    if (addr < 0 || addr + len > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
+    if (addr < 0 || addr + len > size) throw new RangeError(t('Address outside of the RAM ({0} bytes)', size));
     return M.HEAPU8.slice(ptr + addr, ptr + addr + len);
   }
 
@@ -324,7 +325,7 @@ export class LibretroCore implements EmulatorCore {
     if (bank !== 'ram') {
       const { M } = this;
       const poke = this.debug('_frontend_debug_poke');
-      if (addr < 0 || addr + data.length > 0x10000) throw new RangeError('Address outside of $0000 to $FFFF');
+      if (addr < 0 || addr + data.length > 0x10000) throw new RangeError(t('Address outside of $0000 to $FFFF'));
       const ptr = M._malloc(data.length || 1);
       M.HEAPU8.set(data, ptr);
       poke(BANKS[bank], addr, data.length, ptr);
@@ -332,7 +333,7 @@ export class LibretroCore implements EmulatorCore {
       return;
     }
     const { ptr, size } = this.ram();
-    if (addr < 0 || addr + data.length > size) throw new RangeError(`Address outside of the RAM (${size} bytes)`);
+    if (addr < 0 || addr + data.length > size) throw new RangeError(t('Address outside of the RAM ({0} bytes)', size));
     this.M.HEAPU8.set(data, ptr + addr);
   }
 
@@ -399,7 +400,7 @@ export class LibretroCore implements EmulatorCore {
     const size = this.M._retro_serialize_size();
     const ptr = this.M._malloc(size);
     try {
-      if (!this.M._retro_serialize(ptr, size)) throw new Error('retro_serialize failed');
+      if (!this.M._retro_serialize(ptr, size)) throw new Error(t('{0} failed', 'retro_serialize'));
       return this.M.HEAPU8.slice(ptr, ptr + size);
     } finally {
       this.M._free(ptr);
@@ -410,7 +411,7 @@ export class LibretroCore implements EmulatorCore {
     const ptr = this.M._malloc(data.length);
     try {
       this.M.HEAPU8.set(data, ptr);
-      if (!this.M._retro_unserialize(ptr, data.length)) throw new Error('retro_unserialize failed');
+      if (!this.M._retro_unserialize(ptr, data.length)) throw new Error(t('{0} failed', 'retro_unserialize'));
     } finally {
       this.M._free(ptr);
     }
@@ -418,14 +419,14 @@ export class LibretroCore implements EmulatorCore {
 
   private debug<K extends `_frontend_debug_${string}` & keyof CoreModule>(name: K): NonNullable<CoreModule[K]> {
     const fn = this.M[name];
-    if (!fn) throw new Error('This core has no debugger exports.');
+    if (!fn) throw new Error(t('This core has no debugger exports.'));
     return fn as NonNullable<CoreModule[K]>;
   }
 
   private ram(): { ptr: number; size: number } {
     const ptr = this.M._retro_get_memory_data(MEMORY_SYSTEM_RAM);
     const size = this.M._retro_get_memory_size(MEMORY_SYSTEM_RAM);
-    if (!ptr) throw new Error('The core does not expose its RAM (RETRO_MEMORY_SYSTEM_RAM).');
+    if (!ptr) throw new Error(t('The core does not expose its RAM (RETRO_MEMORY_SYSTEM_RAM).'));
     return { ptr, size };
   }
 }

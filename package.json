@@ -1,7 +1,7 @@
 {
   "name": "retro-emulator",
   "displayName": "Retro Emulator",
-  "description": "C64 and Amiga emulator in an editor tab, with tests, debugger and MCP server",
+  "description": "%description%",
   "version": "0.0.1",
   "license": "GPL-3.0-or-later",
   "private": true,
@@ -20,28 +20,28 @@
     "commands": [
       {
         "command": "retroEmulator.open",
-        "title": "Open",
+        "title": "%command.open%",
         "category": "Retro Emulator"
       },
       {
         "command": "retroEmulator.run",
-        "title": "Run Program",
+        "title": "%command.run%",
         "category": "Retro Emulator"
       },
       {
         "command": "retroEmulator.reset",
-        "title": "Reset",
+        "title": "%command.reset%",
         "category": "Retro Emulator"
       },
       {
         "command": "retroEmulator.debug",
-        "title": "Debug Program",
+        "title": "%command.debug%",
         "category": "Retro Emulator",
         "icon": "$(debug-alt)"
       },
       {
         "command": "retroEmulator.fullscreen",
-        "title": "Toggle Fullscreen",
+        "title": "%command.fullscreen%",
         "category": "Retro Emulator",
         "icon": "$(screen-full)"
       }
@@ -138,16 +138,16 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "PRG, D64 or CRT."
+                "description": "%debug.program%"
               },
               "symbols": {
                 "type": "string",
-                "description": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program."
+                "description": "%debug.symbols%"
               },
               "stopOnEntry": {
                 "type": "boolean",
                 "default": false,
-                "description": "Stop at the first instruction of the program (address from the SYS line)."
+                "description": "%debug.stopOnEntry%"
               }
             }
           },
@@ -155,7 +155,7 @@
             "properties": {
               "symbols": {
                 "type": "string",
-                "description": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program."
+                "description": "%debug.symbols%"
               }
             }
           }
@@ -171,7 +171,7 @@
         ],
         "configurationSnippets": [
           {
-            "label": "C64: Launch program",
+            "label": "%debug.snippet.launch%",
             "body": {
               "type": "c64",
               "request": "launch",
@@ -181,7 +181,7 @@
             }
           },
           {
-            "label": "C64: Attach to the running tab",
+            "label": "%debug.snippet.attach%",
             "body": {
               "type": "c64",
               "request": "attach",
@@ -202,20 +202,22 @@
   },
   "scripts": {
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
-    "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap",
+    "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap && node scripts/copy-codicons.mjs",
     "watch": "tsc -w -p .",
     "build:cores": "wasm/build.sh vice puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs",
+    "test": "npm run compile && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs",
     "package": "npm run compile && npx --yes @vscode/vsce package --allow-missing-repository --skip-license --no-rewrite-relative-links",
     "test:vscode": "npm run compile && test/vscode/run.sh"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.102.0",
+    "@vscode/codicons": "^0.0.46-24",
     "@vscode/debugprotocol": "^1.68.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.6.0"
-  }
+  },
+  "l10n": "./l10n"
 }

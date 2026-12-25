@@ -1,11 +1,13 @@
 import * as vscode from 'vscode';
 import { registerDebugger } from './debug/register';
 import { EmulatorPanel } from './panel/EmulatorPanel';
+import { setBundle, t } from './l10n';
 import type { WebviewState } from './panel/messages';
 
-const C64_FILES = { 'C64 programs': ['prg', 'd64', 't64', 'tap', 'crt', 'p00'] };
+const C64_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
 
 export function activate(context: vscode.ExtensionContext): void {
+  setBundle(vscode.l10n.bundle);
   const uri = context.extensionUri;
   registerDebugger(context);
   context.subscriptions.push(
@@ -17,7 +19,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('retroEmulator.run', async (file?: vscode.Uri) => {
       if (!(file instanceof vscode.Uri)) {
-        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: C64_FILES });
+        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('C64 programs')]: C64_FILES } });
         if (!picked) return;
         file = picked[0];
       }

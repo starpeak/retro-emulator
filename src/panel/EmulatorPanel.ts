@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { t } from '../l10n';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
@@ -48,7 +49,7 @@ export class EmulatorPanel {
       await restored.load(vscode.Uri.parse(state.file, true), true);
     } catch {
       restored.post({ type: 'restoreFailed' });
-      void vscode.window.showWarningMessage(`Retro Emulator: ${state.file} can no longer be read, the C64 starts without a program.`);
+      void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the C64 starts without a program.', state.file));
     }
   }
 
@@ -97,7 +98,7 @@ export class EmulatorPanel {
     panel.onDidDispose(() => {
       if (this.fullscreen !== 'off') void vscode.commands.executeCommand('workbench.action.toggleZenMode');
       if (EmulatorPanel.current === this) EmulatorPanel.current = undefined;
-      for (const c of this.calls.values()) c.reject(new Error('The emulator tab is closed.'));
+      for (const c of this.calls.values()) c.reject(new Error(t('The emulator tab is closed.')));
       this.calls.clear();
       this.disposed.fire();
       for (const e of [this.debugEvents, this.loaded, this.disposed]) e.dispose();
@@ -180,14 +181,19 @@ export class EmulatorPanel {
       // cspSource for audioWorklet.addModule: worklet modules carry no nonce.
       `script-src 'nonce-${nonce}' ${webview.cspSource} 'wasm-unsafe-eval'`,
       `connect-src ${webview.cspSource}`,
+      `font-src ${webview.cspSource}`,
       `style-src ${webview.cspSource} 'unsafe-inline'`,
     ].join('; ');
+    const text = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const button = (id: string, icon: string, label: string) =>
+      `<button id="${id}" title="${text(label)}" aria-label="${text(label)}"><i class="codicon codicon-${icon}"></i></button>`;
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${text(vscode.env?.language ?? 'en')}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <title>Retro Emulator</title>
+<link rel="stylesheet" href="${uri('out', 'webview', 'codicon.css')}">
 <style>
   html, body { height: 100%; margin: 0; }
   /* Otherwise VS Code gives the body a margin of 20px on both sides. */
@@ -200,41 +206,42 @@ export class EmulatorPanel {
     border-top: 1px solid var(--vscode-panel-border, transparent);
   }
   #app:focus-within + #bar { border-top-color: var(--vscode-focusBorder); }
-  #bar button, #bar select {
-    font: inherit; height: 22px; padding: 0 8px; border-radius: 2px; cursor: pointer;
-    color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
-    border: 1px solid var(--vscode-button-border, transparent);
+  #bar button, #bar label, #drive { display: inline-flex; align-items: center; height: 22px; color: var(--vscode-icon-foreground); }
+  #bar button { justify-content: center; width: 22px; padding: 0; border: none; border-radius: 5px; background: none; cursor: pointer; }
+  #bar button:hover { background: var(--vscode-toolbar-hoverBackground); }
+  #bar button:active { background: var(--vscode-toolbar-activeBackground); }
+  #bar label { gap: 4px; }
+  #bar select {
+    font: inherit; height: 22px; padding: 0 2px; border-radius: 2px; cursor: pointer;
+    color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent);
   }
-  #bar select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border-color: var(--vscode-dropdown-border); padding: 0 4px; }
-  #bar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  #bar button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-  #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-  /* Fullscreen: picture only; the toolbar appears when the mouse moves. */
+  #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+  /* Fullscreen: picture only; the toolbar appears on mouse movement. */
   body.fullscreen { background: #000; }
   body.fullscreen #bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--vscode-editor-background); transition: opacity .2s; }
   body.fullscreen.idle { cursor: none; }
   body.fullscreen.idle #bar:not(:focus-within) { opacity: 0; pointer-events: none; }
-  .led { display: inline-flex; align-items: center; gap: 4px; }
-  .led i { width: 14px; height: 6px; border-radius: 1px; background: #500; }
-  .led.on i { background: #f33; box-shadow: 0 0 5px #f33; }
+  #drive { gap: 3px; }
+  .led { width: 10px; height: 5px; border-radius: 1px; background: #500; }
+  .on .led { background: #f33; box-shadow: 0 0 5px #f33; }
   #status { flex: 1; min-width: 0; text-align: right; color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
-<div id="app" data-cores="${uri('media', 'cores')}/" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><canvas id="screen" tabindex="0"></canvas></div>
+<div id="app" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><canvas id="screen" tabindex="0"></canvas></div>
 <div id="bar" role="toolbar" aria-label="Emulator">
-  <button id="pause" aria-pressed="false" title="Pause and continue">Pause</button>
-  <button id="reset" title="Reset C64">Reset</button>
-  <button id="sound" aria-pressed="false" title="Turn sound on and off">Sound</button>
-  <select id="speed" aria-label="Speed" title="Speed">
-    <option value="0.5">50 %</option><option value="1" selected>100 %</option><option value="2">200 %</option><option value="0">Maximum</option>
-  </select>
-  <select id="joystick" aria-label="Joystick" title="Cursor keys control the joystick, Alt/Option is fire. Gamepads always work.">
-    <option value="0">Cursor keys: Cursor</option><option value="2">Cursor keys: Joystick 2</option><option value="1">Cursor keys: Joystick 1</option>
-  </select>
-  <span id="drive" class="led" role="img" aria-label="Drive idle"><i></i>Drive</span>
-  <button id="fullscreen" aria-pressed="false" title="Fullscreen: double click on the picture, Cmd+Enter or Ctrl+Enter">Fullscreen</button>
-  <span id="status">Loading core …</span>
+  ${button('pause', 'debug-pause', t('Pause'))}
+  ${button('reset', 'debug-restart', t('Reset C64'))}
+  ${button('sound', 'mute', t('Turn sound on'))}
+  <label title="${text(t('Speed'))}"><i class="codicon codicon-dashboard"></i><select id="speed" aria-label="${text(t('Speed'))}">
+    <option value="0.5">50 %</option><option value="1" selected>100 %</option><option value="2">200 %</option><option value="0">${text(t('Maximum'))}</option>
+  </select></label>
+  <label title="${text(t('What the cursor keys control. Alt/Option is fire. Gamepads always work.'))}"><i class="codicon codicon-game"></i><select id="joystick" aria-label="${text(t('Cursor keys'))}">
+    <option value="0">${text(t('Cursor'))}</option><option value="2">Joystick 2</option><option value="1">Joystick 1</option>
+  </select></label>
+  <span id="drive" role="img" title="${text(t('Drive idle'))}" aria-label="${text(t('Drive idle'))}"><i class="codicon codicon-save"></i><i class="led"></i></span>
+  <span id="status">${text(t('Loading core …'))}</span>
+  ${button('fullscreen', 'screen-full', t('Fullscreen'))}
 </div>
 <script nonce="${nonce}" src="${uri('media', 'cores', 'vice_x64sc.js')}"></script>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>

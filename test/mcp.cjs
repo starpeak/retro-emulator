@@ -1,0 +1,101 @@
+// MCP server as a process of its own over stdin and stdout.
+'use strict';
+const assert = require('assert/strict');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+
+const root = path.join(__dirname, '..');
+const demo = path.join(root, 'examples', 'demo', 'demo.prg');
+const fixture = path.join(__dirname, 'fixtures', 'demo.prg');
+const lines = fs.readFileSync(path.join(root, 'examples', 'demo', 'demo.asm'), 'utf8').split('\n');
+const lineOf = (text) => lines.findIndex((l) => l.startsWith(text)) + 1;
+
+const child = spawn(process.execPath, [path.join(root, 'out', 'mcp', 'server.js')], { cwd: '/', stdio: ['pipe', 'pipe', 'inherit'] });
+const waiting = new Map();
+let rest = '';
+child.stdout.setEncoding('utf8').on('data', (d) => {
+  const parts = (rest + d).split('\n');
+  rest = parts.pop();
+  for (const p of parts) { const m = JSON.parse(p); waiting.get(m.id)(m); waiting.delete(m.id); } // throws on foreign output
+});
+let id = 0;
+const rpc = (method, params) => new Promise((r) => { waiting.set(++id, r); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+const raw = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
+const call = async (name, args) => { const r = await raw(name, args); assert.ok(!r.isError, `${name}: ${r.content[0].text}`); return r.content[0].text ?? r.content[0]; };
+const fails = async (name, args, text) => { const r = await raw(name, args); assert.equal(r.isError, true, r.content[0].text); assert.match(r.content[0].text, text); };
+const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
+
+(async () => {
+  await test('Protocol: initialize, tool list, errors', async () => {
+    const { result } = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    assert.equal(result.protocolVersion, '2025-06-18');
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    const { tools } = (await rpc('tools/list')).result;
+    for (const t of tools) { assert.ok(t.description); assert.equal(t.inputSchema.type, 'object'); }
+    assert.ok(tools.length >= 15);
+    assert.equal((await rpc('nosuchmethod')).error.code, -32601);
+    assert.equal((await rpc('tools/call', { name: 'toString' })).error.code, -32602);
+    await fails('state', {}, /Call start first/);
+    await fails('start', { programm: 'x' }, /Unknown argument/);
+    await fails('start', { program: '/no/such/file.prg' }, /ENOENT/);
+  });
+
+  await test('BASIC: type, read the screen, save and return', async () => {
+    await call('start', {});
+    assert.match(await call('screen_text', {}), /\*\*\*\* COMMODORE 64 BASIC V2 \*\*\*\*/);
+    await call('snapshot', { action: 'save' });
+    await call('type', { text: '10 FOR I=1 TO 3:PRINT "HELLO";I*2:NEXT\nrun\n' });
+    const text = await call('screen_text', {});
+    assert.match(text, /HELLO 2 +\|\n\|HELLO 4 +\|\n\|HELLO 6/);
+    await call('snapshot', { action: 'load' });
+    await call('run', { frames: 5 });
+    assert.doesNotMatch(await call('screen_text', {}), /HELLO/);
+    await fails('type', { text: 'ab€' }, /The C64 has no character/);
+    await fails('type', { text: '{F9}' }, /Unknown key/);
+    await call('type', { text: 'x{DEL}y' });
+    assert.match(await call('screen_text', {}), /ABY|\|Y/);
+    // Joystick 2 is at $DC00, pressed is 0.
+    await call('joystick', { press: ['up', 'fire'], hold: true });
+    assert.match(await call('evaluate', { expression: '[$dc00] & %10001' }), /^\$00/);
+    await call('joystick', { press: [] });
+    assert.match(await call('evaluate', { expression: '[$dc00] & %10001' }), /^\$11/);
+  });
+
+  await test('Debugging: entry, breakpoints, logpoints, steps, registers, memory', async () => {
+    assert.match(await call('start', { program: fixture, stop_at_entry: true }), /Stopped at program start[^]*\$080E start \(demo\.asm:10\)[^]*> +10 +ldx #0/);
+    assert.match(await call('breakpoints', { list: [{ at: 'demo.asm:19', condition: '[counter] == 5' }] }), /\$081F count \(demo\.asm:19\)/);
+    assert.match(await call('run', { frames: 200 }), /Stopped at breakpoint/);
+    assert.match(await call('evaluate', { expression: '[counter]' }), /^\$05/);
+    assert.match(await call('state', {}), /Calls \(estimated\): \$0815 loop/);
+    await call('write_memory', { at: 'counter', bytes: [9] });
+    assert.match(await call('step', { count: 2 }), /Path:[^]*inc counter[^]*jsr delay[^]*Step done/);
+    assert.match(await call('read_memory', { at: 'counter', length: 1 }), /^\$082C {2}0A$/);
+    assert.match(await call('step', { mode: 'out' }), /demo\.asm:14/);
+    assert.match(await call('set_register', { name: 'x', value: '$42' }), /X \$42/);
+    assert.match(await call('disassemble', { at: 'count', count: 2 }), /^count:\n +\$081F +EE 2C 08 +INC \$082C +; counter\n/);
+    await call('breakpoints', { list: [{ at: 'count', log: 'Counter {[counter]}', hit: '% 100' }] });
+    assert.match(await call('run', { frames: 100 }), /No stop after 100 frames[^]*Log \(last 50 of \d+\):\n +Counter \$/);
+    await fails('breakpoints', { list: [{ at: 'nowhere' }] }, /Unknown: nowhere/);
+    await fails('breakpoints', { list: [{ at: 'other.asm:3' }] }, /Available: demo\.asm/);
+    await fails('write_memory', { at: '$0400', bytes: [256] }, /0 to 255/);
+    await fails('run', { frames: 0 }, /allowed/);
+  });
+
+  await test('Demo: stop at a source line on start, picture, sound, VIC', async () => {
+    const line = lineOf('nextRow:') + 1;
+    assert.match(await call('start', { program: demo, breakpoints: [{ at: `demo.asm:${line}` }] }), new RegExp(`Stopped at breakpoint[^]*demo\\.asm:${line}`));
+    await call('breakpoints', { list: [] });
+    const ran = await call('run', { frames: 200 });
+    assert.ok(Number(/Peak volume (\d+) %/.exec(ran)[1]) > 20, ran);
+    assert.match(await call('vic', {}), /Sprite 0: on/);
+    const shot = await call('screenshot', { scale: 1 });
+    assert.equal(shot.mimeType, 'image/png');
+    const png = Buffer.from(shot.data, 'base64');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [384, 272]);
+    const raw = zlib.inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+    assert.equal(raw.length, 272 * (384 * 3 + 1));
+    assert.ok(new Set(raw).size > 10, 'several colours');
+  });
+})().then(() => { child.stdin.end(); child.on('exit', (c) => process.exit(c ?? 1)); }, (e) => { console.error(e); child.kill(); process.exit(1); });

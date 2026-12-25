@@ -1,4 +1,5 @@
-// Adds the debug adapter to VS Code: type "c64", F5 with and without launch.json.
+// Registers the debug adapter with VS Code: type "c64", F5 with and without launch.json.
+import { t } from '../l10n';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
@@ -51,7 +52,7 @@ function programFor(file: vscode.Uri | undefined): string | undefined {
 }
 
 async function pickProgram(): Promise<string | undefined> {
-  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: 'Debug C64 program', filters: { 'C64 programs': ['prg', 'd64', 'crt'] } });
+  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, title: t('Debug C64 program'), filters: { [t('C64 programs')]: ['prg', 'd64', 'crt'] } });
   return picked?.[0].fsPath;
 }
 
@@ -63,7 +64,7 @@ function warnIfStale(program: string): void {
   const source = vscode.window.activeTextEditor?.document;
   if (!source || source.uri.scheme !== 'file' || programFor(source.uri) !== program || source.uri.fsPath === program) return;
   if (source.isDirty || fs.statSync(source.uri.fsPath).mtimeMs > fs.statSync(program).mtimeMs) {
-    void vscode.window.showWarningMessage(`Retro Emulator: ${vscode.workspace.asRelativePath(source.uri)} is newer than the built program. Please assemble again, otherwise the lines will not match.`);
+    void vscode.window.showWarningMessage(t('Retro Emulator: {0} is newer than the built program. Please assemble again, otherwise the lines will not match.', vscode.workspace.asRelativePath(source.uri)));
   }
 }
 
@@ -81,7 +82,7 @@ export function registerDebugger(context: vscode.ExtensionContext): void {
       },
       async resolveDebugConfigurationWithSubstitutedVariables(_folder, config) {
         if (vscode.debug.activeDebugSession?.type === TYPE) {
-          void vscode.window.showWarningMessage('Retro Emulator: a debug session is already running in the C64.');
+          void vscode.window.showWarningMessage(t('Retro Emulator: a debug session is already running in the C64.'));
           return undefined;
         }
         if (config.request === 'launch' && !config.program) {

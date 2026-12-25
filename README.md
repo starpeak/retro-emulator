@@ -1,20 +1,18 @@
 # retro-emulator
 
-VS Code extension with an embedded C64 and Amiga emulator, tests, debugger and MCP server.
-Working title, license: GPL-3.0-or-later (because of the emulator cores).
+VS Code extension with an embedded C64 emulator, debugger and MCP server; an Amiga core is built but
+not in the tab yet. Working title. License: GPL-3.0-or-later (because of the emulator cores).
 
-## Planned content
-
-- `src/panel/` emulator tab (webview)
-- `src/core/` interface `EmulatorCore`, adapters for the cores
-- `src/debug/` debug adapter, symbol and line information
-- `src/test/` headless run, test explorer
-- `src/mcp/` MCP server for the tab and a headless core
+- `src/panel/`, `src/webview/` emulator tab
+- `src/core/` interface `EmulatorCore`, adapter for the libretro cores
+- `src/debug/` debug adapter, symbols and line information
+- `src/mcp/` MCP server with a headless C64
 - `media/cores/` built WASM cores (not checked in)
 - `wasm/` cores as submodules, build, our own exports
+- `l10n/`, `package.nls.*.json` translations
 
-Sister project with the tools that need no emulator: `../retro-tools` (MIT).
-This project may include retro-tools, not the other way round.
+Sister project with the tools that need no emulator: `../retro-tools` (MIT). This project may include
+retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 
 ## Status
 
@@ -27,10 +25,9 @@ This project may include retro-tools, not the other way round.
   VS Code; whether the tab bar stays depends on the setting `zenMode.showTabs`.
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
-- Debugger for the C64, see below.
-- PUAE (Amiga, AGA) is built and runs headless, but not in the tab yet.
-- Test run and MCP server are still missing.
-- Decisions: [docs/adr](docs/adr/README.md).
+- The interface follows the display language of VS Code: English and German.
+- PUAE (Amiga, AGA) runs headless, but not in the tab yet.
+- Still missing: a test runner for C64 programs.
 
 ## Keys in the C64
 
@@ -82,10 +79,23 @@ given with `symbols`:
 To try it: [examples/demo](examples/demo/demo.asm) with sprites, raster bars, scroller and music, launch
 configuration "C64: Debug demo".
 
+## MCP server
+
+A C64 without a window for language models: start a program, let it run, type, use the joystick, read
+the screen as text or picture, set breakpoints and logpoints, step, read and change memory and
+registers, save and restore the state. The C64 is halted between calls, so results do not depend on
+how fast the model answers. It is separate from the C64 in the tab.
+
+In this repo [.mcp.json](.mcp.json) sets it up (after `npm run compile`). In other projects, with the
+absolute path to this repo:
+
+    { "mcpServers": { "c64": { "command": "node", "args": ["/path/to/retro-emulator/out/mcp/server.js"] } } }
+
 ## Open before a release
 
 - Add the full GPL text as `LICENSE` (https://www.gnu.org/licenses/gpl-3.0.txt)
-- ROMs are not shipped
+- The C64 ROMs are embedded in the VICE core; settle whether they may be distributed
+  ([ADR-EMU-0005](docs/adr/0005-use-libretro-cores-vice-for-commodore-puae-for-amiga.md))
 
 ## Development
 
@@ -96,4 +106,7 @@ configuration "C64: Debug demo".
     npm test
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
-Then F5 in VS Code (launch configuration "Develop extension").
+Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`
+with an English literal and need an entry in `l10n/bundle.l10n.de.json`; `test/l10n.cjs` checks that.
+
+Icons: [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, CC BY 4.0.

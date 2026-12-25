@@ -43,7 +43,7 @@ index 99360d7..e8b1944 100644
  }
  
  #ifdef __LIBRETRO__
-+/* Debugger of the frontend, see wasm/frontend/vice_debug.c */
++/* Frontend debugger, see wasm/frontend/vice_debug.c */
 +extern int frontend_debug_active;
 +extern int frontend_debug_import;
 +extern int frontend_debug_hook(unsigned int pc);

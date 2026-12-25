@@ -1,0 +1,13 @@
+{
+  "description": "C64- und Amiga-Emulator im Editor-Tab, mit Debugger und MCP-Server",
+  "command.open": "Öffnen",
+  "command.run": "Programm starten",
+  "command.reset": "Reset",
+  "command.debug": "Programm debuggen",
+  "command.fullscreen": "Vollbild umschalten",
+  "debug.symbols": "Symboldatei: .dbg von KickAssembler (-debugdump) oder cc65 (--dbgfile), VICE-Labels (.vs, .lbl). Fehlt sie, wird sie neben dem Programm gesucht.",
+  "debug.program": "PRG, D64 oder CRT.",
+  "debug.stopOnEntry": "Am ersten Befehl des Programms anhalten (Adresse aus der SYS-Zeile).",
+  "debug.snippet.launch": "C64: Programm starten",
+  "debug.snippet.attach": "C64: an laufenden Tab anhängen"
+}

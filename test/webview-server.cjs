@@ -11,9 +11,16 @@ const ROOT = path.resolve(__dirname, '..');
 const RES = 'http://127.0.0.1:8642';
 
 // Load EmulatorPanel with a minimal vscode replacement so that the real HTML is tested.
+// Language as an argument: node test/webview-server.cjs de
+const language = process.argv[2] ?? 'en';
+const bundle = path.join(ROOT, 'l10n', `bundle.l10n.${language}.json`);
+const l10n = { bundle: fs.existsSync(bundle) ? JSON.parse(fs.readFileSync(bundle, 'utf8')) : undefined };
+require('../out/l10n').setBundle(l10n.bundle);
 let html = '';
 const fake = {
   ...require('./fake-vscode.cjs'),
+  l10n,
+  env: { language },
   ViewColumn: { Beside: -2 },
   Uri: { joinPath: (_b, ...p) => p.join('/') },
   window: {
@@ -32,7 +39,7 @@ html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessag
 
 http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(html); }).listen(8641, '127.0.0.1');
 
-const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.ttf': 'font/ttf' };
 http.createServer((q, r) => {
   const rel = path.normalize(decodeURIComponent(new URL(q.url, RES).pathname)).slice(1);
   const ok = rel.startsWith('media/cores/') || rel.startsWith('out/webview/') || rel.startsWith('examples/');

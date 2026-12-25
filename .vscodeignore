@@ -9,3 +9,6 @@ node_modules/**
 .gitmodules
 docs/**
 examples/**
+scripts/**
+.mcp.json
+.playwright-mcp/**

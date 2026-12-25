@@ -1,5 +1,6 @@
 // Expressions for conditions, logpoints and watch: A == $05 && [counter] > 3, w[$0314].
-// As in the assembler, labels stand for their address. The adapter parses, the controller evaluates.
+// As in the assembler, a label means its address. The adapter translates, the controller computes.
+import { t } from '../l10n';
 
 export type Expr =
   | { t: 'num'; v: number; label?: string }
@@ -24,11 +25,11 @@ export function parseExpression(text: string, labels: ReadonlyMap<string, number
   TOKEN.lastIndex = 0;
   for (let at = 0; text.slice(at).trim(); at = TOKEN.lastIndex) {
     const m = TOKEN.exec(text);
-    if (!m) throw new Error(`Not understood: ${text.slice(at).trim()}`);
+    if (!m) throw new Error(t('Not understood: {0}', text.slice(at).trim()));
     tokens.push(m[1]);
   }
   let i = 0;
-  const expect = (t: string) => { if (tokens[i++] !== t) throw new Error(`${t} is missing in: ${text}`); };
+  const expect = (token: string) => { if (tokens[i++] !== token) throw new Error(t('{0} is missing in: {1}', token, text)); };
 
   const binary = (level: number): Expr => {
     if (level === LEVELS.length) return unary();
@@ -43,20 +44,20 @@ export function parseExpression(text: string, labels: ReadonlyMap<string, number
   };
   const unary = (): Expr => (['-', '!', '~'].includes(tokens[i]) ? { t: 'un', op: tokens[i++], a: unary() } : primary());
   const primary = (): Expr => {
-    const t = tokens[i++];
-    if (t === undefined) throw new Error(`Incomplete expression: ${text}`);
-    if (t === '(') { const e = binary(0); expect(')'); return e; }
-    if (t === '[' || t.toLowerCase() === 'w[') { const at = binary(0); expect(']'); return { t: 'mem', at, word: t !== '[' }; }
-    if (/^(\$|0x)/i.test(t)) return { t: 'num', v: parseInt(t.replace(/^(\$|0x)/i, ''), 16) };
-    if (t[0] === '%') return { t: 'num', v: parseInt(t.slice(1), 2) };
-    if (/^\d/.test(t)) return { t: 'num', v: Number(t) };
-    const label = labels.get(t);
-    if (label !== undefined) return { t: 'num', v: label, label: t };
-    if (REGISTERS.has(t.toLowerCase())) return { t: 'reg', name: t.toLowerCase() };
-    throw new Error(`Unknown: ${t}`);
+    const token = tokens[i++];
+    if (token === undefined) throw new Error(t('Incomplete expression: {0}', text));
+    if (token === '(') { const e = binary(0); expect(')'); return e; }
+    if (token === '[' || token.toLowerCase() === 'w[') { const at = binary(0); expect(']'); return { t: 'mem', at, word: token !== '[' }; }
+    if (/^(\$|0x)/i.test(token)) return { t: 'num', v: parseInt(token.replace(/^(\$|0x)/i, ''), 16) };
+    if (token[0] === '%') return { t: 'num', v: parseInt(token.slice(1), 2) };
+    if (/^\d/.test(token)) return { t: 'num', v: Number(token) };
+    const label = labels.get(token);
+    if (label !== undefined) return { t: 'num', v: label, label: token };
+    if (REGISTERS.has(token.toLowerCase())) return { t: 'reg', name: token.toLowerCase() };
+    throw new Error(t('Unknown: {0}', token));
   };
   const result = binary(0);
-  if (i < tokens.length) throw new Error(`Not understood: ${tokens.slice(i).join(' ')}`);
+  if (i < tokens.length) throw new Error(t('Not understood: {0}', tokens.slice(i).join(' ')));
   return result;
 }
 
@@ -64,7 +65,7 @@ export function parseExpression(text: string, labels: ReadonlyMap<string, number
 function checkAddress(a: Expr, b: Expr): void {
   for (const [l, r] of [[a, b], [b, a]]) {
     if (l.t === 'num' && l.label && l.v > 0xff && ((r.t === 'num' && !r.label && r.v <= 0xff) || (r.t === 'reg' && r.name !== 'pc'))) {
-      throw new Error(`${l.label} is the address $${l.v.toString(16).toUpperCase()}. Use [${l.label}] to read its content.`);
+      throw new Error(t('{0} is the address ${1}. Use [{0}] to read its content.', l.label, l.v.toString(16).toUpperCase()));
     }
   }
 }

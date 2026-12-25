@@ -1,9 +1,11 @@
-// Debug Adapter Protocol for the C64. Does not depend on VS Code: also runs in the test.
+// Debug Adapter Protocol for the C64. No dependency on VS Code: also runs in tests.
+import { t } from '../l10n';
 import * as path from 'path';
 import type { DebugProtocol as DAP } from '@vscode/debugprotocol';
+import { parseConditions } from './conditions';
 import { disassembleRange, hex, type Instruction } from './disasm6502';
 import { evaluateExpression, parseExpression, type Expr } from './expression';
-import type { BreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode } from './protocol';
+import type { BreakpointSpec, DebugEvent, DebugState, DebugTarget, StepMode, StopCause } from './protocol';
 import { describeVic, type HardwareValue } from './vic';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
@@ -17,18 +19,18 @@ const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, vic: 3, sprites: 4 };
 const REGISTERS = ['pc', 'a', 'x', 'y', 'sp', 'p'];
 const FLAGS = 'NV-BDIZC';
-const REASONS: Record<string, string> = { entry: 'Program start', breakpoint: 'Breakpoint', step: 'Step', pause: 'Paused' };
+const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
-const flags = (p: number) => [...FLAGS].map((f, i) => (p & (0x80 >> i) ? f : f.toLowerCase())).join('');
+export const flags = (p: number) => [...FLAGS].map((f, i) => (p & (0x80 >> i) ? f : f.toLowerCase())).join('');
 
 /** $FF, 0xFF, #$FF, %1010 or decimal. */
 export function parseNumber(text: string): number | undefined {
-  const t = text.trim().replace(/^#/, '');
-  const m = /^(?:\$|0x)([0-9a-f]+)$/i.exec(t);
+  const s = text.trim().replace(/^#/, '');
+  const m = /^(?:\$|0x)([0-9a-f]+)$/i.exec(s);
   if (m) return parseInt(m[1], 16);
-  if (/^%[01]+$/.test(t)) return parseInt(t.slice(1), 2);
-  return /^\d+$/.test(t) ? Number(t) : undefined;
+  if (/^%[01]+$/.test(s)) return parseInt(s.slice(1), 2);
+  return /^\d+$/.test(s) ? Number(s) : undefined;
 }
 
 /** Address from the BASIC line "SYS 2061" at the start of a PRG. */
@@ -108,12 +110,12 @@ export class DebugSession {
         const line = this.symbols.lineAt(addr);
         this.event('output', { category: 'stdout', output: text + '\n', ...(line && { line: line.line, source: { name: path.basename(line.file), path: line.file } }) });
       }
-      if (e.dropped) this.log(`… ${e.dropped} more log lines skipped in this frame`);
+      if (e.dropped) this.log(t('… {0} more log lines skipped in this frame', e.dropped));
       return;
     }
     this.state = null;
     if (e.event === 'continued') this.event('continued', { threadId: THREAD, allThreadsContinued: true });
-    else this.event('stopped', { reason: e.reason, description: REASONS[e.reason], threadId: THREAD, allThreadsStopped: true });
+    else this.event('stopped', { reason: e.reason, description: reasonText(e.reason), threadId: THREAD, allThreadsStopped: true });
   }
 
   private async dispatch(command: string, a: any): Promise<{ body?: unknown; after?: () => void } | void> {
@@ -165,8 +167,8 @@ export class DebugSession {
         return {
           body: {
             scopes: [
-              { name: 'Registers', presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
-              ...(this.symbols.labels.size ? [{ name: 'Symbols', variablesReference: SCOPE.symbols, expensive: false }] : []),
+              { name: t('Registers'), presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
+              ...(this.symbols.labels.size ? [{ name: t('Symbols'), variablesReference: SCOPE.symbols, expensive: false }] : []),
               { name: 'VIC-II', variablesReference: SCOPE.vic, expensive: false },
             ],
           },
@@ -194,7 +196,7 @@ export class DebugSession {
         return { body: { bytesWritten: data.length } };
       }
       default:
-        throw new Error(`Not supported: ${command}`);
+        throw new Error(t('Not supported: {0}', command));
     }
   }
 
@@ -202,11 +204,11 @@ export class DebugSession {
     this.args = args;
     this.launched = launch;
     if (launch) {
-      if (!args.program) throw new Error('"program" is missing in the launch configuration.');
-      const data = await this.readFile(args.program).catch(() => { throw new Error(`Program not found: ${args.program}`); });
+      if (!args.program) throw new Error(t('"program" is missing in the launch configuration.'));
+      const data = await this.readFile(args.program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
       if (args.stopOnEntry) {
         this.entry = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
-        if (this.entry === undefined) this.log('No program start found (no SYS line), the C64 will not stop at entry.');
+        if (this.entry === undefined) this.log(t('No program start found (no SYS line), the C64 will not stop at entry.'));
       }
     }
     this.readSymbols();
@@ -215,9 +217,9 @@ export class DebugSession {
 
   private readSymbols(): void {
     const file = this.args.symbols ?? (this.args.program && findSymbolFile(this.args.program));
-    if (!file) { this.log('No symbol file found: breakpoints only in the disassembly.'); return; }
+    if (!file) { this.log(t('No symbol file found: breakpoints only in the disassembly.')); return; }
     this.symbols = loadSymbols(file);
-    this.log(`Symbols from ${path.basename(file)}: ${this.symbols.labels.size} labels, ${new Set(this.symbols.ranges.map((r) => r.file)).size} source files with lines.`);
+    this.log(t('Symbols from {0}: {1} labels, {2} source files with lines.', path.basename(file), this.symbols.labels.size, new Set(this.symbols.ranges.map((r) => r.file)).size));
   }
 
   // --- Breakpoints
@@ -247,9 +249,9 @@ export class DebugSession {
     this.sourceBreakpoints.set(file, specs);
     return list.map((b): DAP.Breakpoint => {
       const found = this.symbols.addressesFor(file, b.line);
-      if (!found) return { verified: false, message: 'The symbol file has no code for this line.' };
+      if (!found) return { verified: false, message: t('The symbol file has no code for this line.') };
       try {
-        const extra = this.conditions(b);
+        const extra = parseConditions(b, this.symbols.labels);
         specs.push(...found.addrs.map((addr) => ({ addr, ...extra })));
       } catch (e) {
         return { verified: false, line: found.line, message: (e as Error).message };
@@ -263,7 +265,7 @@ export class DebugSession {
     const result = a.breakpoints.map((b): DAP.Breakpoint => {
       const addr = (Number(b.instructionReference) + (b.offset ?? 0)) & 0xffff;
       try {
-        specs.push({ addr, ...this.conditions(b) });
+        specs.push({ addr, ...parseConditions(b, this.symbols.labels) });
         return { verified: true, instructionReference: ref(addr) };
       } catch (e) {
         return { verified: false, message: (e as Error).message };
@@ -272,20 +274,6 @@ export class DebugSession {
     this.instructionBreakpoints = specs;
     await this.applyBreakpoints();
     return result;
-  }
-
-  private conditions(b: { condition?: string; hitCondition?: string; logMessage?: string }): Omit<BreakpointSpec, 'addr'> {
-    const out: Omit<BreakpointSpec, 'addr'> = {};
-    if (b.condition?.trim()) out.condition = this.parse(b.condition);
-    if (b.hitCondition?.trim()) {
-      const m = /^\s*(>=|%)?\s*(\d+)\s*$/.exec(b.hitCondition);
-      if (!m || !Number(m[2])) throw new Error('Hit count: 5 (from the fifth time on) or % 50 (every fiftieth time).');
-      out.hit = m[1] === '%' ? { every: Number(m[2]) } : { from: Number(m[2]) };
-    }
-    if (b.logMessage) {
-      out.log = b.logMessage.split(/(\{[^}]*\})/).filter(Boolean).map((p) => (/^\{.*\}$/.test(p) ? this.parse(p.slice(1, -1)) : p));
-    }
-    return out;
   }
 
   private parse(text: string): Expr {
@@ -365,9 +353,9 @@ export class DebugSession {
       ...['a', 'x', 'y'].map((n) => variable(n.toUpperCase(), `$${hex(r[n], 2)} (${r[n]})`)),
       variable('SP', '$' + hex(r.sp, 2), { memoryReference: ref(0x100 + r.sp) }),
       variable('P', `$${hex(r.p, 2)} ${flags(r.p)}`),
-      variable('Raster line', String(r.rasterLine), readOnly),
-      variable('Cycle in line', String(r.rasterCycle), readOnly),
-      variable('Total cycles', String(cycles), readOnly),
+      variable(t('Raster line'), String(r.rasterLine), readOnly),
+      variable(t('Cycle in line'), String(r.rasterCycle), readOnly),
+      variable(t('Total cycles'), String(cycles), readOnly),
     ];
   }
 
@@ -381,8 +369,7 @@ export class DebugSession {
       name: v.name, value: v.value, type: '$' + hex(v.addr, 4), variablesReference: 0, memoryReference: ref(v.addr), presentationHint: { attributes: ['readOnly'] },
     });
     if (scope === SCOPE.sprites) return vic.sprites.map(show);
-    const on = vic.sprites.filter((v) => v.value.startsWith('on')).length;
-    return [...vic.general.map(show), { name: 'Sprites', value: `${on} on`, variablesReference: SCOPE.sprites }];
+    return [...vic.general.map(show), { name: 'Sprites', value: t('{0} on', vic.spritesOn), variablesReference: SCOPE.sprites }];
   }
 
   /** For the values at the end of the line: registers and the byte at each label. */
@@ -411,18 +398,18 @@ export class DebugSession {
 
   private async setVariable(a: DAP.SetVariableArguments): Promise<{ value: string }> {
     const value = parseNumber(a.value);
-    if (value === undefined) throw new Error(`Not a number: ${a.value} (allowed: $FF, 0xFF, %1010, 255)`);
+    if (value === undefined) throw new Error(t('Not a number: {0} (allowed: $FF, 0xFF, %1010, 255)', a.value));
     if (a.variablesReference === SCOPE.registers) {
       const name = a.name.toLowerCase();
-      if (!REGISTERS.includes(name)) throw new Error(`${a.name} cannot be changed.`);
-      if (value > (name === 'pc' ? 0xffff : 0xff)) throw new Error(`${a.value} does not fit into ${a.name}.`);
+      if (!REGISTERS.includes(name)) throw new Error(t('{0} cannot be changed.', a.name));
+      if (value > (name === 'pc' ? 0xffff : 0xff)) throw new Error(t('{0} does not fit into {1}.', a.value, a.name));
       await this.target.request({ op: 'register', name, value });
       this.state = null;
       return { value: (await this.registers()).find((v) => v.name === a.name)!.value };
     }
-    if (value > 0xff) throw new Error(`${a.value} does not fit into a byte.`);
+    if (value > 0xff) throw new Error(t('{0} does not fit into a byte.', a.value));
     const addr = this.symbols.labels.get(a.name);
-    if (addr === undefined) throw new Error(`Unknown symbol: ${a.name}`);
+    if (addr === undefined) throw new Error(t('Unknown symbol: {0}', a.name));
     await this.write(addr, Uint8Array.of(value));
     return { value: this.cell(a.name, addr, await this.memory()).value };
   }
@@ -437,12 +424,12 @@ export class DebugSession {
       return { result: v.value, variablesReference: 0, memoryReference: v.memoryReference };
     }
     if (addr === undefined && !text.startsWith('#')) return this.compute(text);
-    if (addr === undefined) throw new Error(`Unknown: ${text}`);
+    if (addr === undefined) throw new Error(t('Unknown: {0}', text));
     if (text.startsWith('#')) return { result: `$${hex(addr, 2)} (${addr})`, variablesReference: 0 };
-    if (addr > 0xffff) throw new Error(`Outside of memory: ${text}`);
+    if (addr > 0xffff) throw new Error(t('Outside of memory: {0}', text));
     const mem = await this.memory();
     const word = mem[addr] | (mem[(addr + 1) & 0xffff] << 8);
-    return { result: `$${hex(addr, 4)}: $${hex(mem[addr], 2)} (${mem[addr]}), word $${hex(word, 4)}`, variablesReference: 0, memoryReference: ref(addr) };
+    return { result: `$${hex(addr, 4)}: $${hex(mem[addr], 2)} (${mem[addr]}), ${t('word')} $${hex(word, 4)}`, variablesReference: 0, memoryReference: ref(addr) };
   }
 
   private async compute(text: string): Promise<DAP.EvaluateResponse['body']> {
