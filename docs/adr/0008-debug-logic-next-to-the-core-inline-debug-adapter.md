@@ -35,4 +35,7 @@ runtime dependency.
   show wrong frames.
 - While debugging, the C64 also runs in a hidden tab, in larger steps.
 - The controller evaluates conditions and logpoints; the adapter sends them already parsed.
+- BASIC works in the same way: one breakpoint at the place in the ROM that every statement passes, and the controller compares the
+  pointer to the text ([`interpreter.ts`](../../src/debug/interpreter.ts)). This depends on addresses of each ROM, and other
+  ROMs or BASIC extensions do not stop.
 - Follow-up: watchpoints; the same for the Amiga is ADR-EMU-0012.

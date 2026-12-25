@@ -123,6 +123,33 @@ function lineOf(text: string, version: Version, mistake: (message: string) => vo
 }
 
 interface Keyword { bytes: number[]; length: number }
+/** The variables in a line of the source, with their places: for the values behind it and on hover. */
+export function variablesInLine(source: string, version: Version): { name: string; at: number; array: boolean }[] {
+  const text = /[a-z]/.test(source.replace(/"[^"]*"?|\{[^}]*\}/g, '')) ? source : source.toLowerCase();
+  const out: { name: string; at: number; array: boolean }[] = [];
+  let quoted = false, data = false, fn = false;
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '"') quoted = !quoted;
+    if (text[i] === ':') data = false;
+    const keyword: Keyword | undefined = quoted || data ? undefined : keywordAt(text, i, version);
+    if (keyword) {
+      if (keyword.bytes[0] === REM) break;
+      data = keyword.bytes[0] === DATA;
+      fn = text.startsWith('fn', i);
+      i += keyword.length;
+      continue;
+    }
+    if (quoted || data || !/[a-z]/i.test(text[i])) { i++; continue; }
+    const at = i;
+    // A keyword ends the name, as in "ifathen".
+    do i++; while (/[a-z0-9]/i.test(text[i] ?? '') && !keywordAt(text, i, version));
+    if (/[$%]/.test(text[i] ?? '')) i++;
+    if (!fn) out.push({ name: source.slice(at, i), at, array: text[i] === '(' });
+    fn = false;
+  }
+  return out;
+}
+
 function keywordAt(text: string, at: number, version: Version): Keyword | undefined {
   if (text[at] === '?') return { bytes: [PRINT], length: 1 };
   if (!/[a-z+\-*/^>=<↑]/.test(text[at])) return undefined;

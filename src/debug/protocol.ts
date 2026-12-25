@@ -4,6 +4,7 @@ import type { MachineKind, VideoChip } from '../core/libretro/machines';
 import type { Instruction } from './disasm6502';
 import type { ScriptFailure, ScriptStep } from '../test/script';
 import type { Expr } from './expression';
+import type { Interpreter } from './interpreter';
 
 export type StepMode = 'in' | 'over' | 'out';
 
@@ -53,13 +54,15 @@ export type DebugRequest =
    */
   | { op: 'sections'; signatures: Signature[]; running?: boolean }
   | { op: 'located' }
+  /** A program in BASIC from the next one on: breakpoints within its text mean the statement there. */
+  | { op: 'basic'; program: BasicProgram | null }
   | { op: 'continue' }
   | { op: 'pause' }
   /**
    * range: current source line, otherwise a single instruction is executed.
    * code: areas with source; with "in", subroutines outside of them are stepped over.
    */
-  | { op: 'step'; mode: StepMode; range?: [number, number]; code?: [number, number][] }
+  | { op: 'step'; mode: StepMode; range?: [number, number]; code?: [number, number][]; /** range is a line of BASIC */ basic?: boolean }
   /**
    * Steps of a test. They start with the next program, at its entry or once it is loaded; now: at the
    * current place.
@@ -75,7 +78,7 @@ export type DebugRequest =
   | { op: 'evaluate'; list: Expr[] }
   /** starts: places before addr where an instruction is known to begin. Answer: DisassembledCode */
   | { op: 'disassemble'; addr: number; offset: number; count: number; starts?: number[] }
-  | { op: 'write'; addr: number; data: Uint8Array }
+  | { op: 'write'; addr: number; data: Uint8Array; bank?: MemoryBank }
   | { op: 'register'; name: string; value: number };
 
 /** undefined: outside of the address space */
@@ -107,6 +110,8 @@ export interface DebugState {
   registers: Registers;
   cycles: number;
   calls: CallFrame[];
+  /** BASIC is running: where, then the GOSUBs that led there. */
+  basic?: BasicPlace[];
   /** Video chips of the computer. */
   chips: VideoChip[];
   /**
@@ -115,6 +120,12 @@ export interface DebugState {
    */
   test?: { line: number; before: boolean; callSp?: number };
 }
+
+/** first, last: where its text is. */
+export interface BasicProgram { interpreter: Interpreter; first: number; last: number }
+
+/** A place in a program in BASIC: number of the line, address in its text. */
+export interface BasicPlace { number: number; text: number }
 
 /** How the debug adapter sees the emulator, be it the tab or the headless core. */
 export interface DebugTarget {

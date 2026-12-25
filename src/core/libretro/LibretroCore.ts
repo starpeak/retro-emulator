@@ -116,7 +116,7 @@ const REGISTERS: Record<string, string[]> = {
 };
 const NOWHERE = 0xffffffff;
 const MAX_TEXT = 256;
-const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6 };
+const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6, ram0: 7, ram1: 8 };
 
 /** LED numbers of VICE. PUAE also uses 1 for the drives. */
 export const LED = { POWER: 0, DRIVE: 1, TAPE: 2 } as const;

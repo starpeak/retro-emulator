@@ -18,6 +18,7 @@ class InlineAdapter implements vscode.DebugAdapter {
   readonly onDidSendMessage = this.output.event;
   private readonly target: PanelTarget;
   private readonly session: DebugSession;
+  private disassembly: NodeJS.Timeout | undefined;
 
   constructor(extensionUri: vscode.Uri) {
     this.target = new PanelTarget(EmulatorPanel.show(extensionUri, true));
@@ -25,7 +26,7 @@ class InlineAdapter implements vscode.DebugAdapter {
       this.target,
       (m) => this.output.fire(m),
       async (file) => vscode.workspace.fs.readFile(vscode.Uri.file(file)),
-      showDisassembly
+      () => this.showDisassembly()
     );
   }
 
@@ -33,18 +34,20 @@ class InlineAdapter implements vscode.DebugAdapter {
     void this.session.handle(message as Parameters<DebugSession['handle']>[0]);
   }
 
+  /** When the computer stops without source (KERNAL, foreign program), VS Code itself shows nothing. */
+  private showDisassembly(): void {
+    if (vscode.window.tabGroups.all.some((g) => g.activeTab?.label === 'Disassembly')) return;
+    // Wait a moment: the command needs the selected stack frame. Not beyond the session, or it covers the source of the next one.
+    clearTimeout(this.disassembly);
+    this.disassembly = setTimeout(() => void vscode.commands.executeCommand('debug.action.openDisassemblyView').then(undefined, () => {}), 200);
+  }
+
   dispose(): void {
+    clearTimeout(this.disassembly);
     void this.target.request({ op: 'detach' }).catch(() => {});
     this.target.dispose();
     this.output.dispose();
   }
-}
-
-/** When the computer stops without source (KERNAL, foreign program), VS Code itself shows nothing. */
-function showDisassembly(): void {
-  if (vscode.window.tabGroups.all.some((g) => g.activeTab?.label === 'Disassembly')) return;
-  // Wait a moment: the command needs the selected stack frame.
-  setTimeout(() => void vscode.commands.executeCommand('debug.action.openDisassemblyView').then(undefined, () => {}), 200);
 }
 
 /** The built program for a source file. */

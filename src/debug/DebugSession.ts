@@ -10,12 +10,14 @@ import { parseTestFile, type Step } from '../test/format';
 import { describeFormatError, describeState, type TestEvent } from '../test/runner';
 import type { ScriptFailure } from '../test/script';
 import { describeAccess } from './access';
+import { basicProgram, BasicTable, conditionsFromBasic, fromBasic } from './basicProgram';
 import { ACCESS_NAMES, parseConditions } from './conditions';
 import { bytesOf, cpuOf, MOS6502, numberFrom, sized, type Cpu, type Size } from './cpu';
 import { bytesFrom, find, isScalar, load, numberOf, open, partsOf, show, type Cell } from './ctypes';
 import { hex, type Instruction } from './disasm6502';
 import { parseExpression, type Expr } from './expression';
 import type { Level } from './frames';
+import { areaOf, elementOf, floatBytes, floatFrom, indexText, integerFrom, shortName, SIZE, variablesIn, type Variable } from './interpreter';
 import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, Entries, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
@@ -37,9 +39,11 @@ export const TEST_EVENT = 'retroEmulator.test';
 const TEST_FRAME = 1000;
 
 const THREAD = 1;
-const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5 };
+const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5, basic: 6 };
 /** From here on: locals, structures and arrays of a C program, valid until it continues. */
 const FIRST_PART = 1000;
+/** From here on: arrays of BASIC. */
+const FIRST_ARRAY = 1_000_000;
 /** Longer arrays are opened in pieces. */
 const PAGE = 100;
 
@@ -49,6 +53,9 @@ interface Parts { count: number; items(start?: number, count?: number): Promise<
 const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
+
+/** Text of the computer as in a listing, control codes as {$93}. */
+const fromPetscii = (bytes: Uint8Array) => Array.from(bytes, (b) => (b >= 0x41 && b <= 0x5a ? String.fromCharCode(b + 0x20) : b >= 0xc1 && b <= 0xda ? String.fromCharCode(b - 0x80) : b >= 0x20 && b <= 0x5f ? String.fromCharCode(b) : b === 0xff ? '~' : `{$${hex(b, 2).toLowerCase()}}`)).join('');
 
 /** $FF, 0xFF, #$FF, %1010 or decimal. */
 export function parseNumber(text: string): number | undefined {
@@ -73,6 +80,9 @@ export function entryPoint(prg: Uint8Array): number | undefined {
 export class DebugSession {
   private seq = 1;
   private cpu: Cpu = MOS6502;
+  /** the program that was launched, if it is one in BASIC with its source */
+  private basic: (() => BasicTable | undefined) | undefined;
+  private basicArrays: Variable[] = [];
   private symbols = new SymbolTable();
   /** Numbers of breakpoints, to report later that they are in place. */
   private readonly ids = new WeakMap<object, number>();
@@ -255,6 +265,7 @@ export class DebugSession {
         return {
           body: {
             scopes: [
+              ...(this.symbols instanceof BasicTable ? [{ name: t('BASIC variables'), presentationHint: 'locals', variablesReference: SCOPE.basic, expensive: false }] : []),
               ...(level ? [{ name: t('Locals'), presentationHint: 'locals', variablesReference: this.keep({ count: level.variables.length, items: async () => this.locals((await this.level(a.frameId)) ?? level) }), expensive: false }] : []),
               { name: t('Registers'), presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
               ...(this.symbols.labels.size ? [{ name: t('Symbols'), variablesReference: SCOPE.symbols, expensive: false }] : []),
@@ -267,6 +278,7 @@ export class DebugSession {
         return { body: { variables: await this.variables(a.variablesReference, a.start, a.count) } };
       case 'setVariable': return { body: await this.setVariable(a) };
       case 'inlineValues': return { body: await this.inlineValues(a.expressions) }; // our own request, see editor.ts
+      case 'basicValues': return { body: await this.basicValues(a.names) }; // our own request, see editor.ts
       case 'cValues': return { body: await this.cValues(a.frameId, a.names) }; // our own request, see editor.ts
       case 'evaluate': return { body: await this.evaluate(a.expression, a.frameId) };
       case 'continue':
@@ -302,8 +314,11 @@ export class DebugSession {
       args.program = program;
       args.symbols ??= manifest?.symbols;
       const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
-      this.cpu = cpuOf(computerFor(path.basename(program), data, manifest).machine);
-      this.programStart = /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
+      const computer = computerFor(path.basename(program), data, manifest);
+      this.cpu = cpuOf(computer.machine);
+      const basic = !args.symbols && !args.test && !findSymbolFile(program) ? () => basicProgram(program, fs.readFileSync(program), computer) : undefined;
+      if (basic?.()) this.basic = basic;
+      this.programStart = !this.basic && /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
       if (args.stopOnEntry || args.test) {
         this.entry = this.programStart;
       }
@@ -311,6 +326,7 @@ export class DebugSession {
     const machine = (await this.target.request({ op: 'attach' })) as AttachedTo;
     if (!launch && machine) this.cpu = cpuOf(machine);
     this.readSymbols();
+    if (args.stopOnEntry && this.symbols instanceof BasicTable) this.entry = this.symbols.basic.first;
     if (args.stopOnEntry && this.entry === undefined && !this.symbols.sections.length) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
     if (args.test && this.symbols.complete) await this.sendTest(); // reports unknown labels before anything starts
     if (!launch && this.symbols.sections.length) {
@@ -379,6 +395,12 @@ export class DebugSession {
   }
 
   private readSymbols(): void {
+    const basic = this.basic?.();
+    if (basic) {
+      this.symbols = basic;
+      this.log(t('BASIC: {0} lines with source.', basic.ranges.length));
+      return;
+    }
     const file = this.args.symbols ?? (this.args.program && findSymbolFile(this.args.program));
     if (!file) this.symbols = new SymbolTable([], [], { cpu: this.cpu });
     if (!file) { this.log(t('No symbol file found: breakpoints only in the disassembly.')); return; }
@@ -393,6 +415,7 @@ export class DebugSession {
   private async run(): Promise<void> {
     const parts = this.launched && this.symbols.sections.length > 0;
     if (parts) await this.target.request({ op: 'sections', signatures: this.symbols.signatures });
+    if (this.launched) await this.target.request({ op: 'basic', program: this.symbols instanceof BasicTable ? this.symbols.basic : null });
     if (this.launched) await this.target.load(this.args.program!, this.args.configuration);
     await this.applyBreakpoints(parts ? undefined : this.entry ?? null);
   }
@@ -491,6 +514,12 @@ export class DebugSession {
       try {
         // In C a variable may be somewhere else at every address.
         const { labels, constants, cpu, program } = this.symbols;
+        if (this.symbols instanceof BasicTable) {
+          const values = new Map<string, Expr>();
+          const conditions = conditionsFromBasic(b, values);
+          specs.push(...found.addrs.map((addr) => ({ addr, ...parseConditions(conditions, { labels, cpu, values }) })));
+          return { id, verified: true, line: found.line };
+        }
         specs.push(...found.addrs.map((addr) => ({ addr, ...parseConditions(b, { labels, constants, cpu, values: program?.formulas(addr) }) })));
       } catch (e) {
         return { id, verified: false, line: found.line, message: (e as Error).message };
@@ -526,11 +555,13 @@ export class DebugSession {
     this.state = null;
     this.levels = [];
     this.parts = [];
+    this.basicArrays = [];
   }
 
   private async step(mode: StepMode, a: { granularity?: DAP.SteppingGranularity }): Promise<{ after: () => void }> {
-    const { pc } = (await this.current()).registers;
-    const line = a.granularity === 'instruction' ? undefined : this.symbols.lineAt(pc);
+    const { registers: { pc }, basic } = await this.current();
+    const place = this.symbols instanceof BasicTable && basic ? this.symbols.lineOf(basic[0]) : undefined;
+    const line = a.granularity === 'instruction' ? undefined : place ?? this.symbols.lineAt(pc);
     this.resumed();
     // After a short step the stop must be reported only after the response.
     const held: DAP.ProtocolMessage[] = [];
@@ -541,6 +572,7 @@ export class DebugSession {
         op: 'step', mode,
         range: line && [line.start, line.end],
         code: line && this.symbols.code(),
+        basic: place !== undefined && line === place,
       });
     } finally {
       this.emit = emit;
@@ -559,7 +591,16 @@ export class DebugSession {
   }
 
   private async stackTrace(a: DAP.StackTraceArguments): Promise<{ body: unknown; after: () => void }> {
-    const { registers, calls, test } = await this.current();
+    const { registers, calls, test, basic } = await this.current();
+    if (this.symbols instanceof BasicTable && basic) {
+      const { symbols } = this;
+      const frames = basic.map((place, i): DAP.StackFrame => {
+        const line = symbols.lineOf(place);
+        return { id: i + 1, name: t('Line {0}', place.number), line: line?.line ?? 0, column: line ? 1 : 0, source: line && { name: path.basename(line.file), path: line.file }, instructionPointerReference: ref(registers.pc) };
+      });
+      const from = a.startFrame ?? 0;
+      return { body: { stackFrames: frames.slice(from, from + (a.levels || frames.length)), totalFrames: frames.length }, after: () => {} };
+    }
     const { program } = this.symbols;
     // Per frame: the instruction and the routine it is in (target of the JSR that led there). C tells more about its functions.
     const places: { addr: number; routine?: number; level?: Level }[] = program && test?.callSp === undefined
@@ -612,6 +653,77 @@ export class DebugSession {
       readOnly(t('Cycle in line'), String(r.rasterCycle)),
       readOnly(t('Total cycles'), String(cycles)),
     ];
+  }
+
+  // --- Variables of BASIC
+
+  private async basicVariables(): Promise<Variable[]> {
+    if (!(this.symbols instanceof BasicTable)) return [];
+    const { variables, bank } = this.symbols.interpreter;
+    const area = areaOf(await this.read(variables, 6));
+    const len = area.end - area.start;
+    return len > 0 && area.end <= this.cpu.memory ? variablesIn((await this.target.request({ op: 'read', addr: area.start, len, bank })) as Uint8Array, area) : [];
+  }
+
+  private async basicValue(kind: Variable['kind'], at: number): Promise<string> {
+    const { bank } = (this.symbols as BasicTable).interpreter;
+    const read = (addr: number, len: number) => this.target.request({ op: 'read', addr, len, bank }) as Promise<Uint8Array>;
+    const bytes = await read(at, SIZE[kind]);
+    if (kind === 'integer') return String(integerFrom(bytes));
+    if (kind === 'number') return String(Number(floatFrom(bytes).toPrecision(9)));
+    const addr = bytes[1] | (bytes[2] << 8);
+    const text = bytes[0] ? await read(addr, Math.min(bytes[0], this.cpu.memory - addr)) : new Uint8Array();
+    return `"${fromPetscii(text)}"`;
+  }
+
+  private async basicVariable(v: Variable): Promise<DAP.Variable> {
+    const readOnly = { presentationHint: { attributes: ['readOnly'] } };
+    if (!v.array) return { name: v.name, value: await this.basicValue(v.kind, v.at), evaluateName: v.name, variablesReference: 0, ...(v.kind === 'text' && readOnly) };
+    const { sizes, count } = v.array;
+    const reference = FIRST_ARRAY + this.basicArrays.push(v) - 1;
+    return { name: `${v.name}(${sizes.map((n) => n - 1).join(',')})`, value: t('{0} elements', count), variablesReference: reference, ...(count > PAGE && { indexedVariables: count }), ...readOnly };
+  }
+
+  private async basicElements(v: Variable, start = 0, count = v.array!.count): Promise<DAP.Variable[]> {
+    const indices = Array.from({ length: Math.min(count, v.array!.count - start) }, (_, i) => start + i);
+    return Promise.all(indices.map(async (i) => {
+      const name = v.name + indexText(v.array!.sizes, i);
+      return { name, value: await this.basicValue(v.kind, v.at + i * SIZE[v.kind]), evaluateName: name, variablesReference: 0, ...(v.kind === 'text' && { presentationHint: { attributes: ['readOnly'] } }) };
+    }));
+  }
+
+  /** A variable or an element such as a(i,3); undefined: something else. */
+  private async basicPlace(text: string): Promise<Variable | undefined> {
+    const [, name, indices] = /^([a-z][a-z0-9]*[$%]?)\s*(?:\((.*)\))?$/i.exec(text.trim()) ?? [];
+    if (!name) return undefined;
+    const found = (await this.basicVariables()).find((v) => v.name === shortName(name) && (v.array !== undefined) === (indices !== undefined));
+    if (!found) throw new Error(t('The variable {0} does not exist yet.', name));
+    if (indices === undefined) return found;
+    const values = new Map<string, Expr>();
+    const at = elementOf(found, (await this.compute(indices.split(',').map((e) => this.parse(fromBasic(e, values), values)))).map(Math.floor));
+    if (at === undefined) throw new Error(t('There is no element {0}.', text.trim()));
+    return { name: text.trim(), kind: found.kind, at };
+  }
+
+  private async basicValues(names: string[]): Promise<Record<string, string>> {
+    const all = await this.basicVariables();
+    const values: Record<string, string> = {};
+    for (const name of names) {
+      const v = all.find((x) => !x.array && x.name === shortName(name));
+      if (v) values[name] = await this.basicValue(v.kind, v.at);
+    }
+    return values;
+  }
+
+  private async changeBasic(v: Variable, text: string): Promise<{ value: string }> {
+    const value = parseNumber(text) ?? (text.trim() ? Number(text) : NaN);
+    if (v.kind === 'text') throw new Error(t('{0} cannot be changed.', v.name));
+    if (Number.isNaN(value)) throw new Error(t('Not a number: {0}', text));
+    const fits = v.kind === 'number' || (Number.isInteger(value) && value >= -32768 && value <= 32767);
+    const data = !fits ? undefined : v.kind === 'number' ? floatBytes(value) : Uint8Array.of((value >> 8) & 255, value & 255);
+    if (!data) throw new Error(t('{0} does not fit into {1}.', text, v.name));
+    await this.target.request({ op: 'write', addr: v.at, data, bank: (this.symbols as BasicTable).interpreter.bank });
+    return { value: await this.basicValue(v.kind, v.at) };
   }
 
   // --- Variables of C
@@ -723,6 +835,9 @@ export class DebugSession {
     const parts = this.parts[scope - FIRST_PART];
     if (parts) return Promise.all((await parts.items(start, count)).map((i) => this.variable(i)));
     if (scope === SCOPE.registers) return this.registers();
+    if (scope === SCOPE.basic) return Promise.all((await this.basicVariables()).map((v) => this.basicVariable(v)));
+    const array = this.basicArrays[scope - FIRST_ARRAY];
+    if (array) return this.basicElements(array, start, count);
     if (scope === SCOPE.symbols) return this.symbolValues();
     const { chips } = await this.current();
     const chip = scope === SCOPE.video2 ? chips[1] : chips[0];
@@ -767,6 +882,7 @@ export class DebugSession {
   }
 
   private async setVariable(a: DAP.SetVariableArguments): Promise<{ value: string }> {
+    if (a.variablesReference === SCOPE.basic || a.variablesReference >= FIRST_ARRAY) return this.changeBasic((await this.basicPlace(a.name))!, a.value);
     const item = await this.item(a.variablesReference, a.name);
     if (item) {
       await this.change(item, a.value);
@@ -798,6 +914,12 @@ export class DebugSession {
   private async evaluate(expression: string, frameId?: number): Promise<DAP.EvaluateResponse['body']> {
     const text = expression.trim();
     const values = new Map<string, Expr>();
+    if (this.symbols instanceof BasicTable && parseNumber(text) === undefined) {
+      const v = await this.basicPlace(text);
+      if (v) return { result: v.array ? t('{0} elements', v.array.count) : await this.basicValue(v.kind, v.at), variablesReference: 0 };
+      const e = this.parse(fromBasic(text, values), values);
+      return { result: String(Number((await this.compute([e]))[0].toPrecision(9))), variablesReference: 0 };
+    }
     if (this.symbols.program) {
       const name = this.named(await this.level(frameId));
       const cell = /^\d/.test(text) ? undefined : await find(text, name, this.read);

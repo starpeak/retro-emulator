@@ -2,9 +2,9 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { dialectOf, isText, tokenize } from './basic';
+import { dialectOf, isText, tokenize, type Dialect } from './basic';
 import { computerFor } from './core/libretro/machines';
-import { MANIFEST, resolveProgram } from './manifest';
+import { MANIFEST, readManifest, resolveProgram } from './manifest';
 import { KICKASS } from './toolchain';
 
 export const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
@@ -54,6 +54,15 @@ export function planFor(file: string, configuration?: string): Plan | undefined 
       return { code: built.mistakes.length ? 1 : 0, output: built.mistakes.map((m) => `${path.basename(source)}:${m.line}: error: ${m.message}\n`).join('') };
     },
   };
+}
+
+/** Which BASIC a source file is written in. */
+export function dialectFor(file: string): Dialect | undefined {
+  try {
+    return dialectOf(computerFor(path.basename(file).replace(/\.bas$/i, '.prg'), undefined, readManifest(path.dirname(file))));
+  } catch { // a mistake in the retro.json is reported when the program starts
+    return undefined;
+  }
 }
 
 /** last: the key of the last build of this program, if that was us. edited: sources that have certainly changed by hand. */

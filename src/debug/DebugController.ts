@@ -6,7 +6,8 @@ import type { MemoryAccess, Registers } from '../core/EmulatorCore';
 import { sized } from './cpu';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
-import type { BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, Entries, Signature, StepMode, StopCause } from './protocol';
+import { basicPlaces, isReady, numberIn, statementAt } from './interpreter';
+import type { BasicProgram, BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, Entries, Signature, StepMode, StopCause } from './protocol';
 
 /** Single steps per frame before the caller gets control again. */
 const STEP_BUDGET = 20000;
@@ -21,6 +22,8 @@ interface Goal {
   mode: StepMode;
   range?: [number, number];
   code?: [number, number][];
+  /** GOSUBs at the start of a step in BASIC. */
+  basic?: number;
   /** At full speed to this address, but only at the same stack depth (recursion). */
   until?: { pc: number; sp: number };
 }
@@ -47,6 +50,9 @@ export class DebugController {
   private logged: { addr: number; text: string }[] = [];
   private dropped = 0;
   private entry: number | undefined;
+  private basic: BasicProgram | null = null;
+  /** The stack pointer at the last statement of BASIC: above it are its GOSUBs and loops. */
+  private basicSp = 0xff;
   private goal: Goal | null = null;
   private steps: ScriptStep[] | null = null;
   private breakLines: ReadonlySet<number> = new Set();
@@ -70,6 +76,8 @@ export class DebugController {
       if (core.canDebug) core.setBreakpoint(b.addr);
     }
     if (this.entry !== undefined && core.canDebug) core.setBreakpoint(this.entry);
+    if (this.basic && core.canDebug) core.setBreakpoint(this.basic.interpreter.statement);
+    this.basicSp = 0xff;
     for (const b of this.data) b.hits = 0;
     this.watching = false;
     this.access = undefined;
@@ -152,6 +160,7 @@ export class DebugController {
         this.setBreakpoints([], null, [], null);
         this.setUntil(undefined);
         this.goal = null;
+        this.setBasic(null);
         this.endScript();
         this.sections = [];
         this.lookForSections();
@@ -165,6 +174,7 @@ export class DebugController {
         this.lookForSections();
         if (!req.running || !this.core?.canDebug) return;
         return this.sections.map((s) => this.findEntries(s));
+      case 'basic': return this.setBasic(req.program);
       case 'located':
         if (this.locating) this.locating = 'located';
         return;
@@ -196,7 +206,7 @@ export class DebugController {
         const core = this.running();
         return core.cpu.disassemble(core, req.addr, req.offset, req.count, req.starts);
       }
-      case 'write': return this.running().writeMemory(req.addr, req.data, 'cpu');
+      case 'write': return this.running().writeMemory(req.addr, req.data, req.bank ?? 'cpu');
       case 'register':
         this.halted().writeRegister(req.name, req.value);
         return;
@@ -222,7 +232,7 @@ export class DebugController {
       if (this.stopped) return true;
     }
     for (;;) {
-      if (this.goal && !this.goal.until) {
+      if (this.goal && !this.goal.until && this.goal.basic === undefined) {
         this.advance(this.goal);
         if (this.stopped || this.isLocating) return true;
         if (this.goal && !this.goal.until) return false; // rest with the next frame
@@ -324,9 +334,42 @@ export class DebugController {
     this.emit({ event: 'continued' });
   }
 
-  private step(req: { mode: StepMode; range?: [number, number]; code?: [number, number][] }): void {
+  private setBasic(program: BasicProgram | null): void {
+    const old = this.basic?.interpreter.statement;
+    this.basic = program;
+    if (!this.core?.canDebug) return;
+    if (old !== undefined && !this.wanted(old)) this.core.clearBreakpoint(old);
+    if (program) this.core.setBreakpoint(program.interpreter.statement);
+  }
+
+  /** The interpreter begins a statement. Outside of the program it is a command that somebody typed. */
+  private statement(): boolean {
+    const { core, basic, goal } = this;
+    const text = statementAt(core!, basic!);
+    if (text === undefined) return false;
+    this.basicSp = core!.readRegisters().sp;
+    if (text === this.entry) { this.entry = undefined; this.stop('entry'); return true; }
+    const b = this.user.get(text);
+    if (this.access || (b && this.hits(b))) { this.stop('breakpoint'); return true; }
+    if (goal?.basic === undefined) return false;
+    const depth = this.gosubs();
+    if (goal.mode === 'out' ? depth >= goal.basic : (goal.mode === 'over' && depth > goal.basic) || (depth === goal.basic && inside(text, goal.range!) && text !== goal.range![0])) return false;
+    this.stop('step');
+    return true;
+  }
+
+  private gosubs(): number { return (basicPlaces(this.core!, this.basic!, this.basicSp)?.length ?? 1) - 1; }
+
+  private step(req: { mode: StepMode; range?: [number, number]; code?: [number, number][]; basic?: boolean }): void {
     this.halted();
     if (this.script?.isParked) { this.stepScript(req.mode); return; }
+    if (req.basic && this.basic) {
+      const depth = this.gosubs();
+      if (req.mode === 'out' && !depth) throw new Error(t('There is no return to a caller on the stack.'));
+      this.goal = { mode: req.mode, range: req.range, basic: depth };
+      this.stopped = false; // runFrame does the rest
+      return;
+    }
     this.goal = { mode: req.mode, range: req.range, code: req.code };
     if (req.mode === 'out') {
       const core = this.core!;
@@ -384,6 +427,7 @@ export class DebugController {
 
   private checkBreakpoint(pc: number): boolean {
     if (this.loading && pc === this.start) this.dataReady();
+    if (this.basic && pc === this.basic.interpreter.statement && this.statement()) return true;
     if (pc === this.entry) {
       this.entry = undefined;
       if (!this.user.has(pc)) this.core!.clearBreakpoint(pc);
@@ -442,7 +486,7 @@ export class DebugController {
     if (!b.log) return true;
     if (this.logged.length >= LOG_LIMIT) this.dropped++;
     else {
-      const show = (v: number) => (v < 0 ? String(v) : sized(v, v > 0xff ? 2 : 1));
+      const show = (v: number) => (this.basic ? String(Number(v.toPrecision(9))) : v < 0 ? String(v) : sized(v, v > 0xff ? 2 : 1));
       this.logged.push({ addr: access?.pc ?? b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
     }
     return false;
@@ -450,7 +494,7 @@ export class DebugController {
 
   private evaluate(e: Expr, reg: (name: string) => number): number {
     const core = this.running();
-    return evaluateExpression(e, { reg, read: (a, len) => core.readMemory(a, len) }, core.cpu);
+    return evaluateExpression(e, { reg, read: (a, len) => core.readMemory(a, len), variable: (name) => (this.basic ? numberIn(core, this.basic.interpreter, name) : 0) }, core.cpu);
   }
 
   private flushLog(): void {
@@ -498,7 +542,7 @@ export class DebugController {
   }
 
   private wanted(addr: number): boolean {
-    return this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr || this.watched.has(addr) || (this.loading !== null && this.start === addr);
+    return this.basic?.interpreter.statement === addr || this.user.has(addr) || this.entry === addr || this.goal?.until?.pc === addr || this.watched.has(addr) || (this.loading !== null && this.start === addr);
   }
 
   private state(): DebugState {
@@ -506,7 +550,7 @@ export class DebugController {
     const line = this.failedLine ?? this.script?.line;
     const registers = core.readRegisters();
     return {
-      registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips,
+      registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips, basic: this.basic && !isReady(core, this.basic.interpreter, registers.sp) ? basicPlaces(core, this.basic, this.basicSp) : undefined,
       ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp } }),
     };
   }

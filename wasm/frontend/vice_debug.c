@@ -87,8 +87,8 @@ int frontend_debug_hook(unsigned int pc)
    VIC 20 has only that view. */
 static int bank_number(int bank)
 {
-   static const char *const names[] = { "cpu", "ram", "rom", "io", "cart", "vdc" };
-   int n = bank >= 0 && bank < 6 ? mem_bank_from_name(names[bank]) : 0;
+   static const char *const names[] = { "cpu", "ram", "rom", "io", "cart", "vdc", "cpu", "ram00", "ram01" };
+   int n = bank >= 0 && bank < 9 ? mem_bank_from_name(names[bank]) : 0;
    return n < 0 ? 0 : n;
 }
 
@@ -253,7 +253,8 @@ void frontend_debug_set_register(int index, int value)
 double frontend_debug_clock(void) { return (double)maincpu_clk; }
 
 /* bank: 0 = as the CPU sees it, 1 = RAM, 2 = ROM, 3 = I/O, 4 = cartridge, 5 = memory of the VDC (C128), 6 = the
-   registers of the video chip that the CPU cannot read: VDC (C128), CRTC (PET). No side effects. */
+   registers of the video chip that the CPU cannot read: VDC (C128), CRTC (PET), 7 and 8 = the two halves of the RAM (C128).
+   No side effects. */
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;

@@ -8,7 +8,7 @@ export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch'
 
 /** View of memory: cpu = what the CPU sees right now, otherwise the chip itself. vdc: C128, chipregs: registers of
  * the video chip that the CPU cannot read, VDC or CRTC; on the Amiga those of all custom chips. */
-export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc' | 'chipregs';
+export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc' | 'chipregs' | 'ram0' | 'ram1';
 
 /** One access of the CPU to watched memory. old: value before a write; pc: the instruction; size: in bytes. */
 export interface MemoryAccess { addr: number; size: 1 | 2 | 4; write: boolean; value: number; old: number; pc: number }

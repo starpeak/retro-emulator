@@ -6,6 +6,8 @@ import { MOS6502, numberFrom, type Cpu, type Size } from './cpu';
 export type Expr =
   | { t: 'num'; v: number; label?: string }
   | { t: 'reg'; name: string }
+  /** variable of BASIC */
+  | { t: 'var'; name: string }
   | { t: 'mem'; at: Expr; size: Size }
   | { t: 'un'; op: string; a: Expr }
   /** address: written as frame(a5) */
@@ -14,6 +16,7 @@ export type Expr =
 export interface ExprEnv {
   reg(name: string): number;
   read(addr: number, len: number): Uint8Array;
+  variable?(name: string): number;
 }
 
 /** The names that an expression can use; a SymbolTable is one. */
@@ -109,6 +112,7 @@ export function evaluateExpression(e: Expr, env: ExprEnv, cpu: Cpu = MOS6502): n
     switch (x.t) {
       case 'num': return x.v;
       case 'reg': return env.reg(x.name);
+      case 'var': return env.variable?.(x.name) ?? 0;
       case 'mem': {
         const at = bits(wide ? run(x.at) : run(x.at) & 0xffff);
         if (at + x.size <= cpu.memory) return numberFrom(cpu, env.read(at, x.size));

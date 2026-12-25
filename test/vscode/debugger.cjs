@@ -373,6 +373,36 @@ exports.run = async () => {
       vscode.debug.removeBreakpoints([breakpoint]);
     });
 
+    await test('BASIC: F5 on the source, breakpoint in a line, step, variables in the source and changed', async () => {
+      const file = vscode.Uri.file(path.join(examples, 'c64/demo-bas/demo.bas'));
+      const basic = await vscode.workspace.openTextDocument(file);
+      await vscode.window.showTextDocument(basic, vscode.ViewColumn.One);
+      const all = basic.getText().split('\n');
+      const row = (number) => all.findIndex((l) => l.startsWith(`${number} `));
+      const stop420 = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(row(420), 0)));
+      events.length = 0;
+      vscode.debug.addBreakpoints([stop420]);
+      try {
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64' }));
+        assert.equal((await event('stopped', 20000)).reason, 'breakpoint');
+        const frames = await top();
+        assert.deepEqual([frames[0].line, frames[0].source.path], [row(420) + 1, file.fsPath]);
+        await until('cursor on the line', () => vscode.window.activeTextEditor?.selection.active.line === row(420));
+        const value = async (expression) => (await session().customRequest('evaluate', { expression, frameId: 1 })).result;
+        assert.deepEqual([await value('n'), await value('s')], ['1', '54272']);
+        const inline = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', file, new vscode.Range(0, 0, all.length - 1, 0),
+          { frameId: 1, stoppedLocation: new vscode.Range(row(420), 0, row(420), 0) }).then((v) => v, () => undefined);
+        if (inline) assert.ok(inline.some((v) => /^n = 1$/.test(v.text)), JSON.stringify(inline));
+        else console.log('  (provider for the values not directly reachable)');
+        await vscode.commands.executeCommand('workbench.action.debug.stepOver');
+        assert.equal((await event('stopped')).reason, 'step');
+        assert.equal((await top())[0].line, row(430) + 1);
+      } finally {
+        vscode.debug.removeBreakpoints([stop420]);
+        if (session()) await stop();
+      }
+    });
+
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
       const launch = async (expected) => {

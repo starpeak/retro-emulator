@@ -1,6 +1,8 @@
 // Values in the source while debugging: at the end of the line and on hover. Also decides which .asm is for the 68000.
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { variablesInLine } from '../basic';
+import { dialectFor } from '../build';
 import { readManifest } from '../manifest';
 
 const LANGUAGE_68000 = 'asm68k';
@@ -58,6 +60,39 @@ const cValues: vscode.InlineValuesProvider = {
   },
 };
 
+/** VS Code counts .bas to Visual Basic. */
+const BASIC = { language: 'vb', pattern: '**/*.{bas,BAS}' };
+
+const namesInBasic = (document: vscode.TextDocument, line: number) => {
+  const dialect = dialectFor(document.uri.fsPath);
+  return dialect ? variablesInLine(document.lineAt(line).text, dialect.version) : [];
+};
+
+const basicValues: vscode.InlineValuesProvider = {
+  async provideInlineValues(document, viewPort) {
+    const lines = Array.from({ length: Math.min(viewPort.end.line, document.lineCount - 1) - viewPort.start.line + 1 }, (_, i) => viewPort.start.line + i)
+      .map((n) => ({ n, names: [...new Set(namesInBasic(document, n).filter((v) => !v.array).map((v) => v.name))] }));
+    const values = (await vscode.debug.activeDebugSession?.customRequest('basicValues', { names: [...new Set(lines.flatMap((l) => l.names))] }).then((v) => v, () => undefined)) as Record<string, string> | undefined;
+    if (!values) return [];
+    return lines.flatMap(({ n, names }) => {
+      const known = names.filter((name) => values[name] !== undefined);
+      const end = document.lineAt(n).range.end;
+      return known.length ? [new vscode.InlineValueText(new vscode.Range(end, end), known.map((name) => `${name} = ${values[name]}`).join(', '))] : [];
+    });
+  },
+};
+
+const basicHover: vscode.EvaluatableExpressionProvider = {
+  provideEvaluatableExpression(document, position) {
+    const { text } = document.lineAt(position);
+    const found = namesInBasic(document, position.line).find((v) => position.character >= v.at && position.character < v.at + v.name.length);
+    if (!found) return undefined;
+    // An element with simple indices as a whole: a(i,3)
+    const indices = /^\([a-z0-9%, ]*\)/i.exec(text.slice(found.at + found.name.length))?.[0] ?? '';
+    return new vscode.EvaluatableExpression(new vscode.Range(position.line, found.at, position.line, found.at + found.name.length + indices.length));
+  },
+};
+
 /** The extension .asm belongs to the 6502, unless the retro.json next to the file says Amiga. */
 function chooseLanguage(document: vscode.TextDocument): void {
   if (document.uri.scheme !== 'file' || !LANGUAGES.includes(document.languageId) || document.languageId === LANGUAGE_68000) return;
@@ -79,11 +114,15 @@ function lookForProgram(editor: vscode.TextEditor | undefined): void {
 export function registerEditorSupport(type: string): vscode.Disposable[] {
   vscode.workspace.textDocuments.forEach(chooseLanguage);
   lookForProgram(vscode.window.activeTextEditor);
-  // Only during our own sessions: other debuggers of C have their own values.
-  let forC: vscode.Disposable | undefined;
+  // Only during our own sessions: other debuggers of C and Visual Basic have their own values.
+  let own: vscode.Disposable | undefined;
   const update = (session: vscode.DebugSession | undefined) => {
-    if (session?.type === type) forC ??= vscode.languages.registerInlineValuesProvider(['c', 'cpp'], cValues);
-    else { forC?.dispose(); forC = undefined; }
+    if (session?.type === type) {
+      own ??= vscode.Disposable.from(
+        vscode.languages.registerInlineValuesProvider(['c', 'cpp'], cValues),
+        vscode.languages.registerInlineValuesProvider(BASIC, basicValues), vscode.languages.registerEvaluatableExpressionProvider(BASIC, basicHover)
+      );
+    } else { own?.dispose(); own = undefined; }
   };
   return [
     vscode.debug.onDidChangeActiveDebugSession(update),

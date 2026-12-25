@@ -217,6 +217,17 @@ given with `symbols`:
   with the old and the new value. Conditions also know `new` and `old`: `new != old`. They are off while a program is
   loading, because the memory test of the KERNAL writes everywhere. Only the CPU is watched, not the video chip.
 
+### BASIC
+
+F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, VIC-20, C16, C116, Plus/4, C128 and PET.
+
+- Breakpoints on lines, steps over, into and out of `GOSUB`, and the call list shows the open ones. A loop within one line is one step.
+- The variables view has the variables of the program with their arrays; numbers can be changed, texts not. Their values are also at
+  the end of the lines and on hover. As in the ROM, only the first two letters of a name count.
+- Watch, conditions and logpoints take numbers and elements as BASIC writes them: `i=5 and a(i,2)<>0`, `x is {x*2}`. Texts can be
+  shown, but not compared.
+- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"`, the MCP server and tests do not know the lines.
+
 ### Amiga
 
 - The operating system decides where a program is in memory. Breakpoints therefore stay grey until the program is there,
