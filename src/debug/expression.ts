@@ -22,6 +22,8 @@ export interface Scope {
   /** Values that are no addresses. */
   constants?: ReadonlyMap<string, number>;
   cpu?: Cpu;
+  /** Names of C, which mean their value. Between brackets a label still is its address. */
+  values?: ReadonlyMap<string, Expr>;
 }
 
 /** Precedence as in C, weakest first. */
@@ -30,7 +32,7 @@ const COMPARE = new Set(['==', '!=', '<', '>', '<=', '>=']);
 const TOKEN = /\s*(\$[0-9a-f]+|0x[0-9a-f]+|%[01]+|\d+|[wl]\[|[a-z_][\w.]*|\|\||&&|==|!=|<=|>=|<<|>>|[-+*&|^~!<>()[\]])/iy;
 
 /** names: further values that env.reg knows, besides the registers */
-export function parseExpression(text: string, { labels, constants, cpu = MOS6502 }: Scope, names: readonly string[] = []): Expr {
+export function parseExpression(text: string, { labels, constants, cpu = MOS6502, values }: Scope, names: readonly string[] = []): Expr {
   const tokens: string[] = [];
   TOKEN.lastIndex = 0;
   for (let at = 0; text.slice(at).trim(); at = TOKEN.lastIndex) {
@@ -39,6 +41,7 @@ export function parseExpression(text: string, { labels, constants, cpu = MOS6502
     tokens.push(m[1]);
   }
   let i = 0;
+  let brackets = 0;
   const expect = (token: string) => { if (tokens[i++] !== token) throw new Error(t('{0} is missing in: {1}', token, text)); };
 
   const binary = (level: number): Expr => {
@@ -66,12 +69,14 @@ export function parseExpression(text: string, { labels, constants, cpu = MOS6502
     if (token === undefined) throw new Error(t('Incomplete expression: {0}', text));
     if (token === '(') { const e = binary(0); expect(')'); return e; }
     const size = ({ '[': 1, 'w[': 2, 'l[': 4 } as Record<string, Size>)[token.toLowerCase()];
-    if (size) { const at = binary(0); expect(']'); return { t: 'mem', at, size }; }
+    if (size) { brackets++; const at = binary(0); brackets--; expect(']'); return { t: 'mem', at, size }; }
     if (/^(\$|0x)/i.test(token)) return { t: 'num', v: parseInt(token.replace(/^(\$|0x)/i, ''), 16) };
     if (token[0] === '%') return { t: 'num', v: parseInt(token.slice(1), 2) };
     if (/^\d/.test(token)) return { t: 'num', v: Number(token) };
     if (names.includes(token)) return { t: 'reg', name: token };
     const label = labels.get(token);
+    const value = brackets && label !== undefined ? undefined : values?.get(token);
+    if (value) return value;
     if (label !== undefined) return { t: 'num', v: label, label: token };
     const constant = constants?.get(token);
     if (constant !== undefined) return { t: 'num', v: constant };

@@ -36,6 +36,28 @@ export function valuesIn(text: string, mc68000: boolean, current: boolean): { na
   });
 }
 
+const KEYWORDS_C = /^(?:if|else|for|while|do|switch|case|default|return|break|continue|sizeof|struct|union|enum|const|static|volatile|unsigned|signed|int|long|short|char|void|float|double|goto)$/;
+/** Names of variables in a line of C, without fields, calls, text and comments. */
+export function namesInC(text: string): string[] {
+  const plain = text.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/\/\*.*?(?:\*\/|$)|\/\/.*$/g, '').replace(/^\s*\*.*$|^.*?\*\/|^\s*#.*$/, '');
+  return [...new Set([...plain.matchAll(/(?<![\w.]|->)[a-z_]\w*(?!\w|\s*\()/gi)].map((m) => m[0]).filter((n) => !KEYWORDS_C.test(n)))];
+}
+
+/** Values of C at the end of the lines, from the beginning of the function to the current line. */
+const cValues: vscode.InlineValuesProvider = {
+  async provideInlineValues(document, viewPort, context) {
+    const here = context.stoppedLocation.start.line;
+    const lines = Array.from({ length: Math.max(0, here - viewPort.start.line + 1) }, (_, i) => viewPort.start.line + i).map((n) => ({ n, names: namesInC(document.lineAt(n).text) }));
+    const answer = (await vscode.debug.activeDebugSession?.customRequest('cValues', { frameId: context.frameId, names: [...new Set(lines.flatMap((l) => l.names))] }).then((v) => v, () => undefined)) as { from?: number; values: Record<string, string> } | undefined;
+    if (!answer?.from) return [];
+    return lines.filter(({ n }) => n >= answer.from! - 1).flatMap(({ n, names }) => {
+      const known = names.filter((name) => answer.values[name] !== undefined);
+      const end = document.lineAt(n).range.end;
+      return known.length ? [new vscode.InlineValueText(new vscode.Range(end, end), known.map((name) => `${name} = ${answer.values[name]}`).join(', '))] : [];
+    });
+  },
+};
+
 /** The extension .asm belongs to the 6502, unless the retro.json next to the file says Amiga. */
 function chooseLanguage(document: vscode.TextDocument): void {
   if (document.uri.scheme !== 'file' || !LANGUAGES.includes(document.languageId) || document.languageId === LANGUAGE_68000) return;
@@ -57,7 +79,15 @@ function lookForProgram(editor: vscode.TextEditor | undefined): void {
 export function registerEditorSupport(type: string): vscode.Disposable[] {
   vscode.workspace.textDocuments.forEach(chooseLanguage);
   lookForProgram(vscode.window.activeTextEditor);
+  // Only during our own sessions: other debuggers of C have their own values.
+  let forC: vscode.Disposable | undefined;
+  const update = (session: vscode.DebugSession | undefined) => {
+    if (session?.type === type) forC ??= vscode.languages.registerInlineValuesProvider(['c', 'cpp'], cValues);
+    else { forC?.dispose(); forC = undefined; }
+  };
   return [
+    vscode.debug.onDidChangeActiveDebugSession(update),
+    { dispose: () => update(undefined) },
     vscode.window.onDidChangeActiveTextEditor(lookForProgram),
     vscode.workspace.onDidOpenTextDocument(chooseLanguage),
     vscode.languages.registerInlineValuesProvider(LANGUAGES, {

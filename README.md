@@ -86,6 +86,11 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 
 It applies to every program in the folder.
 
+**Without writing JSON:** the gear in the toolbar of the tab opens the settings of the computer: model, video standard, SID,
+CPU, memory and the folder with Kickstart ROMs. "Start" only tries them, also with F5, until the `retro.json` changes or
+another configuration is chosen; "Save in retro.json" writes them down, "Save as new configuration …" next to the ones that
+are there.
+
 **Several configurations**, to support more than one computer or to compare them:
 
     {
@@ -184,7 +189,8 @@ given with `symbols`:
 - Expressions work in watch, debug console, conditions and logpoints (`X is {x}`):
   `a == $05 && [counter] > 3`. A label is its address, `[counter]` the byte there, `w[$0314]` the word.
   Hit count: `5` from the fifth time on, `% 50` every fiftieth time.
-- The call list is estimated: there are no stack frames, so return addresses are searched on the stack.
+- The call list is estimated: there are no stack frames, so return addresses are searched on the stack. In C programs for the
+  Amiga it is exact.
 - **Data breakpoints** answer "who writes to this address?": right-click a symbol or VIC register in the variables view
   and choose "Break on Value Change" (every write counts, even of the same value), "… Read" or "… Access"; or add an
   address with the button in the breakpoints view. The computer halts behind the instruction; the debug console names it,
@@ -222,7 +228,12 @@ given with `symbols`:
 - **Includes:** gcc finds them by itself; for vasm `$AMIGA_INCLUDE` names the folder in the terminals:
   `vasmm68k_mot -I$AMIGA_INCLUDE …`, then `include "lvo/exec_lib.i"`. For the C/C++ extension of Microsoft we offer to enter
   m68k-amigaos-gcc as compiler, so that it knows the includes, too.
-- Not covered: local variables of C, stabs (gcc 6 and older), overlays, and programs started from Workbench.
+- **Variables of C:** the variables view has the locals of every function in the call list, with structures, arrays and pointers
+  to open; they can be changed. Inlined functions are levels of their own. Hover, watch and the debug console understand
+  `node->points[2]`, `*p`, `&x` and `count + 1`, conditions and logpoints numbers and pointers such as `i == 5`. Compile with
+  `-O0` to see everything. With `-Og` or `-O2` some variables are "optimized away", and because of a mistake in gcc 16 for
+  the Amiga a value can rarely be wrong while arguments are on the stack; `-gdwarf-4` loses the places of most locals.
+- Not covered: stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
 To try it, open a source file and press F5:
 

@@ -9,7 +9,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { t } from '../l10n';
 import { M68000, MOS6502, type Cpu, type Size } from './cpu';
-import { dwarfSections, readDwarf } from './dwarf';
+import { dwarfSections, readDwarf, type DwarfInfo } from './dwarf';
+import { Program } from './frames';
 import { isExecutable, isExecutableFile, readHunks } from './hunks';
 import type { Entries, Signature } from './protocol';
 
@@ -101,6 +102,9 @@ export class SymbolTable {
   /** Where the source begins if that is not where the program begins: main() behind the startup code of C. */
   get main(): number | undefined { return undefined; }
 
+  /** Functions with their variables, for programs in C. */
+  get program(): Program | undefined { return undefined; }
+
   /** The bytes that a label is about: 0 for code of the 68000, always 1 on the 6502. */
   sizeOf(label: string): Size | 0 {
     return this.sizes.get(label) ?? 1;
@@ -176,7 +180,7 @@ export class SymbolTable {
   }
 }
 
-interface Image { labels: [string, number, Size | 0][]; constants: [string, number][]; ranges: LineRange[]; sections: Section[]; main?: string }
+interface Image { labels: [string, number, Size | 0][]; constants: [string, number][]; ranges: LineRange[]; sections: Section[]; main?: string; c?: Pick<DwarfInfo, 'scopes' | 'unwind' | 'variables'> & { /** where each section begins for the debug information */ links: number[] } }
 
 /** A program in parts that the operating system loads somewhere. bases: where the entry of each section is, if known. */
 class RelocatableTable extends SymbolTable {
@@ -200,6 +204,22 @@ class RelocatableTable extends SymbolTable {
       }),
       { cpu: M68000, constants: new Map(image.constants), sizes: new Map(labels.map(([name, , size]) => [name, size])) }
     );
+  }
+
+  private cached: Program | undefined;
+  override get program(): Program | undefined {
+    const { image: { c, sections }, bases } = this;
+    if (!c || this.cached) return this.cached;
+    const convert = (from: readonly (number | null | undefined)[], to: readonly (number | null | undefined)[]) => (addr: number): number | undefined => {
+      const i = sections.findIndex((s, n) => typeof from[n] === 'number' && addr >= from[n]! && addr < from[n]! + s.size);
+      return i < 0 || typeof to[i] !== 'number' ? undefined : addr - from[i]! + to[i]!;
+    };
+    const toMemory = convert(c.links, bases);
+    const globals = c.variables.flatMap(({ name, type, addr }): [string, { type: DwarfInfo['variables'][number]['type']; addr: number }][] => {
+      const at = toMemory(addr);
+      return at === undefined ? [] : [[name, { type, addr: at }]];
+    });
+    return this.cached = new Program(c.scopes, c.unwind, new Map(globals), toMemory, convert(bases, c.links));
   }
 
   override get sections(): readonly Section[] { return this.image.sections; }
@@ -361,7 +381,9 @@ function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolT
   for (const block of hunks.flatMap((h) => h.debug)) {
     const sections = dwarfSections(block);
     if (!sections) continue;
-    const { lines, functions, variables } = readDwarf(sections);
+    const { lines, functions, variables, scopes, unwind } = readDwarf(sections);
+    let from = 0;
+    image.c = { scopes, unwind, variables, links: hunks.map(({ size }) => (from += size) - size) };
     for (const l of lines) {
       const at = place(l.start, l.end);
       if (at !== undefined) image.ranges.push({ file: resolve(l.file), line: l.line, start: at, end: at + l.end - l.start - 1, ...(!l.stop && { rest: true }) });

@@ -110,25 +110,28 @@ export function createTools(cores: Cores): Record<string, Tool> {
     });
   }
 
-  function state(): string {
+  async function state(): Promise<string> {
     const { registers: r, cycles, calls } = m().state();
+    const c = await m().levels();
     return [
       `PC ${place(r.pc)}`,
       ...`${m().core.cpu.line(r)}  raster line ${r.rasterLine}, cycle ${r.rasterCycle}, total ${cycles}`.split(/  (?=A0-7|SR)/),
-      ...(calls.length ? [`Calls (estimated): ${calls.slice(0, 8).map((c) => place(c.call)).join(' < ')}`] : []),
+      ...(c ? [`Calls: ${c.slice(0, 8).map(({ addr, level }) => (level ? `${m().core.cpu.address(addr)} ${level.name}${level.line ? ` (${path.basename(level.line.file)}:${level.line.line})` : ''}` : place(addr))).join(' < ')}`]
+        : calls.length ? [`Calls (estimated): ${calls.slice(0, 8).map((x) => place(x.call)).join(' < ')}`] : []),
+      ...(c?.[0].level?.variables.length ? [`Locals of ${c[0].level.name}: ${(await m().locals(c[0].level)).map((v) => `${v.type}${v.type.endsWith('*') ? '' : ' '}${v.name} = ${v.value}`).join(', ')}`] : []),
       '',
       ...source(r.pc),
     ].join('\n');
   }
 
   const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint' };
-  function report(r: RunResult): string {
+  async function report(r: RunResult): Promise<string> {
     const log = r.log.slice(-50);
     return [
       `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().core.av.fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
-      ...(m().core.canDebug ? ['', state()] : []),
+      ...(m().core.canDebug ? ['', await state()] : []),
     ].join('\n');
   }
 
@@ -180,7 +183,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : 'No symbol file';
         const what = next.program ? path.basename(next.program) : next.computer.machine === 'amiga' ? 'Kickstart' : 'BASIC';
         const configuration = next.configuration === undefined ? '' : `, configuration "${next.configuration}"`;
-        return `${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${report(result)}`;
+        return `${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${await report(result)}`;
       },
     },
     run: {
@@ -209,7 +212,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         count: { type: 'integer', minimum: 1, maximum: 1000, description: 'number of steps, default 1. Shows the path taken.' },
         instruction: { type: 'boolean', description: 'instructions instead of source lines' },
       },
-      run(a) {
+      async run(a) {
         const way: string[] = [];
         let r: RunResult = { frames: 0, log: [], peak: 0 };
         const count = a.count ?? 1;
@@ -224,7 +227,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
           r = { ...s, frames: r.frames + s.frames, log: [...r.log, ...s.log], peak: Math.max(r.peak, s.peak) };
           if (s.stop !== 'step') break;
         }
-        return [...(way.length ? ['Path:', ...way, ''] : []), report(r)].join('\n');
+        return [...(way.length ? ['Path:', ...way, ''] : []), await report(r)].join('\n');
       },
     },
     run_tests: {
@@ -261,11 +264,11 @@ export function createTools(cores: Cores): Record<string, Tool> {
       description: `Types on the keyboard while it runs. A line break is RETURN. Special keys: ${KEY_NAMES.map((k) => `{${k}}`).join(' ')}`,
       properties: { text: { type: 'string' }, frames: { ...frames, description: 'frames to run afterwards, default 25' } },
       required: ['text'],
-      run(a) {
+      async run(a) {
         const t = m().type(a.text);
-        if (t.stop) return `Interrupted after ${t.typed} keys.\n${report(t)}`;
+        if (t.stop) return `Interrupted after ${t.typed} keys.\n${await report(t)}`;
         const r = m().run(a.frames ?? 25);
-        return `${t.typed} keys typed.\n${report({ ...r, frames: r.frames + t.frames, log: [...t.log, ...r.log], peak: Math.max(r.peak, t.peak) })}`;
+        return `${t.typed} keys typed.\n${await report({ ...r, frames: r.frames + t.frames, log: [...t.log, ...r.log], peak: Math.max(r.peak, t.peak) })}`;
       },
     },
     joystick: {
@@ -323,12 +326,14 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     evaluate: {
-      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314], on the Amiga l[4], w[frame(a5)].',
+      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314], on the Amiga l[4], w[frame(a5)]. In C programs also variables of the current function and of the program: node->points[2], *p, count > 3.',
       properties: { expression: { type: 'string' } },
       required: ['expression'],
       readOnly: true,
-      run(a) {
-        const v = m().evaluate(a.expression);
+      async run(a) {
+        const c = await m().cValue(a.expression);
+        if (c) return `${c.value}  ${c.type}`;
+        const v = m().evaluate(a.expression, await m().cNumbers(a.expression));
         const label = m().symbols.labelAt(v);
         return `${v < 0 ? v : `${sized(v, v > 0xffff ? 4 : v > 0xff ? 2 : 1)} (${v})`}${label ? ` = ${label}` : ''}`;
       },
@@ -395,11 +400,11 @@ export function createTools(cores: Cores): Record<string, Tool> {
       description: 'Saves the whole state or returns to it, to try something several times. Kept until the next start.',
       properties: { action: { type: 'string', enum: ['save', 'load'] }, name: { type: 'string', description: 'default: "default"' } },
       required: ['action'],
-      run(a) {
+      async run(a) {
         const name = a.name ?? 'default';
         if (a.action === 'save') return `Saved as "${name}" (${Math.round(m().saveSnapshot(name) / 1024)} KB).`;
         m().loadSnapshot(name);
-        return `Back at "${name}".\n${state()}`;
+        return `Back at "${name}".\n${await state()}`;
       },
     },
   };

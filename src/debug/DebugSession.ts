@@ -12,8 +12,10 @@ import type { ScriptFailure } from '../test/script';
 import { describeAccess } from './access';
 import { ACCESS_NAMES, parseConditions } from './conditions';
 import { bytesOf, cpuOf, MOS6502, numberFrom, sized, type Cpu, type Size } from './cpu';
+import { bytesFrom, find, isScalar, load, numberOf, open, partsOf, show, type Cell } from './ctypes';
 import { hex, type Instruction } from './disasm6502';
 import { parseExpression, type Expr } from './expression';
+import type { Level } from './frames';
 import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, Entries, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
@@ -36,6 +38,14 @@ const TEST_FRAME = 1000;
 
 const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5 };
+/** From here on: locals, structures and arrays of a C program, valid until it continues. */
+const FIRST_PART = 1000;
+/** Longer arrays are opened in pieces. */
+const PAGE = 100;
+
+/** path: the expression for it in C */
+interface Item { name: string; cell: Cell; path: string }
+interface Parts { count: number; items(start?: number, count?: number): Promise<Item[]> }
 const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
@@ -79,6 +89,9 @@ export class DebugSession {
   private readonly sourceBreakpoints = new Map<string, BreakpointSpec[]>();
   private instructionBreakpoints: BreakpointSpec[] = [];
   private state: Promise<DebugState> | null = null;
+  /** The functions of the call list, by the number of their frame; undefined: not C. */
+  private levels: (Level | undefined)[] = [];
+  private parts: Parts[] = [];
   private steps: Step[] = [];
   private failure: ScriptFailure | undefined;
   private testStarted = 0;
@@ -148,7 +161,7 @@ export class DebugSession {
       this.terminate();
       return;
     }
-    this.state = null;
+    this.resumed();
     if (e.event === 'stopped' && e.reason === 'test') { void this.testFailed(); return; }
     if (e.event === 'stopped' && e.access) {
       const text = describeAccess(e.access, this.symbols);
@@ -238,9 +251,11 @@ export class DebugSession {
       case 'stackTrace': return this.stackTrace(a);
       case 'scopes': {
         const { chips } = await this.current();
+        const level = await this.level(a.frameId);
         return {
           body: {
             scopes: [
+              ...(level ? [{ name: t('Locals'), presentationHint: 'locals', variablesReference: this.keep({ count: level.variables.length, items: async () => this.locals((await this.level(a.frameId)) ?? level) }), expensive: false }] : []),
               { name: t('Registers'), presentationHint: 'registers', variablesReference: SCOPE.registers, expensive: false },
               ...(this.symbols.labels.size ? [{ name: t('Symbols'), variablesReference: SCOPE.symbols, expensive: false }] : []),
               ...chips.map((chip, i) => ({ name: CHIP_NAMES[chip], variablesReference: i ? SCOPE.video2 : SCOPE.video, expensive: false })),
@@ -249,10 +264,11 @@ export class DebugSession {
         };
       }
       case 'variables':
-        return { body: { variables: await this.variables(a.variablesReference) } };
+        return { body: { variables: await this.variables(a.variablesReference, a.start, a.count) } };
       case 'setVariable': return { body: await this.setVariable(a) };
       case 'inlineValues': return { body: await this.inlineValues(a.expressions) }; // our own request, see editor.ts
-      case 'evaluate': return { body: await this.evaluate(a.expression) };
+      case 'cValues': return { body: await this.cValues(a.frameId, a.names) }; // our own request, see editor.ts
+      case 'evaluate': return { body: await this.evaluate(a.expression, a.frameId) };
       case 'continue':
         if (this.failure) return { after: () => this.terminate() }; // the test is over
         this.resumed();
@@ -395,7 +411,12 @@ export class DebugSession {
     let len = a.bytes ?? (this.symbols.sizeOf(name) || 1);
     if (a.variablesReference && !a.asAddress) {
       if (a.variablesReference === SCOPE.registers) return none(t('{0} is not in memory.', a.name));
-      if (a.variablesReference !== SCOPE.symbols) {
+      const item = await this.item(a.variablesReference, a.name);
+      if (item) {
+        if (item.cell.at === undefined) return none(t('{0} is not in memory.', a.name));
+        name = this.cpu.address(item.cell.at);
+        len = a.bytes ?? (item.cell.type.size || 1);
+      } else if (a.variablesReference !== SCOPE.symbols) {
         const at = (await this.variables(a.variablesReference)).find((v) => v.name === a.name)?.memoryReference;
         if (!at) return none(t('{0} is not in memory.', a.name));
         name = this.cpu.address(Number(at));
@@ -468,8 +489,9 @@ export class DebugSession {
       if (expected !== undefined && expected !== found?.line) return { id, verified: false, line: expected, message: t('Waits until the program is loaded.') };
       if (!found) return { id, verified: false, message: t('The symbol file has no code for this line.') };
       try {
-        const extra = parseConditions(b, this.symbols);
-        specs.push(...found.addrs.map((addr) => ({ addr, ...extra })));
+        // In C a variable may be somewhere else at every address.
+        const { labels, constants, cpu, program } = this.symbols;
+        specs.push(...found.addrs.map((addr) => ({ addr, ...parseConditions(b, { labels, constants, cpu, values: program?.formulas(addr) }) })));
       } catch (e) {
         return { id, verified: false, line: found.line, message: (e as Error).message };
       }
@@ -493,14 +515,17 @@ export class DebugSession {
     return result;
   }
 
-  private parse(text: string): Expr {
-    return parseExpression(text, this.symbols);
+  private parse(text: string, values?: ReadonlyMap<string, Expr>): Expr {
+    const { labels, constants, cpu } = this.symbols;
+    return parseExpression(text, { labels, constants, cpu, values });
   }
 
   // --- Running
 
   private resumed(): void {
     this.state = null;
+    this.levels = [];
+    this.parts = [];
   }
 
   private async step(mode: StepMode, a: { granularity?: DAP.SteppingGranularity }): Promise<{ after: () => void }> {
@@ -535,12 +560,16 @@ export class DebugSession {
 
   private async stackTrace(a: DAP.StackTraceArguments): Promise<{ body: unknown; after: () => void }> {
     const { registers, calls, test } = await this.current();
-    // Per frame: the instruction and the routine it is in (target of the JSR that led there).
-    const places = [registers.pc, ...calls.map((c) => c.call)];
-    const frames = places.map((addr, i): DAP.StackFrame => {
-      const line = this.symbols.lineAt(addr);
-      const routine = calls[i]?.target;
-      const name = this.symbols.nearest(addr) ?? (routine !== undefined ? this.symbols.labelAt(routine) ?? this.cpu.address(routine) : this.cpu.address(addr));
+    const { program } = this.symbols;
+    // Per frame: the instruction and the routine it is in (target of the JSR that led there). C tells more about its functions.
+    const places: { addr: number; routine?: number; level?: Level }[] = program && test?.callSp === undefined
+      ? (await program.walk(registers, calls, this.read)).flatMap(({ addr, target, frame }): { addr: number; routine?: number; level?: Level }[] =>
+        (frame ? program.levels(frame, this.symbols.lineAt(addr)).map((level) => ({ addr, level })) : [{ addr, routine: target }]))
+      : [registers.pc, ...calls.map((c) => c.call)].map((addr, i) => ({ addr, routine: calls[i]?.target }));
+    this.levels = places.map((p) => p.level);
+    const frames = places.map(({ addr, routine, level }, i): DAP.StackFrame => {
+      const line = level ? level.line : this.symbols.lineAt(addr);
+      const name = level?.name ?? this.symbols.nearest(addr) ?? (routine !== undefined ? this.symbols.labelAt(routine) ?? this.cpu.address(routine) : this.cpu.address(addr));
       return {
         id: i + 1,
         name,
@@ -585,7 +614,114 @@ export class DebugSession {
     ];
   }
 
-  private async variables(scope: number): Promise<DAP.Variable[]> {
+  // --- Variables of C
+
+  private readonly read = async (addr: number, len: number): Promise<Uint8Array> =>
+    (len <= 0 || addr + len > this.cpu.memory ? new Uint8Array(Math.max(0, len)) : (await this.target.request({ op: 'read', addr, len })) as Uint8Array);
+
+  /** The function that is selected in the call list, otherwise the current one. */
+  private async level(frameId?: number): Promise<Level | undefined> {
+    if (!this.symbols.program) return undefined;
+    if (!this.levels.length) await this.stackTrace({ threadId: THREAD });
+    return this.levels[(frameId ?? 1) - 1];
+  }
+
+  private locals({ variables, frame }: Level): Promise<Item[]> {
+    return Promise.all(variables.map(async (v) => ({ name: v.name, path: v.name, cell: await this.symbols.program!.locate(v, frame, this.read) })));
+  }
+
+  private keep(parts: Parts): number {
+    return FIRST_PART + this.parts.push(parts) - 1;
+  }
+
+  private partsOf({ cell, path }: Item): Parts {
+    const inner = /^[*&]/.test(path) ? `(${path})` : path;
+    const { kind } = cell.type;
+    return {
+      count: partsOf(cell),
+      items: async (start, count) => (await open(cell, this.read, start, count)).map(({ name, cell: part }) => ({
+        name, cell: part, path: kind === 'struct' ? `${inner}.${name}` : kind === 'array' ? `${inner}${name}` : name === '*' ? `*${inner}` : `${inner}->${name}`,
+      })),
+    };
+  }
+
+  /** What the variables view shows under this name. */
+  private async item(reference: number, name: string): Promise<Item | undefined> {
+    if (reference === SCOPE.symbols) {
+      const global = this.symbols.program?.globals.get(name);
+      return global && { name, path: name, cell: { type: global.type, at: global.addr } };
+    }
+    const parts = this.parts[reference - FIRST_PART];
+    const index = /^\[(\d+)\]$/.exec(name);
+    return (await parts?.items(index ? Number(index[1]) : 0, index ? 1 : undefined))?.find((x) => x.name === name);
+  }
+
+  private async variable(item: Item): Promise<DAP.Variable> {
+    const { name, cell, path } = item;
+    const { type } = cell;
+    const known = cell.at !== undefined || cell.bytes !== undefined;
+    const pointer = known && type.kind === 'pointer' ? numberOf(type, (await load(cell, this.read))!) : undefined;
+    const parts = known && pointer !== 0 ? this.partsOf(item) : undefined;
+    return {
+      name, value: await show(cell, this.read), type: type.name, evaluateName: path,
+      variablesReference: parts?.count ? this.keep(parts) : 0,
+      ...(type.kind === 'array' && parts && parts.count > PAGE && { indexedVariables: parts.count }),
+      ...((pointer || cell.at !== undefined) && { memoryReference: ref(pointer || cell.at!) }),
+      ...(!(known && isScalar(type) && (cell.at !== undefined || cell.register)) && { presentationHint: { attributes: ['readOnly'] } }),
+    };
+  }
+
+  /** Looks up a name as C does: in the function, then in the whole program. */
+  private readonly named = (level: Level | undefined) => async (name: string): Promise<Cell | undefined> => {
+    const { program } = this.symbols;
+    const local = level?.variables.find((v) => v.name === name);
+    if (local) return program!.locate(local, level!.frame, this.read);
+    const global = program?.globals.get(name);
+    return global && { type: global.type, at: global.addr };
+  };
+
+  /** For the values at the end of the lines: only what fits there. */
+  private async cValues(frameId: number, names: string[]): Promise<{ from?: number; values: Record<string, string> }> {
+    const level = await this.level(frameId);
+    const values: Record<string, string> = {};
+    if (level) {
+      for (const name of names) {
+        const cell = await this.named(level)(name);
+        if (cell && isScalar(cell.type) && (cell.at !== undefined || cell.bytes)) values[name] = await show(cell, this.read);
+      }
+    }
+    return { from: level?.declared, values };
+  }
+
+  private async change({ cell, name }: Item, text: string): Promise<void> {
+    const { type, at, register, bits } = cell;
+    const label = [...(type.values ?? [])].find(([, n]) => n === text.trim())?.[0];
+    const value = label ?? (type.kind === 'float' ? Number(text) : /^\s*-\d+\s*$/.test(text) ? Number(text) : /^\s*NULL\s*$/.test(text) ? 0 : parseNumber(text));
+    if (value === undefined || Number.isNaN(value)) throw new Error(t('Not a number: {0} (allowed: $FF, 0xFF, %1010, 255)', text));
+    if (!isScalar(type) || (at === undefined && !register)) throw new Error(t('{0} cannot be changed.', name));
+    const width = bits?.width ?? type.size * 8;
+    // $FFFF is a pattern of bits, 65535 a number.
+    if (type.kind !== 'float' && (value >= 2 ** (type.signed && /^\s*\d+\s*$/.test(text) ? width - 1 : width) || value < (type.signed ? -(2 ** (width - 1)) : 0))) throw new Error(t('{0} does not fit into {1}.', text, name));
+    let bytes = bytesFrom(type, value);
+    if (bits) {
+      const old = (await load(cell, this.read))!;
+      const shift = old.length * 8 - bits.first - width;
+      const rest = old.reduce((v, b) => v * 256n + BigInt(b), 0n) & ~(((1n << BigInt(width)) - 1n) << BigInt(shift));
+      const all = rest | (BigInt.asUintN(width, BigInt(value)) << BigInt(shift));
+      bytes = Uint8Array.from(old, (_, i) => Number((all >> BigInt(8 * (old.length - 1 - i))) & 255n));
+    }
+    if (at !== undefined) { await this.write(at, bytes); return; }
+    // The upper part of the register belongs to nobody, but it stays as it is.
+    const keep = 2 ** (type.size * 8);
+    const old = (await this.current()).registers[register!];
+    await this.target.request({ op: 'register', name: register!, value: Math.floor(old / keep) * keep + numberOf({ ...type, kind: 'integer', signed: false }, bytes) });
+    this.state = null;
+    this.levels = [];
+  }
+
+  private async variables(scope: number, start?: number, count?: number): Promise<DAP.Variable[]> {
+    const parts = this.parts[scope - FIRST_PART];
+    if (parts) return Promise.all((await parts.items(start, count)).map((i) => this.variable(i)));
     if (scope === SCOPE.registers) return this.registers();
     if (scope === SCOPE.symbols) return this.symbolValues();
     const { chips } = await this.current();
@@ -617,7 +753,11 @@ export class DebugSession {
   private async symbolValues(): Promise<DAP.Variable[]> {
     const list = [...this.symbols.labels].filter(([, addr]) => addr >= 0 && addr < this.cpu.memory).sort((a, b) => a[0].localeCompare(b[0]));
     const cells = await this.cells(list.map(([name, addr]) => [addr, this.symbols.sizeOf(name)]));
-    return list.map(([name, addr], i) => this.cell(name, addr, cells[i]));
+    const globals = this.symbols.program?.globals;
+    return Promise.all(list.map(([name, addr], i) => {
+      const global = globals?.get(name);
+      return global ? this.variable({ name, path: name, cell: { type: global.type, at: global.addr } }) : this.cell(name, addr, cells[i]);
+    }));
   }
 
   private cell(name: string, addr: number, bytes: Uint8Array): DAP.Variable {
@@ -627,6 +767,12 @@ export class DebugSession {
   }
 
   private async setVariable(a: DAP.SetVariableArguments): Promise<{ value: string }> {
+    const item = await this.item(a.variablesReference, a.name);
+    if (item) {
+      await this.change(item, a.value);
+      const { cell } = item;
+      return { value: await show(cell.register ? { ...cell, bytes: bytesFrom({ ...cell.type, kind: 'integer' }, (await this.current()).registers[cell.register]) } : cell, this.read) };
+    }
     const value = parseNumber(a.value);
     if (value === undefined) throw new Error(t('Not a number: {0} (allowed: $FF, 0xFF, %1010, 255)', a.value));
     if (a.variablesReference === SCOPE.registers) {
@@ -636,6 +782,7 @@ export class DebugSession {
       if (value >= 256 ** size) throw new Error(t('{0} does not fit into {1}.', a.value, a.name));
       await this.target.request({ op: 'register', name, value });
       this.state = null;
+      this.levels = [];
       return { value: (await this.registers()).find((v) => v.name === a.name)!.value };
     }
     const addr = this.symbols.labels.get(a.name);
@@ -648,8 +795,22 @@ export class DebugSession {
   }
 
   /** Register, label or address. For addresses byte and word as the CPU sees them. */
-  private async evaluate(expression: string): Promise<DAP.EvaluateResponse['body']> {
+  private async evaluate(expression: string, frameId?: number): Promise<DAP.EvaluateResponse['body']> {
     const text = expression.trim();
+    const values = new Map<string, Expr>();
+    if (this.symbols.program) {
+      const name = this.named(await this.level(frameId));
+      const cell = /^\d/.test(text) ? undefined : await find(text, name, this.read);
+      if (cell) {
+        const { value, name: _n, evaluateName: _e, ...rest } = await this.variable({ name: text, path: text, cell });
+        return { result: value, ...rest };
+      }
+      for (const [word] of text.matchAll(/(?<![\w$.])[a-z_]\w*/gi)) {
+        const found = await name(word);
+        const bytes = found && isScalar(found.type) && found.type.kind !== 'float' ? await load(found, this.read) : undefined;
+        if (bytes) values.set(word, { t: 'num', v: numberOf(found!.type, bytes) });
+      }
+    }
     const number = (v: number) => (v < 0 ? String(v) : `${sized(v, v > 0xffff ? 4 : v > 0xff ? 2 : 1)} (${v})`);
     // Label first: a program may use "x" as a name, then the source means the label.
     let addr = this.symbols.labels.get(text) ?? parseNumber(text);
@@ -661,7 +822,7 @@ export class DebugSession {
     if (addr === undefined && text.startsWith('#')) throw new Error(t('Unknown: {0}', text));
     if (addr !== undefined && text.startsWith('#')) return { result: number(addr), variablesReference: 0 };
     if (addr === undefined) {
-      const e = this.parse(text);
+      const e = this.parse(text, values);
       const [v] = await this.compute([e]);
       if (e.t !== 'bin' || !e.address) return { result: number(v), variablesReference: 0, memoryReference: e.t === 'mem' && e.at.t === 'num' ? ref(e.at.v) : undefined };
       addr = v >>> 0; // frame(a5)

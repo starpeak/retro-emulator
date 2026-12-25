@@ -15,5 +15,5 @@ exports.workspace = {
   textDocuments: [], onDidOpenTextDocument: nothing, onDidChangeTextDocument: nothing,
   createFileSystemWatcher: () => ({ onDidCreate: nothing, onDidChange: nothing, onDidDelete: nothing, dispose() {} }),
 };
-exports.debug = { onDidStartDebugSession: nothing, onDidTerminateDebugSession: nothing, registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
+exports.debug = { onDidChangeActiveDebugSession: nothing, onDidStartDebugSession: nothing, onDidTerminateDebugSession: nothing, registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
 exports.languages = { registerInlineValuesProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };

@@ -59,7 +59,12 @@ verified.
   [`amigaDisk.ts`](../../src/core/libretro/amigaDisk.ts) writes a bootable disk around the program.
 - gcc 16 for m68k-amigaos appends a debug hunk with 14 DWARF sections in a fixed order, each with its length.
   [`dwarf.ts`](../../src/debug/dwarf.ts) reads lines, functions and variables with a fixed address, compared with gdb.
-- Not covered: local variables of C (they need call frames and location lists) and stabs of older versions of gcc.
-- The hook sees only the CPU, not blitter, copper or disk. The call list is estimated from the stack.
+- Local variables of C: [`frames.ts`](../../src/debug/frames.ts) unwinds the stack with the call frame information and
+  evaluates location expressions, next to the debug adapter and not to the core; [`ctypes.ts`](../../src/debug/ctypes.ts)
+  knows the types. For conditions a location becomes an expression that the controller computes, so that no question goes
+  back and forth at every hit. gcc 16 sometimes names a place that is off by the size of pushed arguments, and gdb shows the
+  same wrong value. Places among saved registers or below the stack pointer cannot be right and count as optimized away.
+- Not covered: stabs of older versions of gcc.
+- The hook sees only the CPU, not blitter, copper or disk. Outside of C the call list is estimated from the stack.
 - Cost: a second patch that has to fit with every update of the submodule.
-- Follow-up: local variables of C, a view of the copper list, the 65816 of the SuperCPU.
+- Follow-up: a view of the copper list, the 65816 of the SuperCPU.

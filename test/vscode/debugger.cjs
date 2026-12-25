@@ -363,6 +363,12 @@ exports.run = async () => {
       assert.deepEqual([frames[0].name, frames[0].line, frames[0].source.path], ['drawShape', line + 1, uri.fsPath]);
       assert.ok(frames.some((f) => f.name === 'run') && frames.some((f) => f.name === 'main'), frames.map((f) => f.name).join());
       assert.match((await session().customRequest('evaluate', { expression: 'w[frames]' })).result, /^\$/);
+      const { scopes } = await session().customRequest('scopes', { frameId: frames[0].id });
+      const { variables } = await session().customRequest('variables', { variablesReference: scopes[0].variablesReference });
+      assert.match(scopes[0].name, /^(Locals|Lokale Variablen)$/);
+      assert.equal(variables.find((v) => v.name === 'planes').type, 'UBYTE *');
+      const inline = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', uri, new vscode.Range(line - 6, 0, line, 0), { frameId: frames[0].id, stoppedLocation: new vscode.Range(line, 0, line, 0) }).then((v) => v, () => undefined);
+      if (inline) assert.ok(inline.some((v) => /time = \d/.test(v.text)), JSON.stringify(inline));
       await stop();
       vscode.debug.removeBreakpoints([breakpoint]);
     });
