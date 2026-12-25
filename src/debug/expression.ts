@@ -143,3 +143,12 @@ export function evaluateExpression(e: Expr, env: ExprEnv, cpu: Cpu = MOS6502): n
   };
   return run(e);
 }
+
+/** $FF, 0xFF, #$FF, %1010 or decimal. */
+export function parseNumber(text: string): number | undefined {
+  const s = text.trim().replace(/^#/, '');
+  const m = /^(?:\$|0x)([0-9a-f]+)$/i.exec(s);
+  if (m) return parseInt(m[1], 16);
+  if (/^%[01]+$/.test(s)) return parseInt(s.slice(1), 2);
+  return /^\d+$/.test(s) ? Number(s) : undefined;
+}

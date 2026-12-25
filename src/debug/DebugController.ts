@@ -347,6 +347,7 @@ export class DebugController {
     const { core, basic, goal } = this;
     const text = statementAt(core!, basic!);
     if (text === undefined) return false;
+    if (this.loading && text === basic!.first) this.dataReady();
     this.basicSp = core!.readRegisters().sp;
     if (text === this.entry) { this.entry = undefined; this.stop('entry'); return true; }
     const b = this.user.get(text);

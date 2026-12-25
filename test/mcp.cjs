@@ -89,6 +89,41 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('run', { frames: 0 }, /allowed/);
   });
 
+  await test('BASIC with source: built, lines, steps, variables, mistakes', async () => {
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 're-mcp-'));
+    try {
+      const file = path.join(dir, 'game.bas');
+      const write = (text) => fs.writeFileSync(file, text);
+      write('10 dim a(3,2):t$="Hello"\n20 for i=1 to 3:gosub 100:next\n30 print x\n40 end\n100 x=x+i:a(i,2)=x\n110 poke 53280,i\n120 return\n');
+      assert.match(await call('start', { program: file, stop_at_entry: true }), /^game\.prg built from game\.bas\. game\.prg started on a C64\. BASIC: 7 lines with source\.\nStopped at program start[^]*BASIC line 10 \(game\.bas:1\)\nVariables: none\n[^]*> +1  10 dim/);
+      assert.match(await call('breakpoints', { list: [{ at: '100', condition: 'i=2' }, { at: 'game.bas:7', log: 'x is {x}' }] }), /Set:\n  line 100 \(game\.bas:5\)\n  line 120 \(game\.bas:7\)/);
+      assert.match(await call('run', {}), /Stopped at breakpoint[^]*x is 1\n[^]*BASIC line 100 \(game\.bas:5\) < line 20 \(game\.bas:2\)\nVariables: t\$ = "Hello", i = 2, x = 1, a\(3,2\): 12 elements \(a\(1,2\) = 1\)/);
+      assert.match(await call('step', { count: 2 }), /Path:\n  line 100 \(game\.bas:5\)  100 x=x\+i:a\(i,2\)=x\n  line 110 [^]*Step done[^]*BASIC line 120/);
+      assert.deepEqual([await call('evaluate', { expression: 'a(i,2)' }), await call('evaluate', { expression: 't$' }), await call('evaluate', { expression: 'x*2+1' }), await call('evaluate', { expression: '[$d020] & 15' })], ['3', '"Hello"', '7', '2']);
+      assert.equal(await call('set_variable', { name: 'x', value: 10.5 }), 'x = 10.5');
+      assert.match(await call('symbols', { filter: 'x' }), /^x = 10\.5$/);
+      assert.match(await call('step', { mode: 'out' }), /BASIC line 20 /);
+      assert.match(await call('step', { instruction: true }), /Step done/);
+      assert.match(await call('breakpoints', { list: [{ at: '$d020', on: 'write' }] }), /write to \$D020/);
+      assert.match(await call('run', {}), /Stopped at data breakpoint[^]*BASIC line 110 /);
+      await call('breakpoints', { list: [] });
+      assert.match(await call('run', {}), /No stop[^]*No line of the BASIC program is running/);
+      assert.match(await call('screen_text', {}), / 13\.5 [^]*READY\./);
+      await fails('breakpoints', { list: [{ at: '105' }] }, /no line 105/);
+      await fails('evaluate', { expression: 'zz' }, /does not exist yet/);
+      await fails('set_variable', { name: 't$', value: 1 }, /cannot be changed/);
+      assert.doesNotMatch(await call('start', { program: file }), /built/);
+      assert.match(await call('start', { program: file, machine: 'vic20', breakpoints: [{ at: 'line 30' }] }), /built from[^]*on a VIC-20[^]*BASIC line 30 /);
+      assert.match(await call('start', { program: path.join(dir, 'game.prg'), breakpoints: [{ at: '30' }] }), /built from[^]*on a C64[^]*BASIC line 30 /);
+      assert.match(await call('start', { program: file, breakpoints: [{ at: '$d020', on: 'write' }] }), /Stopped at data breakpoint[^]*BASIC line 110 [^]*i = 1/);
+      write('10 print "{nonsense}"\n');
+      const now = new Date(Date.now() + 2000);
+      fs.utimesSync(file, now, now);
+      await fails('start', { program: file }, /game\.bas has mistakes:\ngame\.bas:1: error: /);
+      await fails('set_variable', { name: 'x', value: 'a' }, /expected number/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   await test('Test files: result, failure with line, own C64', async () => {
     const before = await call('state', {});
     const file = path.join(__dirname, 'fixtures', 'demo.c64test');

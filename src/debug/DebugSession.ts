@@ -10,14 +10,15 @@ import { parseTestFile, type Step } from '../test/format';
 import { describeFormatError, describeState, type TestEvent } from '../test/runner';
 import type { ScriptFailure } from '../test/script';
 import { describeAccess } from './access';
-import { basicProgram, BasicTable, conditionsFromBasic, fromBasic } from './basicProgram';
+import { basicProgram, BasicTable, conditionsFromBasic } from './basicProgram';
+import { arrayName, BasicVariables } from './basicVariables';
 import { ACCESS_NAMES, parseConditions } from './conditions';
 import { bytesOf, cpuOf, MOS6502, numberFrom, sized, type Cpu, type Size } from './cpu';
 import { bytesFrom, find, isScalar, load, numberOf, open, partsOf, show, type Cell } from './ctypes';
 import { hex, type Instruction } from './disasm6502';
-import { parseExpression, type Expr } from './expression';
+import { parseExpression, parseNumber, type Expr } from './expression';
 import type { Level } from './frames';
-import { areaOf, elementOf, floatBytes, floatFrom, indexText, integerFrom, shortName, SIZE, variablesIn, type Variable } from './interpreter';
+import { shortName, type Variable } from './interpreter';
 import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, Entries, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
@@ -42,6 +43,7 @@ const THREAD = 1;
 const SCOPE = { registers: 1, symbols: 2, video: 3, sprites: 4, video2: 5, basic: 6 };
 /** From here on: locals, structures and arrays of a C program, valid until it continues. */
 const FIRST_PART = 1000;
+const READ_ONLY = { presentationHint: { attributes: ['readOnly'] } };
 /** From here on: arrays of BASIC. */
 const FIRST_ARRAY = 1_000_000;
 /** Longer arrays are opened in pieces. */
@@ -55,16 +57,6 @@ const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t
 const ref = (addr: number) => '0x' + hex(addr, 4);
 
 /** Text of the computer as in a listing, control codes as {$93}. */
-const fromPetscii = (bytes: Uint8Array) => Array.from(bytes, (b) => (b >= 0x41 && b <= 0x5a ? String.fromCharCode(b + 0x20) : b >= 0xc1 && b <= 0xda ? String.fromCharCode(b - 0x80) : b >= 0x20 && b <= 0x5f ? String.fromCharCode(b) : b === 0xff ? '~' : `{$${hex(b, 2).toLowerCase()}}`)).join('');
-
-/** $FF, 0xFF, #$FF, %1010 or decimal. */
-export function parseNumber(text: string): number | undefined {
-  const s = text.trim().replace(/^#/, '');
-  const m = /^(?:\$|0x)([0-9a-f]+)$/i.exec(s);
-  if (m) return parseInt(m[1], 16);
-  if (/^%[01]+$/.test(s)) return parseInt(s.slice(1), 2);
-  return /^\d+$/.test(s) ? Number(s) : undefined;
-}
 
 /** Address from the BASIC line "SYS 2061" at the start of a PRG. */
 export function entryPoint(prg: Uint8Array): number | undefined {
@@ -515,9 +507,8 @@ export class DebugSession {
         // In C a variable may be somewhere else at every address.
         const { labels, constants, cpu, program } = this.symbols;
         if (this.symbols instanceof BasicTable) {
-          const values = new Map<string, Expr>();
-          const conditions = conditionsFromBasic(b, values);
-          specs.push(...found.addrs.map((addr) => ({ addr, ...parseConditions(conditions, { labels, cpu, values }) })));
+          const conditions = conditionsFromBasic(b, this.symbols);
+          specs.push(...found.addrs.map((addr) => ({ addr, ...conditions })));
           return { id, verified: true, line: found.line };
         }
         specs.push(...found.addrs.map((addr) => ({ addr, ...parseConditions(b, { labels, constants, cpu, values: program?.formulas(addr) }) })));
@@ -657,73 +648,33 @@ export class DebugSession {
 
   // --- Variables of BASIC
 
-  private async basicVariables(): Promise<Variable[]> {
-    if (!(this.symbols instanceof BasicTable)) return [];
-    const { variables, bank } = this.symbols.interpreter;
-    const area = areaOf(await this.read(variables, 6));
-    const len = area.end - area.start;
-    return len > 0 && area.end <= this.cpu.memory ? variablesIn((await this.target.request({ op: 'read', addr: area.start, len, bank })) as Uint8Array, area) : [];
+  /** undefined: no program in BASIC */
+  private get basicVariables(): BasicVariables | undefined {
+    return this.symbols instanceof BasicTable ? new BasicVariables(this.symbols, (r) => this.target.request(r)) : undefined;
   }
 
-  private async basicValue(kind: Variable['kind'], at: number): Promise<string> {
-    const { bank } = (this.symbols as BasicTable).interpreter;
-    const read = (addr: number, len: number) => this.target.request({ op: 'read', addr, len, bank }) as Promise<Uint8Array>;
-    const bytes = await read(at, SIZE[kind]);
-    if (kind === 'integer') return String(integerFrom(bytes));
-    if (kind === 'number') return String(Number(floatFrom(bytes).toPrecision(9)));
-    const addr = bytes[1] | (bytes[2] << 8);
-    const text = bytes[0] ? await read(addr, Math.min(bytes[0], this.cpu.memory - addr)) : new Uint8Array();
-    return `"${fromPetscii(text)}"`;
-  }
-
-  private async basicVariable(v: Variable): Promise<DAP.Variable> {
-    const readOnly = { presentationHint: { attributes: ['readOnly'] } };
-    if (!v.array) return { name: v.name, value: await this.basicValue(v.kind, v.at), evaluateName: v.name, variablesReference: 0, ...(v.kind === 'text' && readOnly) };
-    const { sizes, count } = v.array;
-    const reference = FIRST_ARRAY + this.basicArrays.push(v) - 1;
-    return { name: `${v.name}(${sizes.map((n) => n - 1).join(',')})`, value: t('{0} elements', count), variablesReference: reference, ...(count > PAGE && { indexedVariables: count }), ...readOnly };
-  }
-
-  private async basicElements(v: Variable, start = 0, count = v.array!.count): Promise<DAP.Variable[]> {
-    const indices = Array.from({ length: Math.min(count, v.array!.count - start) }, (_, i) => start + i);
-    return Promise.all(indices.map(async (i) => {
-      const name = v.name + indexText(v.array!.sizes, i);
-      return { name, value: await this.basicValue(v.kind, v.at + i * SIZE[v.kind]), evaluateName: name, variablesReference: 0, ...(v.kind === 'text' && { presentationHint: { attributes: ['readOnly'] } }) };
+  private async basicScope(): Promise<DAP.Variable[]> {
+    const variables = this.basicVariables!;
+    return Promise.all((await variables.all()).map(async (v): Promise<DAP.Variable> => {
+      if (!v.array) return { name: v.name, value: await variables.value(v), evaluateName: v.name, variablesReference: 0, ...(v.kind === 'text' && READ_ONLY) };
+      const { count } = v.array;
+      return { name: arrayName(v), value: t('{0} elements', count), variablesReference: FIRST_ARRAY + this.basicArrays.push(v) - 1, ...(count > PAGE && { indexedVariables: count }), ...READ_ONLY };
     }));
   }
 
-  /** A variable or an element such as a(i,3); undefined: something else. */
-  private async basicPlace(text: string): Promise<Variable | undefined> {
-    const [, name, indices] = /^([a-z][a-z0-9]*[$%]?)\s*(?:\((.*)\))?$/i.exec(text.trim()) ?? [];
-    if (!name) return undefined;
-    const found = (await this.basicVariables()).find((v) => v.name === shortName(name) && (v.array !== undefined) === (indices !== undefined));
-    if (!found) throw new Error(t('The variable {0} does not exist yet.', name));
-    if (indices === undefined) return found;
-    const values = new Map<string, Expr>();
-    const at = elementOf(found, (await this.compute(indices.split(',').map((e) => this.parse(fromBasic(e, values), values)))).map(Math.floor));
-    if (at === undefined) throw new Error(t('There is no element {0}.', text.trim()));
-    return { name: text.trim(), kind: found.kind, at };
+  private async basicElements(v: Variable, start?: number, count?: number): Promise<DAP.Variable[]> {
+    return (await this.basicVariables!.elements(v, start, count)).map((e) => ({ ...e, evaluateName: e.name, variablesReference: 0, ...(v.kind === 'text' && READ_ONLY) }));
   }
 
   private async basicValues(names: string[]): Promise<Record<string, string>> {
-    const all = await this.basicVariables();
+    const variables = this.basicVariables;
+    const all = (await variables?.all()) ?? [];
     const values: Record<string, string> = {};
     for (const name of names) {
       const v = all.find((x) => !x.array && x.name === shortName(name));
-      if (v) values[name] = await this.basicValue(v.kind, v.at);
+      if (v) values[name] = await variables!.value(v);
     }
     return values;
-  }
-
-  private async changeBasic(v: Variable, text: string): Promise<{ value: string }> {
-    const value = parseNumber(text) ?? (text.trim() ? Number(text) : NaN);
-    if (v.kind === 'text') throw new Error(t('{0} cannot be changed.', v.name));
-    if (Number.isNaN(value)) throw new Error(t('Not a number: {0}', text));
-    const fits = v.kind === 'number' || (Number.isInteger(value) && value >= -32768 && value <= 32767);
-    const data = !fits ? undefined : v.kind === 'number' ? floatBytes(value) : Uint8Array.of((value >> 8) & 255, value & 255);
-    if (!data) throw new Error(t('{0} does not fit into {1}.', text, v.name));
-    await this.target.request({ op: 'write', addr: v.at, data, bank: (this.symbols as BasicTable).interpreter.bank });
-    return { value: await this.basicValue(v.kind, v.at) };
   }
 
   // --- Variables of C
@@ -835,7 +786,7 @@ export class DebugSession {
     const parts = this.parts[scope - FIRST_PART];
     if (parts) return Promise.all((await parts.items(start, count)).map((i) => this.variable(i)));
     if (scope === SCOPE.registers) return this.registers();
-    if (scope === SCOPE.basic) return Promise.all((await this.basicVariables()).map((v) => this.basicVariable(v)));
+    if (scope === SCOPE.basic) return this.basicScope();
     const array = this.basicArrays[scope - FIRST_ARRAY];
     if (array) return this.basicElements(array, start, count);
     if (scope === SCOPE.symbols) return this.symbolValues();
@@ -882,7 +833,7 @@ export class DebugSession {
   }
 
   private async setVariable(a: DAP.SetVariableArguments): Promise<{ value: string }> {
-    if (a.variablesReference === SCOPE.basic || a.variablesReference >= FIRST_ARRAY) return this.changeBasic((await this.basicPlace(a.name))!, a.value);
+    if (a.variablesReference === SCOPE.basic || a.variablesReference >= FIRST_ARRAY) return { value: await this.basicVariables!.change((await this.basicVariables!.find(a.name))!, a.value) };
     const item = await this.item(a.variablesReference, a.name);
     if (item) {
       await this.change(item, a.value);
@@ -914,12 +865,8 @@ export class DebugSession {
   private async evaluate(expression: string, frameId?: number): Promise<DAP.EvaluateResponse['body']> {
     const text = expression.trim();
     const values = new Map<string, Expr>();
-    if (this.symbols instanceof BasicTable && parseNumber(text) === undefined) {
-      const v = await this.basicPlace(text);
-      if (v) return { result: v.array ? t('{0} elements', v.array.count) : await this.basicValue(v.kind, v.at), variablesReference: 0 };
-      const e = this.parse(fromBasic(text, values), values);
-      return { result: String(Number((await this.compute([e]))[0].toPrecision(9))), variablesReference: 0 };
-    }
+    const basic = parseNumber(text) === undefined ? this.basicVariables : undefined;
+    if (basic) return { result: await basic.evaluate(text), variablesReference: 0 };
     if (this.symbols.program) {
       const name = this.named(await this.level(frameId));
       const cell = /^\d/.test(text) ? undefined : await find(text, name, this.read);

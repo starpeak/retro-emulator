@@ -8,6 +8,9 @@ import { coreOptions } from '../core/libretro/coreOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
+import { basicProgram, BasicTable, conditionsFromBasic } from '../debug/basicProgram';
+import { BasicVariables } from '../debug/basicVariables';
+import type { LineRange } from '../debug/symbols';
 import type { MemoryAccess } from '../core/EmulatorCore';
 import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, DisassembledCode, Entries, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression, type Expr, type Scope } from '../debug/expression';
@@ -88,16 +91,19 @@ export class Machine {
     m.configuration = configuration;
     m.symbolFile = opts.symbols ?? manifest?.symbols ?? (program && findSymbolFile(program));
     if (m.symbolFile) m.symbols = loadSymbols(m.symbolFile);
+    const basic = !m.symbolFile && program && data && core.canDebug ? basicProgram(program, data, computer) : undefined;
+    if (basic) m.symbols = basic;
     m.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
     const parts = core.canDebug ? m.symbols.sections : [];
-    const programStart = data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
+    const programStart = !basic && data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
       if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
-      entry = core.canDebug ? programStart : undefined;
+      entry = basic ? basic.basic.first : core.canDebug ? programStart : undefined;
       if (entry === undefined && opts.entry !== 'try' && !parts.length) throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code, on the Amiga an executable or a disk with a file for the debugger.');
     }
     m.controller.setCore(core);
+    if (basic) m.controller.handle({ op: 'basic', program: basic.basic });
     if (parts.length) {
       m.loading = { entry: opts.entry ?? false, breakpoints: opts.breakpoints && (() => opts.breakpoints!(m)) };
       m.controller.handle({ op: 'sections', signatures: m.symbols.signatures });
@@ -167,9 +173,10 @@ export class Machine {
   }
 
   step(mode: StepMode, instruction: boolean): RunResult {
-    const line = instruction ? undefined : this.symbols.lineAt(this.state().registers.pc);
+    const basic = this.basicLines()?.[0].line;
+    const line = instruction ? undefined : basic ?? this.symbols.lineAt(this.state().registers.pc);
     this.stop = this.access = undefined;
-    this.controller.handle({ op: 'step', mode, range: line && [line.start, line.end], code: line && this.symbols.code() });
+    this.controller.handle({ op: 'step', mode, range: line && [line.start, line.end], code: line && this.symbols.code(), basic: line !== undefined && line === basic });
     if (this.controller.stopped) return { frames: 0, stop: this.stop, access: this.access, log: [], peak: 0 };
     return this.advance(STEP_LIMIT);
   }
@@ -185,6 +192,19 @@ export class Machine {
 
   state(): DebugState {
     return this.controller.handle({ op: 'state' }) as DebugState;
+  }
+
+  // --- Programs in BASIC
+
+  /** undefined: no program in BASIC with its source */
+  get basic(): BasicVariables | undefined {
+    return this.symbols instanceof BasicTable ? new BasicVariables(this.symbols, (r) => this.controller.handle(r)) : undefined;
+  }
+
+  /** The current line and the GOSUBs that led there; undefined: no program in BASIC is running. */
+  basicLines(): { name: string; line?: LineRange }[] | undefined {
+    const { symbols } = this;
+    return symbols instanceof BasicTable ? this.state().basic?.map((p) => ({ name: symbols.nameOf(p), line: symbols.lineOf(p) })) : undefined;
   }
 
   // --- Programs in C
@@ -254,6 +274,13 @@ export class Machine {
   }
 
   breakpoint(at: string, conditions: ConditionInput = {}): BreakpointSpec[] {
+    if (this.symbols instanceof BasicTable) {
+      const { symbols } = this;
+      const number = /^(?:line\s*)?(\d+)$/i.exec(at.trim())?.[1];
+      const line = number === undefined ? undefined : symbols.addressOf(Number(number));
+      if (number !== undefined && line === undefined) throw new Error(`The program has no line ${number}.`);
+      return (line !== undefined ? [line] : this.address(at)).map((addr) => ({ addr, ...conditionsFromBasic(conditions, symbols) }));
+    }
     return this.address(at).map((addr) => ({ addr, ...parseConditions(conditions, this.scopeAt(addr)) }));
   }
 

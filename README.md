@@ -101,7 +101,7 @@ The command runs in a shell in the folder of the `retro.json` and finds the Amig
 `$KICKASS` is the path of [KickAssembler](https://www.theweb.dk/KickAssembler), which "Retro Emulator: Install KickAssembler" downloads
 to `~/.retro-emulator`, unless the environment names another one; it needs Java (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
 Messages of gcc, vasm, KickAssembler, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
-files in a trusted workspace. Tests on the command line and the MCP server do not build.
+files in a trusted workspace. Tests on the command line do not build, and the MCP server only BASIC, which needs no command.
 
 **BASIC** needs no command: `demo.bas` becomes the `demo.prg` next to it, for the computer that `retro.json` or the name says
 (BASIC 2, 3.5, 4 or 7). It is text with line numbers in small letters, or in capitals throughout; `{clr}`, `{5 down}` and
@@ -226,7 +226,7 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
   the end of the lines and on hover. As in the ROM, only the first two letters of a name count.
 - Watch, conditions and logpoints take numbers and elements as BASIC writes them: `i=5 and a(i,2)<>0`, `x is {x*2}`. Texts can be
   shown, but not compared.
-- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"`, the MCP server and tests do not know the lines.
+- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"` and tests do not know the lines; the [MCP server](#mcp-server) does.
 
 ### Amiga
 
@@ -341,6 +341,9 @@ A computer without a window for language models: choose one, start a program, le
 the screen as text or picture, set breakpoints and logpoints, step, read and change memory and
 registers, save and restore the state, run test files. The computer is halted between calls, so results do not depend on
 how fast the model answers. It is separate from the one in the tab.
+
+`start` also takes a `.bas` and builds the `.prg` next to it if the source is newer. Breakpoints are then numbers of lines, `step`
+goes line by line, and the answers have the variables, which `set_variable` changes. More on this [above](#basic).
 
 In this repo [.mcp.json](.mcp.json) sets it up (after `npm run compile`). In other projects, with the
 absolute path to this repo:

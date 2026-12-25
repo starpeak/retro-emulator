@@ -13,6 +13,10 @@ import { CHIP_NAMES } from '../debug/video';
 import { Machine, type Breakpoints, type RunResult } from '../headless/Machine';
 import { DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
+import { needsBuild, planFor } from '../build';
+import { arrayName } from '../debug/basicVariables';
+import type { LineRange } from '../debug/symbols';
+import { programFor } from '../manifest';
 import { runTestFile } from '../test/runner';
 import { encodePng } from './png';
 
@@ -29,6 +33,7 @@ interface Tool {
 
 const MAX_FRAMES = 15000; // five minutes of emulated time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
+const AT_BREAKPOINT = `${AT}. In a BASIC program the number of a line: 100`;
 const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
 const WITH_MODELS = Object.entries(MACHINES).filter(([, { models }]) => models);
 const MODELS = [...new Set(WITH_MODELS.flatMap(([, { models }]) => models!))];
@@ -40,10 +45,10 @@ const BREAKPOINTS: Property = {
     type: 'object',
     required: ['at'],
     properties: {
-      at: { type: 'string', description: AT },
+      at: { type: 'string', description: AT_BREAKPOINT },
       on: { type: 'string', enum: ['execute', 'write', 'read', 'access'], description: 'Default execute. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
       length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
-      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. Data breakpoints also know new and old: new != old.' },
+      condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. BASIC: i=5 and a(i,2)<>0. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
       log: { type: 'string', description: 'Logpoint: does not stop, writes this text. {expression} is replaced by its value.' },
     },
@@ -89,8 +94,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
 
   const place = (addr: number): string => m().symbols.place(addr);
 
-  function source(addr: number, around = 3): string[] {
-    const line = m().symbols.lineAt(addr);
+  function source(addr: number, around = 3, line: LineRange | undefined = m().symbols.lineAt(addr)): string[] {
     if (!line || !fs.existsSync(line.file)) return listing(addr, 0, 5);
     const text = fs.readFileSync(line.file, 'utf8').split('\n');
     const from = Math.max(1, line.line - around);
@@ -113,7 +117,18 @@ export function createTools(cores: Cores): Record<string, Tool> {
   async function state(): Promise<string> {
     const { registers: r, cycles, calls } = m().state();
     const c = await m().levels();
+    const basic = m().basicLines();
+    if (basic) {
+      return [
+        `BASIC ${basic.map((l) => l.name).join(' < ')}`,
+        `Variables: ${(await variables(20)).join(', ') || 'none'}`,
+        `PC ${place(r.pc)}, raster line ${r.rasterLine}, total ${cycles}`,
+        '',
+        ...(basic[0].line ? source(r.pc, 3, basic[0].line) : []),
+      ].join('\n');
+    }
     return [
+      ...(m().basic ? ['No line of the BASIC program is running: it is not started yet, or it has ended; screen_text shows a message of BASIC.'] : []),
       `PC ${place(r.pc)}`,
       ...`${m().core.cpu.line(r)}  raster line ${r.rasterLine}, cycle ${r.rasterCycle}, total ${cycles}`.split(/  (?=A0-7|SR)/),
       ...(c ? [`Calls: ${c.slice(0, 8).map(({ addr, level }) => (level ? `${m().core.cpu.address(addr)} ${level.name}${level.line ? ` (${path.basename(level.line.file)}:${level.line.line})` : ''}` : place(addr))).join(' < ')}`]
@@ -122,6 +137,34 @@ export function createTools(cores: Cores): Record<string, Tool> {
       '',
       ...source(r.pc),
     ].join('\n');
+  }
+
+  /** The variables of BASIC with their values, arrays with what is not 0 or empty. */
+  async function variables(limit: number, filter = ''): Promise<string[]> {
+    const basic = m().basic!;
+    const all = (await basic.all()).filter((v) => v.name.includes(filter));
+    const out = await Promise.all(all.slice(0, limit).map(async (v) => {
+      if (!v.array) return `${v.name} = ${await basic.value(v)}`;
+      const used = (await basic.elements(v)).filter((e) => e.value !== '0' && e.value !== '""');
+      const shown = used.slice(0, limit).map((e) => `${e.name} = ${e.value}`);
+      return `${arrayName(v)}: ${v.array.count} elements${shown.length ? ` (${shown.join(', ')}${used.length > shown.length ? ', …' : ''})` : ''}`;
+    }));
+    return [...out, ...(all.length > limit ? [`… ${all.length - limit} more`] : [])];
+  }
+
+  /** What each program was last built for, as another machine needs another program. */
+  const builds = new Map<string, string>();
+  /** The program for a file; one in BASIC is built if its source is newer. Commands from a retro.json do not run here. */
+  async function prepare(file: string, configuration: string | undefined, emulation: Emulation): Promise<{ program: string; note?: string }> {
+    const program = /\.bas$/i.test(file) ? programFor(file, configuration) ?? file : file;
+    const plan = planFor(program, configuration, emulation);
+    if (!plan || plan.command !== undefined) return { program };
+    const last = builds.get(plan.program) ?? (Object.keys(emulation).length ? '' : undefined);
+    if (!needsBuild(plan, last, new Set(plan.sources()))) return { program };
+    const { code, output } = await plan.run(undefined, new AbortController().signal, () => {});
+    if (code !== 0) throw new Error(`${path.basename(plan.sources()[0])} has mistakes:\n${output.trim()}`);
+    builds.set(plan.program, plan.key);
+    return { program, note: `${path.basename(plan.program)} built from ${path.basename(plan.sources()[0])}.` };
   }
 
   const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint' };
@@ -155,8 +198,8 @@ export function createTools(cores: Cores): Record<string, Tool> {
     start: {
       description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET or Amiga without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
-        symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program.' },
+        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text, becomes the .prg next to it), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program. A BASIC program without one is debugged by its lines if its .bas is next to it: breakpoints at line numbers, step per line, variables in evaluate.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
         model: { type: 'string', enum: MODELS, description: 'Variant of the computer, also without machine: ' + WITH_MODELS.map(([name, { models }]) => `${name}: ${models!.join(', ')}`).join('; ') },
@@ -170,20 +213,22 @@ export function createTools(cores: Cores): Record<string, Tool> {
         // A model names its machine; the C64 comes before the SuperCPU.
         const machineFor = a.machine ?? (a.model && WITH_MODELS.find(([, { models }]) => models!.includes(a.model))![0]);
         if (a.model && !MACHINES[machineFor as MachineKind].models?.includes(a.model)) throw new Error(`model: the ${MACHINES[machineFor as MachineKind].name} has ${MACHINES[machineFor as MachineKind].models?.join(', ') ?? 'no variants'}.`);
+        const emulation = { ...(machineFor && { machine: machineFor }), ...pick(a, 'model', 'video', 'sid') } as Emulation;
+        const prepared = a.program ? await prepare(path.resolve(a.program), a.configuration, emulation) : undefined;
         const { machine: next, result } = await Machine.start(cores, {
-          program: a.program && path.resolve(a.program),
+          program: prepared?.program,
           symbols: a.symbols && path.resolve(a.symbols),
           configuration: a.configuration,
-          emulation: { ...(machineFor && { machine: machineFor }), ...pick(a, 'model', 'video', 'sid') } as Emulation,
+          emulation,
           entry: a.stop_at_entry,
           breakpoints: (on) => breakpoints(a.breakpoints ?? [], on),
         });
         if (a.columns) next.core.show(a.columns);
         machine = next;
-        const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : 'No symbol file';
+        const symbols = next.symbolFile ? `Symbols: ${path.basename(next.symbolFile)}, ${next.symbols.labels.size} labels` : next.basic ? `BASIC: ${next.symbols.ranges.length} lines with source` : 'No symbol file';
         const what = next.program ? path.basename(next.program) : next.computer.machine === 'amiga' ? 'Kickstart' : 'BASIC';
         const configuration = next.configuration === undefined ? '' : `, configuration "${next.configuration}"`;
-        return `${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${await report(result)}`;
+        return `${prepared?.note ? `${prepared.note} ` : ''}${what} started on ${/^A/.test(machineName(next.computer)) ? 'an' : 'a'} ${machineName(next.computer)}${configuration}. ${next.core.canDebug ? symbols : 'No debugger for this one yet'}.\n${await report(result)}`;
       },
     },
     run: {
@@ -206,7 +251,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     step: {
-      description: 'Single steps. One source line per step, one instruction where there is no source. Interrupts are skipped.',
+      description: 'Single steps. One source line per step, also in BASIC, where subroutines are those of GOSUB; one instruction where there is no source. Interrupts are skipped.',
       properties: {
         mode: { type: 'string', enum: ['over', 'in', 'out'], description: 'over: subroutines in one go (default), in: into them, out: until the return' },
         count: { type: 'integer', minimum: 1, maximum: 1000, description: 'number of steps, default 1. Shows the path taken.' },
@@ -219,9 +264,13 @@ export function createTools(cores: Cores): Record<string, Tool> {
         for (let i = 0; i < count; i++) {
           if (count > 1) {
             const { registers: g } = m().state();
-            const line = m().symbols.lineAt(g.pc);
-            const text = !a.instruction && line ? source(g.pc, 0)[0].slice(8).trim() : m().disassemble(g.pc, 0, 1)[0]!.text;
-            way.push(`  ${place(g.pc)}  ${text}  | ${m().core.cpu.line(g, true).replace(/\$/g, '').replace(/ {2}/g, ' ')}`);
+            const basic = !a.instruction && m().basicLines()?.[0];
+            if (basic) way.push(`  ${basic.name}  ${basic.line ? source(g.pc, 0, basic.line)[0].slice(8).trim() : ''}`);
+            else {
+              const line = m().symbols.lineAt(g.pc);
+              const text = !a.instruction && line ? source(g.pc, 0)[0].slice(8).trim() : m().disassemble(g.pc, 0, 1)[0]!.text;
+              way.push(`  ${place(g.pc)}  ${text}  | ${m().core.cpu.line(g, true).replace(/\$/g, '').replace(/ {2}/g, ' ')}`);
+            }
           }
           const s = m().step((a.mode ?? 'over') as StepMode, Boolean(a.instruction));
           r = { ...s, frames: r.frames + s.frames, log: [...r.log, ...s.log], peak: Math.max(r.peak, s.peak) };
@@ -326,11 +375,13 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     evaluate: {
-      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314], on the Amiga l[4], w[frame(a5)]. In C programs also variables of the current function and of the program: node->points[2], *p, count > 3.',
+      description: 'Evaluates an expression of registers, labels and memory: [counter] + x, w[$0314], on the Amiga l[4], w[frame(a5)]. In C programs also variables of the current function and of the program: node->points[2], *p, count > 3. In a BASIC program as BASIC writes it: a(i,2), t$, x*2+1.',
       properties: { expression: { type: 'string' } },
       required: ['expression'],
       readOnly: true,
       async run(a) {
+        const { basic } = m();
+        if (basic) return basic.evaluate(a.expression);
         const c = await m().cValue(a.expression);
         if (c) return `${c.value}  ${c.type}`;
         const v = m().evaluate(a.expression, await m().cNumbers(a.expression));
@@ -339,11 +390,12 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     symbols: {
-      description: 'Labels with addresses, optionally filtered.',
+      description: 'Labels with addresses, optionally filtered. In a BASIC program its variables with their values.',
       properties: { filter: { type: 'string', description: 'part of the name, case does not matter' } },
       readOnly: true,
-      run(a) {
+      async run(a) {
         const f = (a.filter ?? '').toLowerCase();
+        if (m().basic) return (await variables(300, f)).join('\n') || 'No matching variable.';
         const list = [...m().symbols.labels].filter(([n]) => n.toLowerCase().includes(f)).sort((x, y) => x[1] - y[1]);
         if (!list.length) return !m().symbolFile ? 'No symbol file loaded.' : m().symbols.complete ? 'No matching label.' : 'No matching label. The program is not completely in memory yet; its labels get their addresses then.';
         return [...list.slice(0, 300).map(([n, v]) => `${m().core.cpu.address(v)} ${n}`), ...(list.length > 300 ? [`… ${list.length - 300} more`] : [])].join('\n');
@@ -394,6 +446,18 @@ export function createTools(cores: Cores): Record<string, Tool> {
         if (v < 0 || v >= 256 ** size) throw new Error(`${a.value} does not fit into ${a.name}.`);
         m().core.writeRegister(a.name, v);
         return state();
+      },
+    },
+    set_variable: {
+      description: 'Changes a number in a BASIC program: a variable or an element of an array. For labels use write_memory.',
+      properties: { name: { type: 'string', description: 'x, n% or a(3,1); it must exist already' }, value: { type: 'number' } },
+      required: ['name', 'value'],
+      async run(a) {
+        const { basic } = m();
+        if (!basic) throw new Error('This is no BASIC program with its .bas next to it.');
+        const v = await basic.find(a.name);
+        if (!v) throw new Error(`Not a variable: ${a.name}`);
+        return `${v.name} = ${await basic.change(v, String(a.value))}`;
       },
     },
     snapshot: {

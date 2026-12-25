@@ -4,7 +4,7 @@ import * as path from 'path';
 import { isText } from '../basic';
 import { isBasicStart, type Computer } from '../core/libretro/machines';
 import { t } from '../l10n';
-import type { ConditionInput } from './conditions';
+import { parseConditions, type ConditionInput } from './conditions';
 import type { Expr } from './expression';
 import { interpreterOf, type Interpreter } from './interpreter';
 import type { BasicProgram } from './protocol';
@@ -24,6 +24,21 @@ export class BasicTable extends SymbolTable {
   lineOf(place: { number: number; text: number }): LineRange | undefined {
     return this.lineAt(place.text) ?? this.numbers.get(place.number);
   }
+
+  /** Text of the MCP server: a line of the program, otherwise as with other programs. */
+  override place(addr: number): string {
+    const line = this.lineAt(addr);
+    const number = line && [...this.numbers].find(([, r]) => r === line)?.[0];
+    return number === undefined ? super.place(addr) : this.nameOf({ number, text: addr });
+  }
+
+  nameOf(place: { number: number; text: number }): string {
+    const line = this.lineOf(place);
+    return `line ${place.number}${line ? ` (${path.basename(line.file)}:${line.line})` : ''}`;
+  }
+
+  /** Address of the line with this number. */
+  addressOf(number: number): number | undefined { return this.numbers.get(number)?.start; }
 }
 
 /** The source next to a program: demo.bas for demo.prg. undefined if this is no program in BASIC with its source. */
@@ -71,9 +86,12 @@ export function fromBasic(text: string, values: Map<string, Expr>): string {
   });
 }
 
-export function conditionsFromBasic(b: ConditionInput, values: Map<string, Expr>): ConditionInput {
-  return {
+/** Conditions of a breakpoint as BASIC writes them. */
+export function conditionsFromBasic(b: ConditionInput, { labels, cpu }: SymbolTable): ReturnType<typeof parseConditions> {
+  const values = new Map<string, Expr>();
+  const input = {
     condition: b.condition && fromBasic(b.condition, values), hitCondition: b.hitCondition,
     logMessage: b.logMessage?.replace(/\{([^}]*)\}/g, (_, e: string) => `{${fromBasic(e, values)}}`),
   };
+  return parseConditions(input, { labels, cpu, values });
 }
