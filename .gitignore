@@ -12,3 +12,4 @@ examples/**/*.adf
 examples/**/*.dbg
 examples/amiga/demo-c/demo
 examples/amiga/demo-vasm/demo
+.vscode-test/

@@ -1,4 +1,4 @@
-# Builds the cores and the examples on Linux and runs the Node tests on all systems with them.
+# Builds the cores and the examples on Linux and runs the tests on all systems with them: in Node, and in VS Code.
 name: Tests
 on:
   push:
@@ -103,3 +103,41 @@ jobs:
       - run: npm run compile
       - run: npm run install:roms
       - run: node scripts/run-tests.mjs
+
+  vscode:
+    name: VS Code on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: stable # also where one is installed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: built
+      - name: The programs are newer than their sources
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run compile
+      - run: npm run install:roms
+      - name: Debugger, test explorer
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
+        env:
+          ONLY: F5 on the source file|Interface|Values|Steps|Hidden|without source|Restart|Test explorer|cursor
+      - name: All computers, BASIC, fullscreen
+        if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
+        env:
+          ONLY: Data|C128|VIC-20|BASIC. F5|Amiga|without a program|Fullscreen

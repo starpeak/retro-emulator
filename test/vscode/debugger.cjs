@@ -1,11 +1,11 @@
-// Runs in the extension host of a VS Code test instance (run.sh).
+// Runs in the extension host of a VS Code test instance (run.mjs).
 'use strict';
 const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
-const examples = process.env.RETRO_EXAMPLES; // a copy, see run.sh
+const examples = process.env.RETRO_EXAMPLES; // a copy, see run.mjs
 const demo = path.join(examples, 'c64/demo-asm');
 const asm = vscode.Uri.file(path.join(demo, 'demo.asm'));
 const lines = fs.readFileSync(asm.fsPath, 'utf8').split('\n');
