@@ -6,6 +6,7 @@
   "command.reset": "Reset",
   "command.debug": "Programm debuggen",
   "command.copperList": "Copperliste zeigen (Amiga)",
+  "command.blits": "Blits zeigen (Amiga)",
   "command.fullscreen": "Vollbild umschalten",
   "command.installKickAssembler": "KickAssembler installieren …",
   "command.installRoms": "Commodore-ROMs installieren …",

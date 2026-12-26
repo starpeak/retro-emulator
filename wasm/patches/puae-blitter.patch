@@ -1,0 +1,24 @@
+diff --git a/sources/src/blitter.c b/sources/src/blitter.c
+index 54d1ef8..bd8ba5a 100644
+--- a/sources/src/blitter.c
++++ b/sources/src/blitter.c
+@@ -1983,10 +1983,19 @@ static void blitter_start_init (void)
+ 	}
+ }
+ 
++#ifdef __LIBRETRO__
++/* debugger, frontend/puae_debug.c */
++extern void frontend_debug_blit(int copper, uaecptr pc);
++#endif
++
+ void do_blitter(int hpos, int copper, uaecptr pc)
+ {
+ 	int cycles;
+ 
++#ifdef __LIBRETRO__
++	frontend_debug_blit(copper, pc);
++#endif
++
+ 	if ((log_blitter & 2)) {
+ 		if (blt_info.blit_main) {
+ 			write_log (_T("blitter was already active! PC=%08x\n"), M68K_GETPC);

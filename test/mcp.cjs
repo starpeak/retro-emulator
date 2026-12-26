@@ -178,6 +178,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal(await call('breakpoints', { list: [{ at: wait, on: 'copper' }] }), `Set:\n  copper at ${wait}`);
     assert.match(await call('run', { frames: 5 }), /^Stopped by the copper after \d frames[^]*\nIt has executed \$\w{6}  WAIT line 299/);
     await call('breakpoints', { list: [] });
+    assert.match(await call('blitter', {}), /^The picture before: \d+ blits\n[^]*clear +160 x 272 +D \$\w{6}-\w{6} modulo 20 {2}; \$\w{6} clearCube \(demo\.asm:\d+\)/);
     await fails('start', { program, breakpoints: [{ at: 'nowhere' }] }, /Unknown: nowhere/);
   });
 
@@ -185,6 +186,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.match(await call('start', { machine: 'vic20' }), /BASIC started on a VIC-20/);
     assert.match(await call('screen_text', {}), /\|\*{4} CBM BASIC V2 \*{4}\|/); // 22 columns
     await fails('copper', {}, /Only the Amiga/);
+    await fails('blitter', {}, /Only the Amiga/);
     await fails('breakpoints', { list: [{ at: '$1000', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
     await call('joystick', { press: ['fire'] });

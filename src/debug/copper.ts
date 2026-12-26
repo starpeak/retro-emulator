@@ -3,10 +3,8 @@ import { t } from '../l10n';
 import { CUSTOM_BYTES, REGISTERS } from './custom';
 import { hex } from './disasm6502';
 import { long, word } from './disasm68000';
+import type { ShownLine } from './listing';
 import type { DebugRequest } from './protocol';
-
-/** Of the document in VS Code. */
-export const COPPER_SCHEME = 'retro-copper';
 
 const four = (from: number, names: string) => names.split(' ').map((name, i): [number, string] => [from + i * 2, name]);
 const each = (count: number, f: (n: number) => [number, string][]) => Array.from({ length: count }, (_, n) => f(n)).flat();
@@ -171,13 +169,14 @@ export async function copperAt(read: Read, addr: number): Promise<string> {
 }
 
 /** One line for every instruction. */
-export function copperLines({ blocks, at }: CopperList, from = 0, count = Infinity): { text: string; /** missing for titles */ addr?: number; colour?: number; current: boolean }[] {
+export function copperLines({ blocks, at }: CopperList, from = 0, count = Infinity): ShownLine[] {
   return blocks.flatMap(({ title, code, cut }, i) => [
     ...(i ? [{ text: '', current: false }] : []),
     { text: `${title}:`, current: false },
     ...code.map(({ addr, words, text, note, colour }) => ({
       text: `${addr === at ? '>' : ' '} $${hex(addr, 6)}  ${hex(words[0], 4)} ${hex(words[1], 4)}  ${note ? `${text.padEnd(24)}; ${note}` : text}`,
       addr,
+      copper: true,
       colour,
       current: addr === at,
     })),

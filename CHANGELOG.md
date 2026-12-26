@@ -4,6 +4,7 @@
 
 - The MCP server can use the computer in the emulator tab: see what runs there, start programs, type, set breakpoints and step while you watch. The setting `retroEmulator.mcpAccess` turns it off.
 - Amiga: the copper list as a document with register names, lines, addresses and colours; also for the MCP server (tool `copper`).
+- Amiga: the operations of the blitter as a document and for the MCP server (tool `blitter`); data breakpoints also see what blitter and disk write.
 - Amiga: breakpoints for the copper, in that list or with `on: "copper"` in the MCP server.
 
 ## 0.0.2

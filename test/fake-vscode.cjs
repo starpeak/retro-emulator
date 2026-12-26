@@ -20,4 +20,4 @@ exports.workspace = {
   createFileSystemWatcher: () => ({ onDidCreate: nothing, onDidChange: nothing, onDidDelete: nothing, dispose() {} }),
 };
 exports.debug = { onDidChangeActiveDebugSession: nothing, onDidStartDebugSession: nothing, onDidTerminateDebugSession: nothing, registerDebugAdapterDescriptorFactory: nothing, registerDebugConfigurationProvider: nothing };
-exports.languages = { createDiagnosticCollection: () => ({ clear() {}, set() {}, dispose() {} }), registerInlineValuesProvider: nothing, registerColorProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };
+exports.languages = { createDiagnosticCollection: () => ({ clear() {}, set() {}, dispose() {} }), registerInlineValuesProvider: nothing, registerColorProvider: nothing, registerDocumentLinkProvider: nothing, registerHoverProvider: nothing, registerEvaluatableExpressionProvider: nothing };

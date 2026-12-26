@@ -2,6 +2,7 @@
 // No dependency on Node or VS Code: runs in the webview and headless.
 // See ADR-EMU-0005.
 
+import { blitFrom, type Blit } from './blit';
 import { t } from '../../l10n';
 import { MACHINES, machineName, type Computer, type VideoChip } from './machines';
 import { cpuOf, type Cpu, type Size } from '../../debug/cpu';
@@ -39,6 +40,8 @@ export interface CoreModule {
   _frontend_debug_section_found?(): number;
   _frontend_debug_copper_breakpoint?(addr: number, on: number): void;
   _frontend_debug_copper_reached?(): number;
+  _frontend_debug_blits?(out: number, max: number): number;
+  _frontend_debug_picture?(): number;
   _frontend_debug_find?(from: number, bytes: number, mask: number, len: number): number;
   _frontend_debug_disassemble?(addr: number, out: number, size: number): number;
   _frontend_debug_take_accesses?(out: number): number;
@@ -118,6 +121,8 @@ const REGISTERS: Record<string, string[]> = {
   68000: [...'01234567'].map((n) => `d${n}`).concat([...'01234567'].map((n) => `a${n}`), 'pc', 'sr', 'usp', 'ssp', 'vbr', 'rasterLine', 'rasterCycle'),
 };
 const NOWHERE = 0xffffffff;
+const MAX_BLITS = 2048;
+const BLIT_FIELDS = 24;
 const MAX_TEXT = 256;
 const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6, ram0: 7, ram1: 8 };
 
@@ -351,6 +356,19 @@ export class LibretroCore implements EmulatorCore {
     this.M._frontend_debug_copper_breakpoint?.(addr, on ? 1 : 0);
   }
 
+  /** Amiga: the last operations of the blitter, oldest first, and which picture this is. */
+  blits(): { picture: number; blits: Blit[] } {
+    const { M } = this;
+    if (!M._frontend_debug_blits) return { picture: 0, blits: [] };
+    const ptr = M._malloc(MAX_BLITS * BLIT_FIELDS * 4);
+    try {
+      const n = M._frontend_debug_blits(ptr, MAX_BLITS);
+      return { picture: M._frontend_debug_picture!(), blits: Array.from({ length: n }, (_, i) => blitFrom((f) => M.getValue(ptr + (i * BLIT_FIELDS + f) * 4, 'i32'))) };
+    } finally {
+      M._free(ptr);
+    }
+  }
+
   /** The breakpoint that the copper has reached since the last call. */
   takeCopper(): number | undefined {
     const at = (this.M._frontend_debug_copper_reached?.() ?? NOWHERE) >>> 0;
@@ -363,9 +381,9 @@ export class LibretroCore implements EmulatorCore {
     const ptr = M._malloc(MAX_ACCESSES * 5 * 4);
     try {
       return Array.from({ length: take(ptr) }, (_, i) => {
-        // kind: 1 write, above that the size if it is not a single byte
+        // kind: 1 write, Amiga: 2 by the blitter, 4 started by the copper, 8 by the disk; from bit 8 on the size if it is not a single byte
         const [addr, kind, value, old, pc] = [0, 1, 2, 3, 4].map((n) => M.getValue(ptr + (i * 5 + n) * 4, 'i32') >>> 0);
-        return { addr, size: (kind >> 8 || 1) as Size, write: (kind & 1) !== 0, value, old, pc };
+        return { addr, size: (kind >> 8 || 1) as Size, write: (kind & 1) !== 0, value, old, pc, ...(kind & 14 && { by: kind & 8 ? 'disk' as const : kind & 4 ? 'copper' as const : 'blitter' as const }) };
       });
     } finally {
       M._free(ptr);

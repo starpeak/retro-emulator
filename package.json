@@ -110,6 +110,12 @@
         "icon": "$(list-selection)"
       },
       {
+        "command": "retroEmulator.blits",
+        "title": "%command.blits%",
+        "category": "Retro Emulator",
+        "icon": "$(layers)"
+      },
+      {
         "command": "retroEmulator.fullscreen",
         "title": "%command.fullscreen%",
         "category": "Retro Emulator",
@@ -154,6 +160,11 @@
           "group": "navigation@1"
         },
         {
+          "command": "retroEmulator.blits",
+          "when": "activeWebviewPanelId == 'retroEmulator' && retroEmulator.amiga",
+          "group": "navigation@2"
+        },
+        {
           "command": "retroEmulator.fullscreen",
           "when": "activeWebviewPanelId == 'retroEmulator'",
           "group": "navigation"
@@ -169,6 +180,15 @@
         "filenames": [
           "Copper list",
           "Copperliste"
+        ]
+      },
+      {
+        "id": "blitlist",
+        "aliases": [
+          "Blits"
+        ],
+        "filenames": [
+          "Blits"
         ]
       },
       {
@@ -208,6 +228,9 @@
     "breakpoints": [
       {
         "language": "copperlist"
+      },
+      {
+        "language": "blitlist"
       },
       {
         "language": "asm6502"

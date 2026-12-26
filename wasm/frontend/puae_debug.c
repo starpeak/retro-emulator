@@ -9,6 +9,7 @@
 #include "options.h"
 #include "memory.h"
 #include "custom.h"
+#include "blitter.h"
 #include "newcpu.h"
 #include "events.h"
 #include "disasm.h"
@@ -44,7 +45,8 @@ static int sections_left = 0;
 static int section_found = -1;
 
 /* Watched ranges. The memory banks they are in get other access functions, so there is no cost without them.
-   DMA and the prefetch of instructions do not come through here. */
+   The blitter and the disk write through a function pointer of their own, see dma_wput. What DMA reads and the prefetch of
+   instructions do not come through here. */
 #define MAX_WATCHES 256
 #define MAX_WRAPPED 32
 #define MAX_ACCESSES 16
@@ -52,7 +54,7 @@ static struct { uae_u32 addr, len; int mode; } watches[MAX_WATCHES]; /* mode: 1 
 static int watch_count = 0;
 static struct { int index; addrbank *original; addrbank bank; } wrapped[MAX_WRAPPED];
 static int wrapped_count = 0;
-typedef struct { int32_t addr, kind, value, old, pc; } access_t; /* kind: 1 write, size in bits 8 to 15 */
+typedef struct { int32_t addr, kind, value, old, pc; } access_t; /* kind: 1 write, 2 by the blitter, 4 started by the copper, 8 by the disk, size in bits 8 to 15 */
 static access_t accesses[MAX_ACCESSES];
 static int access_count = 0;
 static uae_u32 current_pc = 0; /* the instruction that is being executed; regs.instruction_pc is not kept by every CPU loop */
@@ -264,10 +266,91 @@ WATCHED_PUT(watched_lput, lput, 4)
 WATCHED_PUT(watched_wput, wput, 2)
 WATCHED_PUT(watched_bput, bput, 1)
 
+/* The last blits, as the registers were when they started. */
+#define MAX_BLITS 2048
+#define BLIT_FIELDS 24
+static int32_t blits[MAX_BLITS][BLIT_FIELDS];
+static unsigned int blit_count = 0;
+
+/* Called by do_blitter. pc: of the copper behind its instruction, that of the CPU may already be further. */
+void frontend_debug_blit(int copper, uaecptr pc)
+{
+   int32_t *b = blits[blit_count++ % MAX_BLITS];
+   *b++ = copper ? pc - 4 : regs.instruction_pc;
+   *b++ = copper;
+   *b++ = vsync_counter;
+   *b++ = vpos;
+   *b++ = bltcon0;
+   *b++ = bltcon1;
+   *b++ = blt_info.bltafwm;
+   *b++ = blt_info.bltalwm;
+   *b++ = bltapt;
+   *b++ = bltbpt;
+   *b++ = bltcpt;
+   *b++ = bltdpt;
+   *b++ = blt_info.bltamod;
+   *b++ = blt_info.bltbmod;
+   *b++ = blt_info.bltcmod;
+   *b++ = blt_info.bltdmod;
+   *b++ = blt_info.hblitsize;
+   *b++ = blt_info.vblitsize;
+   *b++ = blt_info.bltadat;
+   *b++ = blt_info.bltbdat;
+   *b++ = blt_info.bltcdat;
+   *b++ = (dmacon & (DMA_MASTER | DMA_BLITTER)) == (DMA_MASTER | DMA_BLITTER);
+}
+
+/* The last ones, oldest first, 24 numbers each; returns how many. */
+int frontend_debug_blits(int32_t *out, int max)
+{
+   unsigned int n = blit_count < MAX_BLITS ? blit_count : MAX_BLITS, i;
+   if (n > (unsigned int)max)
+      n = max;
+   for (i = 0; i < n; i++)
+      memcpy(out + i * BLIT_FIELDS, blits[(blit_count - n + i) % MAX_BLITS], sizeof(blits[0]));
+   return n;
+}
+
+/* Number of the picture, as in the third field of a blit. */
+int frontend_debug_picture(void) { return vsync_counter; }
+
+static void (REGPARAM3 *original_dma_wput)(uaecptr, uae_u32) REGPARAM = NULL;
+
+/* Written by DMA. Not put together with the word next to it, so that every access has its place. */
+static void REGPARAM2 dma_wput(uaecptr addr, uae_u32 v)
+{
+   int i;
+   for (i = 0; i < watch_count; i++)
+      if ((watches[i].mode & 2) && addr < watches[i].addr + watches[i].len && addr + 2 > watches[i].addr)
+         break;
+   if (i < watch_count && access_count < MAX_ACCESSES) {
+      const int32_t *b = blits[(blit_count - 1) % MAX_BLITS];
+      access_t *a = &accesses[access_count++];
+      uae_u32 disk;
+      read_custom();
+      disk = (custom_registers[4 + 0x20] << 24) | (custom_registers[4 + 0x21] << 16) | (custom_registers[4 + 0x22] << 8) | custom_registers[4 + 0x23];
+      a->addr = addr;
+      a->old = peek(addr, 2);
+      a->value = v & 0xffff;
+      if (!blit_count || addr == disk || addr + 2 == disk) {
+         a->kind = 1 | 8 | (2 << 8);
+         a->pc = current_pc;
+      } else {
+         a->kind = 1 | 2 | (b[1] ? 4 : 0) | (2 << 8);
+         a->pc = b[0];
+      }
+   }
+   original_dma_wput(addr, v);
+}
+
 /* Again before every instruction, because a reset, a restored state or the overlay of the ROM maps the banks anew. */
 static void wrap_banks(void)
 {
    int i;
+   if (chipmem_wput_indirect != dma_wput) {
+      original_dma_wput = chipmem_wput_indirect;
+      chipmem_wput_indirect = dma_wput;
+   }
    for (i = 0; i < wrapped_count; i++) {
       addrbank *now = mem_banks[wrapped[i].index];
       if (now == &wrapped[i].bank)
@@ -287,6 +370,8 @@ static void wrap_banks(void)
 static void unwrap_banks(void)
 {
    int i;
+   if (chipmem_wput_indirect == dma_wput)
+      chipmem_wput_indirect = original_dma_wput;
    for (i = 0; i < wrapped_count; i++)
       if (mem_banks[wrapped[i].index] == &wrapped[i].bank)
          mem_banks[wrapped[i].index] = wrapped[i].original;

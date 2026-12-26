@@ -11,7 +11,11 @@ export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch'
 export type MemoryBank = 'cpu' | 'ram' | 'rom' | 'io' | 'cart' | 'vdc' | 'chipregs' | 'ram0' | 'ram1';
 
 /** One access of the CPU to watched memory. old: value before a write; pc: the instruction; size: in bytes. */
-export interface MemoryAccess { addr: number; size: 1 | 2 | 4; write: boolean; value: number; old: number; pc: number }
+export interface MemoryAccess {
+  addr: number; size: 1 | 2 | 4; write: boolean; value: number; old: number; pc: number;
+  /** Not the CPU itself. blitter, copper: pc is the instruction that has started the blitter, of the CPU or of the copper. */
+  by?: 'blitter' | 'copper' | 'disk';
+}
 
 /** Memory that is watched. */
 export interface WatchRange { addr: number; len: number; read: boolean; write: boolean }

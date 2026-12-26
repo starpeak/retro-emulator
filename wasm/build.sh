@@ -78,7 +78,7 @@ vic20() { vice_core xvic __XVIC__ vic20; }
 superc64() { vice_core xscpu64 __XSCPU64__ scpu64 vicii c64; } # C64 with SuperCPU, without debugger
 plus4() { vice_core xplus4 __XPLUS4__ plus4; } # also C16 and C116
 
-PUAE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch_range","_frontend_debug_unwatch_all","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_section","_frontend_debug_section_found","_frontend_debug_find","_frontend_debug_disassemble","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached"'
+PUAE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch_range","_frontend_debug_unwatch_all","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_section","_frontend_debug_section_found","_frontend_debug_find","_frontend_debug_disassemble","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_debug_blits","_frontend_debug_picture"'
 
 puae() {
   patch_core puae libretro-uae

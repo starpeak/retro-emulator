@@ -1,5 +1,6 @@
 // Between debug adapter (extension host) and DebugController (next to the core).
 import type { MemoryAccess, MemoryBank, Registers } from '../core/EmulatorCore';
+import type { Blit } from '../core/libretro/blit';
 import type { MachineKind, VideoChip } from '../core/libretro/machines';
 import type { Instruction } from './disasm6502';
 import type { ScriptFailure, ScriptStep } from '../test/script';
@@ -80,8 +81,12 @@ export type DebugRequest =
   | { op: 'evaluate'; list: Expr[] }
   /** starts: places before addr where an instruction is known to begin. Answer: DisassembledCode */
   | { op: 'disassemble'; addr: number; offset: number; count: number; starts?: number[] }
+  /** Amiga: the last operations of the blitter. Answer: Blits */
+  | { op: 'blits' }
   | { op: 'write'; addr: number; data: Uint8Array; bank?: MemoryBank }
   | { op: 'register'; name: string; value: number };
+
+export interface Blits { picture: number; blits: Blit[] }
 
 /** undefined: outside of the address space */
 export type DisassembledCode = (Instruction | undefined)[];

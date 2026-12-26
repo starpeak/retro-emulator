@@ -2,12 +2,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
+import { blitLines } from '../debug/blitter';
 import { copperAt, copperLines, readCopper } from '../debug/copper';
 import { machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
 import { M68000, MOS6502, sized } from '../debug/cpu';
 import { describeAccess } from '../debug/access';
-import type { DataAccess, DebugRequest, StepMode } from '../debug/protocol';
+import type { Blits, DataAccess, DebugRequest, StepMode } from '../debug/protocol';
 import type { Columns } from '../core/libretro/LibretroCore';
 import { chipFor, rowsOf } from '../debug/screen';
 import { banksOf, CHIP_NAMES, describeVideo, type VideoState } from '../debug/video';
@@ -50,7 +51,7 @@ const BREAKPOINTS: Property = {
     required: ['at'],
     properties: {
       at: { type: 'string', description: AT_BREAKPOINT },
-      on: { type: 'string', enum: ['execute', 'write', 'read', 'access', 'copper'], description: 'Default execute. copper: Amiga, stops once the copper has executed its instruction at this address (see the tool copper), a WAIT when it is over. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
+      on: { type: 'string', enum: ['execute', 'write', 'read', 'access', 'copper'], description: 'Default execute. copper: Amiga, stops once the copper has executed its instruction at this address (see the tool copper), a WAIT when it is over. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. On the Amiga, write also sees the blitter (with whoever has started it) and the disk. Not active while the program is loading.' },
       length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
       condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. BASIC: i=5 and a(i,2)<>0. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
@@ -177,14 +178,14 @@ export function createTools(cores: Cores): Record<string, Tool> {
   }
 
   const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint', copper: 'Stopped by the copper' };
-  const readForCopper = async (r: DebugRequest) => (await m().request(r)) as Uint8Array;
+  const readBytes = async (r: DebugRequest) => (await m().request(r)) as Uint8Array;
   async function report(r: RunResult): Promise<string> {
     await m().refresh(); // the user may have halted it, or gone on
     const log = r.log.slice(-50);
     return [
       `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
-      ...(r.copper !== undefined ? [`It has executed ${await copperAt(readForCopper, r.copper)}`] : []),
+      ...(r.copper !== undefined ? [`It has executed ${await copperAt(readBytes, r.copper)}`] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
       ...(m().canDebug ? ['', await state()] : []),
     ].join('\n');
@@ -460,7 +461,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         if (!m().chips.includes('custom')) throw new Error('Only the Amiga has a copper.');
         const at = a.at?.trim() ?? '1';
         const start = at === '1' ? 1 : at === '2' ? 2 : { addr: (await m().address(at))[0] };
-        const all = copperLines(await readCopper(readForCopper, start));
+        const all = copperLines(await readCopper(readBytes, start));
         const [from, count] = [a.from ?? 0, a.count ?? 100];
         if (from >= all.length) throw new Error(`from: the list has ${all.length} lines.`);
         const current = all.findIndex((l) => l.current);
@@ -468,6 +469,18 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const rest = all.length - from - lines.length;
         if (rest || from) lines.push('', `Lines ${from} to ${from + lines.length - 1} of ${all.length}${current >= 0 ? `; the copper is at line ${current}` : ''}.`);
         return lines.join('\n');
+      },
+    },
+    blitter: {
+      description: 'Amiga: what the blitter has done in this picture and the one before, one line per operation: line of the picture, kind and size in dots, source and destination ranges with modulos, function of A, B and C, and who has started it; > if it is still at work. To find out who overwrites memory, use a data breakpoint (on: write): it also sees the blitter and the disk.',
+      properties: { count: { type: 'integer', minimum: 1, maximum: 1000, description: 'only the last ones, default 60 lines' } },
+      readOnly: true,
+      async run(a) {
+        if (!m().chips.includes('custom')) throw new Error('Only the Amiga has a blitter.');
+        const custom = await readBytes({ op: 'read', addr: 0, len: 4, bank: 'chipregs' });
+        const lines = blitLines((await m().request({ op: 'blits' })) as Blits, m().symbols, Boolean(custom[2] & 0x40)).map((l) => l.text);
+        const count = a.count ?? 60;
+        return [...(lines.length > count ? [`${lines.length - count} lines before this left out.`] : []), ...lines.slice(-count)].join('\n');
       },
     },
     evaluate: {

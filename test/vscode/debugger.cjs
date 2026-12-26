@@ -14,6 +14,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const events = [];
 const received = [];
 const replies = [];
+let lastText = "";
+const shownText = (d) => { lastText = d.getText(); return true; };
 let wake = () => {};
 
 async function event(name, ms = 8000) {
@@ -350,6 +352,24 @@ exports.run = async () => {
         await vscode.commands.executeCommand('workbench.action.debug.continue');
         assert.match((await event('stopped', 15000)).text, /^\$\w{6}  WAIT line 100/);
         vscode.debug.removeBreakpoints([inList]);
+        // The blits: names of the program, links to the source, a breakpoint where one was started.
+        await vscode.commands.executeCommand('retroEmulator.blits');
+        const blits = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'retro-blitter').document;
+        await until('blits', () => shownText(blits) && /copy +352 x 16 .*moveText.*\(demo\.asm:\d+\)/.test(blits.getText()));
+        assert.equal(blits.languageId, 'blitlist');
+        const copy = blits.getText().split('\n').findIndex((l) => /  copy /.test(l));
+        const link = (await vscode.commands.executeCommand('vscode.executeLinkProvider', blits.uri)).find((l) => l.range.start.line === copy);
+        assert.equal(link.target.path, uri.path);
+        const inBlits = new vscode.SourceBreakpoint(new vscode.Location(blits.uri, new vscode.Position(copy, 0)));
+        replies.length = 0;
+        vscode.debug.addBreakpoints([inBlits]);
+        await until('breakpoint of a blit', () => answered()?.[0]?.verified);
+        events.length = 0;
+        await vscode.commands.executeCommand('workbench.action.debug.continue');
+        assert.equal((await event('stopped', 15000)).reason, 'breakpoint');
+        assert.equal((await top())[0].line, Number(/L(\d+)/.exec(link.target.fragment)[1]));
+        vscode.debug.removeBreakpoints([inBlits]);
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((x) => x.input?.uri?.scheme === 'retro-blitter'));
         const { tab } = vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((x) => ({ tab: x })).find((x) => x.tab.input?.uri?.scheme === 'retro-copper');
         await vscode.window.tabGroups.close(tab);
         await stop();
@@ -583,6 +603,7 @@ exports.run = async () => {
     });
   } catch (e) {
     console.log(`FAIL ${e.stack}`);
+    if (lastText) console.log(lastText.replace(/^/gm, "  | "));
     // What is the C64 doing? Halt twice and compare the cycles.
     const ask = (command, args) => Promise.race([session().customRequest(command, args), sleep(3000).then(() => 'no answer')]).catch((x) => x.message);
     for (let i = 0; i < 2 && session(); i++) {

@@ -262,6 +262,12 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
 - A click beside a line of that list sets a breakpoint for the copper: the computer halts once the copper has executed the
   instruction, a `WAIT` when it is over; the CPU finishes its current instruction. Conditions, hit counts and log messages work,
   too. The address counts: a program with two lists that take turns only halts in the one where the breakpoint is.
+- "Show Blits" lists what the blitter has done in this picture and the one before: line of the picture, kind (copy, clear, fill, line,
+  combine) and size, memory ranges with modulos, the function of A, B and C in readable form, and who has started it, with a link to
+  the source. A breakpoint in such a line halts right before the next blit from the same place. Suspicious settings are noted, for
+  example a fill that does not go backwards.
+- Data breakpoints also see what the blitter and the disk write, with the place that has started the blitter. What DMA reads
+  does not count.
 - `.asm` files get the language "68000 Assembler" if the `retro.json` next to them says `"machine": "amiga"`; `.m68k` and
   `.68k` always.
 - Data breakpoints see only the CPU, not blitter, copper or disk.
