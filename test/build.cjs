@@ -71,7 +71,7 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
     const text = "a.c: In function 'f':\na.c:1:28: error: 'x' undeclared\n    1 | int f;\na.c:1:18: warning: unused\nerror 2 in line 2 of \"a.asm\": unknown mnemonic <foo>\n> foo d0\nfatal error 13 in line 4 of \"b.asm\": could not open <x.i>\nc.asm, line 7: Unknown symbol: y\n  foo d0\n/usr/x.h:3: note: here\n";
     assert.deepEqual(problemsIn(text, dir).map((p) => [path.dirname(p.file) === dir ? path.basename(p.file) : p.file, p.line, p.column, p.severity, p.message]), [
       ['a.c', 1, 28, 'error', "'x' undeclared"], ['a.c', 1, 18, 'warning', 'unused'], ['a.asm', 2, undefined, 'error', 'unknown mnemonic <foo>'],
-      ['b.asm', 4, undefined, 'error', 'could not open <x.i>'], ['c.asm', 7, undefined, 'error', 'Unknown symbol: y'], [path.resolve('/usr/x.h'), 3, undefined, 'note', 'here'],
+      ['b.asm', 4, undefined, 'error', 'could not open <x.i>'], ['c.asm', 7, undefined, 'error', 'Unknown symbol: y'], [path.resolve(dir, '/usr/x.h'), 3, undefined, 'note', 'here'],
     ]);
   });
   await test('Messages of KickAssembler, a single one and several', () => {
