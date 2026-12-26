@@ -13,7 +13,7 @@ Both are [examples](#examples) in this repository.
 
 ## Installation
 
-An early version. The automated tests run on Linux, macOS and Windows; in VS Code itself it has been tested on macOS only so far.
+An early version. The automated tests, also those in VS Code, run on Linux, macOS and Windows; used by hand it has been on macOS only so far.
 It needs VS Code 1.102 or later.
 
 1. Install [Retro Emulator](https://marketplace.visualstudio.com/items?itemName=starpeak.retro-emulator) from the Marketplace:
