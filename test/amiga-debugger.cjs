@@ -363,11 +363,13 @@ class Client {
     const running = new Client();
     await running.target.load(at('count.adf'));
     const { core, controller } = running.target;
-    for (let i = 0; core.find(loadSymbols(at('count.dbg')).sections[1].signature) === undefined; i++) {
-      assert.ok(i < 400);
+    // It is in memory for a moment while it is loaded, too: wait until the CPU is in it.
+    const main = loadSymbols(at('count.dbg')).sections[1];
+    const runs = () => { const from = core.find(main.signature), { pc } = core.readRegisters(); return from !== undefined && pc >= from && pc < from + main.size; };
+    for (let i = 0; !runs(); i++) {
+      assert.ok(i < 800);
       await new Promise((r) => setTimeout(r, 50));
     }
-    await new Promise((r) => setTimeout(r, 300));
     ready = running.next('initialized');
     await running.req('attach', { symbols: at('count.dbg') });
     await ready;
