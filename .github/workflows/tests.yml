@@ -48,14 +48,29 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+      - run: npm ci
+      - run: npm run compile
+      # Our own programs, not the tools: those are downloaded only if an example has changed.
+      - uses: actions/cache@v6
+        id: cache-examples
+        with:
+          path: |
+            examples/**/*.prg
+            examples/**/*.adf
+            examples/**/*.dbg
+            examples/amiga/demo-c/demo
+            examples/amiga/demo-vasm/demo
+          key: examples-${{ hashFiles('examples/**', 'scripts/asm68k.mjs', 'scripts/build-examples.mjs', 'src/basic.ts', 'src/build.ts', 'src/manifest.ts', 'src/toolchain.ts', 'src/core/libretro/machines.ts') }}
       - uses: actions/setup-java@v6
+        if: steps.cache-examples.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: 21
-      - run: npm ci
-      - run: npm run compile
-      - run: npm run install:tools
-      - run: npm run build:examples
+      - name: Build the examples
+        if: steps.cache-examples.outputs.cache-hit != 'true'
+        run: |
+          npm run install:tools
+          npm run build:examples
       - uses: actions/upload-artifact@v7
         with:
           name: built
