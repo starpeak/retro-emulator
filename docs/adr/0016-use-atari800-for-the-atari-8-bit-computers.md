@@ -29,7 +29,13 @@ The machine is one kind, `atari`, with the computers as models. The console 5200
 
 ## Consequences
 
-- No ROMs to install. Programs that depend on addresses inside of the original ROMs do not run; loading original ones can follow.
+- No ROMs have to be installed. Programs that depend on addresses inside of the original ROMs need these: "Install Atari ROMs" fetches them on
+  request, as in [ADR-EMU-0014](0014-no-commodore-roms-in-the-published-extension.md). The source is the archive of PC Xformer 2.5 on the
+  page of Atari800, which that project names for this purpose. Its authors allow passing it on unchanged; who may license the ROMs inside is as
+  unclear as for Commodore. The core takes originals if they are there and Altirra for the rest, so a test can behave differently
+  on a computer with them; `test/atari.cjs` therefore chooses.
+- The operating system for the 800 in that archive differs from the known dump of revision B (CRC-32 3e28a1fe instead of 0e86d61d). BASIC,
+  our example and DOS 2.5 run with it. The known one is preferred if a folder has both.
 - Breakpoints, data breakpoints and steps are exact to the instruction and do not change the timing; `test/atari.cjs` compares both ways.
 - A state saved while halted in the middle of a picture goes on with the start of one: the format of the core knows no place within it.
 - With a new version of the core, `antic.c` needs a look: a new call of the CPU has to get a number.

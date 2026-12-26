@@ -20,5 +20,5 @@ The notice of the Altirra ROMs: Copyright (C) 2008-2018 Avery Lee. Copying and d
 permitted in any medium without royalty provided the copyright notice and this notice are preserved. This file is offered as-is, without
 any warranty.
 
-The extension contains no ROMs of Commodore or Atari. Those of Commodore the user installs from elsewhere; they are under the copyright of Commodore and
-its successors and not covered by the GPL ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md)).
+The extension contains no ROMs of Commodore or Atari. The user installs them from elsewhere; they are under the copyright of Commodore and Atari and
+their successors and not covered by the GPL ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md)).

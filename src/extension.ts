@@ -7,7 +7,7 @@ import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, ATARI_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
 import { EmulatorPanel } from './panel/EmulatorPanel';
-import { installRoms } from './romsCommand';
+import { installAtariRoms, installRoms } from './romsCommand';
 import { setBundle, t } from './l10n';
 import { MANIFEST, programFor } from './manifest';
 import { registerLive } from './live/register';
@@ -42,6 +42,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // Also links in the descriptions of the settings. The new ROMs are used from the next start on.
     vscode.commands.registerCommand('retroEmulator.chooseKickstartFolder', async () => { await chooseKickstarts(); }),
     vscode.commands.registerCommand('retroEmulator.installRoms', () => installRoms()),
+    vscode.commands.registerCommand('retroEmulator.installAtariRoms', () => installAtariRoms().catch((e: Error) => { void vscode.window.showErrorMessage(`Retro Emulator: ${e.message}`); })),
     vscode.commands.registerCommand('retroEmulator.chooseAutodocFolder', chooseAutodocs),
     vscode.commands.registerCommand('retroEmulator.settings', () => vscode.commands.executeCommand('workbench.action.openSettings', 'retroEmulator')),
     vscode.commands.registerCommand('retroEmulator.boot', async () => {

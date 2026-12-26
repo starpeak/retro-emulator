@@ -94,6 +94,11 @@
         "category": "Retro Emulator"
       },
       {
+        "command": "retroEmulator.installAtariRoms",
+        "title": "%command.installAtariRoms%",
+        "category": "Retro Emulator"
+      },
+      {
         "command": "retroEmulator.installAmigaTools",
         "title": "%command.installAmigaTools%",
         "category": "Retro Emulator"

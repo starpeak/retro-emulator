@@ -12,6 +12,7 @@ const { readVideo, screenRows } = require('../out/debug/screen');
 const { Machine } = require('../out/headless/Machine');
 const { nodeCores } = require('../out/headless/nodeCores');
 const { DIRECTIONS } = require('../out/input/joystick');
+const { atariRoms } = require('../out/roms');
 const { runTestFile } = require('../out/test/runner');
 
 const demo = path.join(__dirname, '..', 'examples', 'atari', 'demo-asm');
@@ -21,6 +22,8 @@ const boot = async (emulation) => (await Machine.start(nodeCores, { emulation: {
 const word = (v) => [v & 255, v >> 8];
 const segment = (start, ...bytes) => [...word(start), ...word(start + bytes.length - 1), ...bytes];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 're-atari-'));
+const originals = atariRoms();
+process.env.RETRO_EMULATOR_ROMS = path.join(dir, 'roms'); // the same everywhere: with the free ones
 const xex = (name, ...segments) => { const file = path.join(dir, name); fs.writeFileSync(file, Uint8Array.from([0xff, 0xff, ...segments.flat()])); return file; };
 const pc = (m) => m.state().registers.pc;
 
@@ -176,5 +179,34 @@ const pc = (m) => m.state().registers.pc;
     const colours = new Set();
     for (let i = 0; i < px.length; i += 4) colours.add((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
     assert.ok(colours.size > 25, String(colours.size));
+  });
+
+  const known = ['atariosb.rom', 'xl-bb01r2.rom', 'basic-c.rom'];
+  if (!known.every((n) => originals[n])) console.log('--  Original ROMs: not installed (npm run install:roms -- atari)');
+  else await test('Original ROMs: BASIC, programs, snapshots from before', async () => {
+    const free = await boot();
+    const snapshot = free.core.saveSnapshot();
+    const at = path.join(dir, 'roms', 'ATARI');
+    fs.mkdirSync(at, { recursive: true });
+    for (const n of known) fs.writeFileSync(path.join(at, n), originals[n]);
+    for (const [model, os] of [['400', known[0]], ['800', known[0]], ['800XL', known[1]], ['130XE', known[1]]]) {
+      for (const video of ['pal', 'ntsc']) {
+        const m = await boot({ model, video });
+        assert.deepEqual(Buffer.from(m.core.readMemory(0xe000, 0x400)), Buffer.from(originals[os].subarray(-0x2000, -0x1c00)), model); // the characters; the core puts traps into the rest
+        m.type('? "AA 11"\n');
+        m.run(10);
+        assert.match(text(m), /^  READY\n  \? "AA 11"\n  AA 11\n/m, `${model} ${video}`);
+      }
+    }
+    const results = [];
+    await runTestFile(nodeCores, path.join(demo, 'demo.c64test'), undefined, (e) => { if (e.event !== 'started') results.push(e); });
+    assert.deepEqual(results.filter((r) => r.event !== 'passed'), []);
+    const { machine: m, result } = await Machine.start(nodeCores, { program: loop, entry: true });
+    assert.deepEqual([result.stop, pc(m)], ['entry', 0x2000]);
+    const old = await boot();
+    old.core.loadSnapshot(snapshot); // it contains the ROMs it was made with
+    old.type('? 5\n');
+    old.run(10);
+    assert.match(text(old), /Altirra 8K BASIC[^]*\n  5\n/);
   });
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => fs.rmSync(dir, { recursive: true }));

@@ -22,7 +22,7 @@ It needs VS Code 1.102 or later.
    and choose "Install from VSIX…" in the menu `…` of the Extensions.
 2. Run "Retro Emulator: Open". For the 8-bit computers of Commodore it asks for the ROMs, because they are under copyright and not
    included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart,
-   the Atari with the free AltirraOS.
+   the Atari with the free AltirraOS or, if you install them, the original ROMs.
 3. Open a program with "Retro Emulator: Run Program", or press F5 in a source file.
 
 To write programs there are "Retro Emulator: Install KickAssembler" (6502, needs Java) and "Install Amiga Tools" (vasm, gcc; macOS with
@@ -306,6 +306,10 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
 [Atari800](https://github.com/libretro/libretro-atari800) emulates the 400, 800, 800XL and 130XE. The free AltirraOS and Altirra BASIC by
 Avery Lee are included, so nothing has to be installed; a few old programs that jump into the original ROMs do not run with them.
 
+- **Original ROMs:** "Retro Emulator: Install Atari ROMs" downloads them from a page of the Atari800 project, inside the freeware PC Xformer 2.5
+  (185 KB): the operating systems of the 800 (revision B) and the 800XL, and Atari BASIC (revision C). Or it takes them, also in other
+  revisions, from a folder, by content. They come to `~/.retro-emulator/roms/ATARI` and are used from the next start on, by tests and the MCP server,
+  too; what is missing still comes from Altirra. "Remove" in the same dialog brings back the free ones.
 - **Keys:** F2 is OPTION, F3 SELECT, F4 START, F5 RESET, F6 HELP, End BREAK, Page Down the key for inverse characters. In tests and for the
   MCP server they are `{OPTION}`, `{SELECT}`, `{START}`, `{F5}`, `{HELP}` and `{BREAK}`.
 - **Programs:** a XEX starts at its run address, disks and cassettes boot by themselves. BASIC is off then, as with OPTION held while
@@ -313,7 +317,7 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
 - **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows display list,
   modes, colours, players and voices as they were last written, which the CPU itself cannot read. How to write a XEX with KickAssembler: see the
   [example](examples/atari/demo-asm/demo.asm).
-- **Not there:** the console 5200, original ROMs, `.bas` files for Atari BASIC, more memory for 400 and 800, a second to fourth drive.
+- **Not there:** the console 5200, `.bas` files for Atari BASIC, more memory for 400 and 800, a second to fourth drive.
 
 ## Examples
 
@@ -438,6 +442,7 @@ Decisions: [docs/adr](docs/adr/README.md).
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
     npm run install:roms   # Commodore ROMs from the VICE project, or from a folder: npm run install:roms -- /path
+    npm run install:roms -- atari   # optional: those of the Atari, or from a folder: npm run install:roms -- atari /path
     npm run install:tools  # KickAssembler, and vasm and gcc for the Amiga, to build the examples; KickAssembler needs Java
     npm test
     npm run build:examples   # what is missing or old in examples/, also part of npm test; needs the tools of both "Install …" commands and Java

@@ -1,11 +1,13 @@
 // The ROMs of the 8-bit computers and their drives. They are under copyright, so the extension does not contain them; the user
-// installs them, by a download from the VICE project or from a folder. Every file is known by its checksum, whatever it is called.
+// installs them, by a download from the project of the emulator or from a folder. Every file is known by its checksum, whatever it is
+// called. The Commodore computers need all of theirs; for the Atari there are free replacements in the core.
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { crc32 } from 'zlib';
 import { machineName, type MachineKind } from './core/libretro/machines';
 import { t } from './l10n';
-import { fetchTo, STORAGE } from './toolchain';
+import { fetchTo, fromZip, STORAGE, type Package } from './toolchain';
 
 /** Official mirror of the source of VICE, at revision 46552. */
 export const VICE_PAGE = 'https://github.com/VICE-Team/svn-mirror';
@@ -77,6 +79,33 @@ export const ROMS: Readonly<Record<string, readonly [size: number, sha256: strin
 };
 export const TOTAL_SIZE = Object.values(ROMS).reduce((sum, [size]) => sum + size, 0);
 
+/** Name in the system folder of Atari800, which takes the best for each model: size and CRC-32, by which it knows them, too. */
+export const ATARI_ROMS: Readonly<Record<string, readonly [size: number, crc32: number]>> = {
+  'osa-ntsc.rom': [10240, 0xc1b3bb02],
+  'osa-pal.rom': [10240, 0x72b3fed4],
+  'osb-ntsc.rom': [10240, 0x0e86d61d],
+  'atariosb.rom': [10240, 0x3e28a1fe], // that of PC Xformer; Atari800 only knows it by this name
+  'xl-bb00r1.rom': [16384, 0x643bcc98],
+  'xl-bb01r2.rom': [16384, 0x1f9cd270],
+  'xl-bb01r3.rom': [16384, 0x29f133f7],
+  'xl-bb01r4.rom': [16384, 0x1eaf4002],
+  'xl-bb02r3.rom': [16384, 0x0d477aa1],
+  'xl-bb02r3v4.rom': [16384, 0xd425a9cf],
+  'xl-cc01r4.rom': [16384, 0x0e000b99],
+  'basic-a.rom': [8192, 0x4bec4de2],
+  'basic-b.rom': [8192, 0xf0202fb3],
+  'basic-c.rom': [8192, 0x7d684184],
+};
+/** The project of Atari800 passes on the freeware PC Xformer 2.5, because its archive contains the ROMs; it may only be distributed as a whole. */
+export const ATARI_PAGE = 'https://sourceforge.net/projects/atari800/files/ROM/';
+export const ATARI_PACKAGE: Package = {
+  url: 'https://downloads.sourceforge.net/project/atari800/ROM/Original%20XL%20ROM/xf25.zip',
+  size: 188_942,
+  sha256: '98ae0ad10413dd6f35ed80f5662dba6d790def70c7829046e52012a03b574b8a',
+};
+const IN_PACKAGE = ['ATARIOSB.ROM', 'ATARIXL.ROM', 'ATARIBAS.ROM'];
+const ATARI = 'ATARI';
+
 /** Where VICE looks for the files of a machine, and which it needs from the folders above. */
 const FOLDERS: Partial<Record<MachineKind, [folder: string, files: RegExp]>> = {
   c64: ['C64', /^C64\//],
@@ -92,8 +121,9 @@ const FOLDERS: Partial<Record<MachineKind, [folder: string, files: RegExp]>> = {
 /** Tests can name another folder. */
 export const romFolder = (): string => process.env.RETRO_EMULATOR_ROMS || path.join(STORAGE, 'roms');
 
-/** For LibretroOptions.system; undefined: they are not installed. {}: the machine needs none from here. */
+/** For LibretroOptions.system; undefined: they are not installed. {}: the machine can do without. */
 export function romsFor(machine: MachineKind, folder = romFolder()): Record<string, Uint8Array> | undefined {
+  if (machine === 'atari') return atariRoms(folder);
   const needs = FOLDERS[machine];
   if (!needs) return {};
   const roms: Record<string, Uint8Array> = {};
@@ -142,27 +172,83 @@ export async function downloadRoms(signal: AbortSignal, progress: (part: number)
   }
 }
 
+/** Calls use with every file of one of these sizes in a folder and those in it. */
+async function search(from: string, sizes: ReadonlySet<number>, use: (data: Buffer) => Promise<void>, depth = 4): Promise<void> {
+  for (const entry of await fs.promises.readdir(from, { withFileTypes: true })) {
+    const file = path.join(from, entry.name);
+    if (entry.isDirectory()) {
+      if (depth) await search(file, sizes, use, depth - 1).catch(() => {}); // not readable: the others may be enough
+      continue;
+    }
+    const stat = await fs.promises.stat(file).catch(() => undefined);
+    if (stat?.isFile() && sizes.has(stat.size)) await use(await fs.promises.readFile(file));
+  }
+}
+
+const sizesOf = (roms: Readonly<Record<string, readonly [size: number, sum: unknown]>>) => new Set(Object.values(roms).map(([size]) => size));
+
 /** From a folder and those in it, for example that of VICE. Returns the names of the files that are still missing. */
 export async function copyRoms(from: string, folder = romFolder()): Promise<string[]> {
-  const sizes = new Set(Object.values(ROMS).map(([size]) => size));
   const missing = new Set(Object.keys(ROMS).filter((name) => !fs.existsSync(path.join(folder, name))));
-  const look = async (dir: string, depth: number): Promise<void> => {
-    for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (depth) await look(file, depth - 1).catch(() => {}); // not readable: the others may be enough
-        continue;
-      }
-      const stat = await fs.promises.stat(file).catch(() => undefined);
-      if (!stat?.isFile() || !sizes.has(stat.size)) continue;
-      const data = await fs.promises.readFile(file);
-      const sum = createHash('sha256').update(data).digest('hex');
-      for (const [name, [, sha256]] of Object.entries(ROMS)) {
-        if (sha256 !== sum || !missing.delete(name)) continue;
-        await put(folder, name, data);
-      }
+  await search(from, sizesOf(ROMS), async (data) => {
+    const sum = createHash('sha256').update(data).digest('hex');
+    for (const [name, [, sha256]] of Object.entries(ROMS)) {
+      if (sha256 === sum && missing.delete(name)) await put(folder, name, data);
     }
-  };
-  await look(from, 4);
+  });
   return [...missing];
+}
+
+/** The installed ones. */
+export function atariRoms(folder = romFolder()): Record<string, Uint8Array> {
+  const roms: Record<string, Uint8Array> = {};
+  for (const [name, [size]] of Object.entries(ATARI_ROMS)) {
+    try {
+      const data = new Uint8Array(fs.readFileSync(path.join(folder, ATARI, name)));
+      if (data.length === size) roms[name] = data;
+    } catch { /* not installed */ }
+  }
+  return roms;
+}
+
+const atariName = (data: Uint8Array): string | undefined => {
+  const sum = crc32(data);
+  return Object.keys(ATARI_ROMS).find((name) => ATARI_ROMS[name][0] === data.length && ATARI_ROMS[name][1] === sum);
+};
+
+/** progress: part of the download, 0 to 1. */
+export async function downloadAtariRoms(signal: AbortSignal, progress: (part: number) => void, folder = romFolder(), pack = ATARI_PACKAGE): Promise<void> {
+  await fs.promises.mkdir(folder, { recursive: true });
+  const work = await fs.promises.mkdtemp(path.join(folder, 'new-'));
+  try {
+    const file = path.join(work, 'package');
+    await fetchTo(file, pack, signal, progress);
+    const zip = await fs.promises.readFile(file);
+    const found = IN_PACKAGE.map((name) => {
+      const data = fromZip(zip, name);
+      const known = data && atariName(data);
+      if (!known) throw new Error(t('The package does not contain the expected files.'));
+      return [known, data] as const;
+    });
+    for (const [name, data] of found) await put(folder, `${ATARI}/${name}`, data);
+  } finally {
+    await fs.promises.rm(work, { recursive: true, force: true });
+  }
+}
+
+/** From a folder and those in it. Returns the names of those it found. */
+export async function copyAtariRoms(from: string, folder = romFolder()): Promise<string[]> {
+  const found = new Set<string>();
+  await search(from, sizesOf(ATARI_ROMS), async (data) => {
+    const name = atariName(data);
+    if (!name || found.has(name)) return;
+    found.add(name);
+    await put(folder, `${ATARI}/${name}`, data);
+  });
+  return [...found];
+}
+
+/** Back to the free replacements. Leaves files alone that are not from here. */
+export async function removeAtariRoms(folder = romFolder()): Promise<void> {
+  for (const name of Object.keys(ATARI_ROMS)) await fs.promises.rm(path.join(folder, ATARI, name), { force: true });
 }
