@@ -137,7 +137,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
         void run(new vscode.TestRunRequest(include, request.exclude, profile, true), token);
       }, 300);
     };
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,bas,prg,d64,t64,tap,crt,p00,adf}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,bas,prg,d64,t64,tap,crt,p00,adf,xex,atr}');
     watcher.onDidChange(changed);
     watcher.onDidCreate(changed);
     token.onCancellationRequested(() => { clearTimeout(timer); watcher.dispose(); });

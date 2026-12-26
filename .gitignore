@@ -9,6 +9,7 @@ wasm/build/
 # Built by npm run build:examples or F5
 examples/**/*.prg
 examples/**/*.adf
+examples/**/*.xex
 examples/**/*.dbg
 examples/amiga/demo-c/demo
 examples/amiga/demo-vasm/demo

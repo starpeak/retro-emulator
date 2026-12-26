@@ -16,12 +16,12 @@ const names = Object.keys(ROMS);
 const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
 
 (async () => {
-  await test('Every computer gets its ROMs, the Amiga needs none', async () => {
+  await test('Every computer gets its ROMs, Amiga and Atari need none', async () => {
     for (const machine of Object.keys(MACHINES)) {
       const roms = romsFor(machine);
       assert.ok(roms, `${machine}: npm run install:roms`);
-      assert.equal(Object.keys(roms).length > 14, machine !== 'amiga', machine);
-      assert.equal(romsFor(machine, at('none')) === undefined, machine !== 'amiga', machine);
+      assert.equal(Object.keys(roms).length > 14, !['amiga', 'atari'].includes(machine), machine);
+      assert.equal(romsFor(machine, at('none')) === undefined, !['amiga', 'atari'].includes(machine), machine);
     }
   });
 

@@ -3,11 +3,11 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { LibretroCore, type Columns, type Picture } from '../core/libretro/LibretroCore';
-import { computerFor, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
+import { computerFor, familyOf, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { coreOptions } from '../core/libretro/coreOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
-import { entryPoint } from '../debug/DebugSession';
+import { programEntry } from '../debug/DebugSession';
 import { basicProgram, BasicTable, conditionsFromBasic } from '../debug/basicProgram';
 import type { MemoryAccess } from '../core/EmulatorCore';
 import type { Cpu } from '../debug/cpu';
@@ -84,7 +84,7 @@ export class Machine extends Inspector {
     if (basic) m.symbols = basic;
     m.keyboard = new Keyboard((k, down) => core.key(k, down), core.computer);
     const parts = core.canDebug ? m.symbols.sections : [];
-    const programStart = !basic && data && /\.prg$/i.test(name!) ? entryPoint(data) : undefined;
+    const programStart = !basic && data ? programEntry(name!, data) : undefined;
     let entry: number | undefined;
     if (opts.entry) {
       if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
@@ -101,7 +101,7 @@ export class Machine extends Inspector {
     let started = false;
     let ready = 0;
     const boot = BOOT_FRAMES[computer.machine] ?? OTHER_BOOT_FRAMES;
-    const autostart = data !== undefined && computer.machine !== 'amiga'; // the Amiga starts disks by itself
+    const autostart = data !== undefined && (familyOf(computer.machine) === 'commodore' || /\.xex$/i.test(name!)); // the others start disks by themselves
     const result = m.advance(autostart || parts.length ? LOAD_LIMIT : boot, (frame) => {
       if (parts.length) {
         if (m.loading?.error) throw m.loading.error;

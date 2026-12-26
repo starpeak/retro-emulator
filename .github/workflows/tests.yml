@@ -35,8 +35,13 @@ jobs:
         with:
           path: media/cores/puae.*
           key: puae-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
+      - uses: actions/cache@v6
+        id: cache-atari
+        with:
+          path: media/cores/atari800.*
+          key: atari-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
       - name: Build the cores
-        if: steps.cache.outputs.cache-hit != 'true' || steps.cache-puae.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || steps.cache-puae.outputs.cache-hit != 'true' || steps.cache-atari.outputs.cache-hit != 'true'
         run: |
           git submodule update --init --depth 1
           git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
@@ -57,6 +62,7 @@ jobs:
           path: |
             examples/**/*.prg
             examples/**/*.adf
+            examples/**/*.xex
             examples/**/*.dbg
             examples/amiga/demo-c/demo
             examples/amiga/demo-vasm/demo
@@ -79,6 +85,7 @@ jobs:
             media/cores/*.wasm
             examples/**/*.prg
             examples/**/*.adf
+            examples/**/*.xex
             examples/**/*.dbg
             examples/amiga/demo-c/demo
             examples/amiga/demo-vasm/demo
@@ -109,7 +116,7 @@ jobs:
         with:
           name: built
       - name: The programs are newer than their sources
-        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.dbg' -o -name demo \) -exec touch {} +
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -139,7 +146,7 @@ jobs:
         with:
           name: built
       - name: The programs are newer than their sources
-        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.dbg' -o -name demo \) -exec touch {} +
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}

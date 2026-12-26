@@ -1,0 +1,539 @@
+diff --git a/atari800/src/antic.c b/atari800/src/antic.c
+index cb749a8..25c8668 100644
+--- a/atari800/src/antic.c
++++ b/atari800/src/antic.c
+@@ -429,14 +429,29 @@ unsigned int ANTIC_screenline_cpu_clock = 0;
+ 		draw_antic_ptr = draw_antic_table[GTIA_PRIOR >> 6][anticmode];\
+ 		gtia_bug_active = FALSE;\
+ 	}}while(0)
+-#define GOEOL_CYCLE_EXACT  CPU_GO(ANTIC_antic2cpu_ptr[ANTIC_LINE_C]); \
++/* The debugger can halt the CPU in the middle of a picture. CPU_GO() then returns early, and so does ANTIC_Frame(). Its next
++   call goes on at the same place; what it needs for that is static. */
++#define CPU_RUN(n, limit) do { \
++		frontend_frame_resume = n; \
++	resume_##n: \
++		CPU_GO(limit); \
++		if (frontend_debug_halted) return; \
++	} while (0)
++#define NMI_RUN(n) do { \
++		frontend_frame_resume = n; \
++	resume_##n: \
++		CPU_NMI(); \
++		if (frontend_debug_halted) return; \
++	} while (0)
++
++#define GOEOL_CYCLE_EXACT(n)  CPU_RUN(n, ANTIC_antic2cpu_ptr[ANTIC_LINE_C]); \
+ 	ANTIC_xpos = ANTIC_cpu2antic_ptr[ANTIC_xpos]; \
+ 	ANTIC_xpos -= ANTIC_LINE_C; \
+ 	ANTIC_screenline_cpu_clock += ANTIC_LINE_C; \
+ 	ANTIC_ypos++; \
+ 	GTIA_UpdatePmplColls();
+-#define GOEOL CPU_GO(ANTIC_LINE_C); ANTIC_xpos -= ANTIC_LINE_C; ANTIC_screenline_cpu_clock += ANTIC_LINE_C; UPDATE_DMACTL; ANTIC_ypos++; UPDATE_GTIA_BUG
+-#define OVERSCREEN_LINE	ANTIC_xpos += ANTIC_DMAR; GOEOL
++#define GOEOL(n) CPU_RUN(n, ANTIC_LINE_C); ANTIC_xpos -= ANTIC_LINE_C; ANTIC_screenline_cpu_clock += ANTIC_LINE_C; UPDATE_DMACTL; ANTIC_ypos++; UPDATE_GTIA_BUG
++#define OVERSCREEN_LINE(n)	ANTIC_xpos += ANTIC_DMAR; GOEOL(n)
+ 
+ int ANTIC_xpos = 0;
+ int ANTIC_xpos_limit;
+@@ -1016,6 +1031,7 @@ int ANTIC_Initialise(int *argc, char *argv[])
+ 
+ void ANTIC_Reset(void)
+ {
++	frontend_frame_resume = 0;
+ 	ANTIC_NMIEN = 0x00;
+ 	ANTIC_NMIST = 0x1f;
+ 	ANTIC_PutByte(ANTIC_OFFSET_DMACTL, 0);
+@@ -2857,20 +2873,49 @@ void ANTIC_Frame(int draw_display)
+ 	};
+ 	static const UBYTE normal_lastline[16] =
+ 		{ 0, 0, 7, 9, 7, 15, 7, 15, 7, 3, 3, 1, 0, 1, 0, 0 };
+-	UBYTE vscrol_flag = FALSE;
+-	UBYTE no_jvb = TRUE;
++	static UBYTE vscrol_flag;
++	static UBYTE no_jvb;
+ #ifndef NEW_CYCLE_EXACT
+-	UBYTE need_load;
++	static UBYTE need_load;
+ #endif
+ 
+ #ifdef NEW_CYCLE_EXACT
+-	int cpu2antic_index;
++	static int cpu2antic_index;
+ #endif /* NEW_CYCLE_EXACT */
+ 
++	switch (frontend_frame_resume) {
++	case 1: goto resume_1;
++	case 2: goto resume_2;
++	case 3: goto resume_3;
++	case 4: goto resume_4;
++	case 5: goto resume_5;
++	case 6: goto resume_6;
++	case 7: goto resume_7;
++	case 8: goto resume_8;
++	case 9: goto resume_9;
++	case 10: goto resume_10;
++	case 11: goto resume_11;
++	case 12: goto resume_12;
++	case 13: goto resume_13;
++	case 14: goto resume_14;
++#ifndef NEW_CYCLE_EXACT
++	case 15: goto resume_15;
++	case 16: goto resume_16;
++	case 17: goto resume_17;
++#endif
++	case 18: goto resume_18;
++	case 19: goto resume_19;
++	case 20: goto resume_20;
++	case 21: goto resume_21;
++	case 22: goto resume_22;
++	}
++	vscrol_flag = FALSE;
++	no_jvb = TRUE;
++
+ 	ANTIC_ypos = 0;
+ 	do {
+ 		POKEY_Scanline();		/* check and generate IRQ */
+-		OVERSCREEN_LINE;
++		OVERSCREEN_LINE(1);
+ 	} while (ANTIC_ypos < 8);
+ 
+ 	scrn_ptr = (UWORD *) Screen_atari;
+@@ -2878,6 +2923,7 @@ void ANTIC_Frame(int draw_display)
+ 	ANTIC_cur_screen_pos = ANTIC_NOT_DRAWING;
+ #endif
+ 	need_dl = TRUE;
++	frontend_display_list = ANTIC_dlist;
+ 	do {
+ 		if ((INPUT_mouse_mode == INPUT_MOUSE_PEN || INPUT_mouse_mode == INPUT_MOUSE_GUN) && (ANTIC_ypos >> 1 == ANTIC_PENV_input)) {
+ 			PENH = ANTIC_PENH_input;
+@@ -2949,7 +2995,7 @@ void ANTIC_Frame(int draw_display)
+ 				lastline = normal_lastline[anticmode];
+ 				if (IR & 0x20) {
+ 					if (!vscrol_flag) {
+-						CPU_GO(VSCON_C);
++						CPU_RUN(2, VSCON_C);
+ 						dctr = ANTIC_VSCROL;
+ 						vscrol_flag = TRUE;
+ 					}
+@@ -3014,16 +3060,16 @@ void ANTIC_Frame(int draw_display)
+ 			ANTIC_cur_screen_pos = LBORDER_START;
+ 			ANTIC_xpos = ANTIC_antic2cpu_ptr[ANTIC_xpos]; /* convert antic to cpu(need for WSYNC) */
+ 			if (vscrol_off && (IR & 0x80))
+-				CPU_GO(ANTIC_antic2cpu_ptr[ANTIC_NMIST_C - 2]);
++				CPU_RUN(3, ANTIC_antic2cpu_ptr[ANTIC_NMIST_C - 2]);
+ 			if (dctr == lastline) {
+ 				if (no_jvb)
+ 					need_dl = TRUE;
+ 				if (IR & 0x80) {
+-					CPU_GO(ANTIC_antic2cpu_ptr[ANTIC_NMIST_C]);
++					CPU_RUN(4, ANTIC_antic2cpu_ptr[ANTIC_NMIST_C]);
+ 					ANTIC_NMIST = 0x9f;
+ 					if (ANTIC_NMIEN & 0x80) {
+-						CPU_GO(ANTIC_antic2cpu_ptr[ANTIC_NMI_C]);
+-						CPU_NMI();
++						CPU_RUN(5, ANTIC_antic2cpu_ptr[ANTIC_NMI_C]);
++						NMI_RUN(6);
+ 					}
+ 				}
+ 			}
+@@ -3032,16 +3078,16 @@ void ANTIC_Frame(int draw_display)
+ #endif /* NEW_CYCLE_EXACT */
+ 		{
+ 			if (vscrol_off && (IR & 0x80))
+-				CPU_GO(ANTIC_NMIST_C - 2);
++				CPU_RUN(7, ANTIC_NMIST_C - 2);
+ 			if (dctr == lastline) {
+ 				if (no_jvb)
+ 					need_dl = TRUE;
+ 				if (IR & 0x80) {
+-					CPU_GO(ANTIC_NMIST_C);
++					CPU_RUN(8, ANTIC_NMIST_C);
+ 					ANTIC_NMIST = 0x9f;
+ 					if (ANTIC_NMIEN & 0x80) {
+-						CPU_GO(ANTIC_NMI_C);
+-						CPU_NMI();
++						CPU_RUN(9, ANTIC_NMI_C);
++						NMI_RUN(10);
+ 					}
+ 				}
+ 			}
+@@ -3049,7 +3095,7 @@ void ANTIC_Frame(int draw_display)
+ 		if (!draw_display) {
+ 			ANTIC_xpos += ANTIC_DMAR;
+ 			if (anticmode < 2 || (ANTIC_DMACTL & 3) == 0) {
+-				GOEOL;
++				GOEOL(11);
+ 				if (no_jvb) {
+ 					dctr++;
+ 					dctr &= 0xf;
+@@ -3063,7 +3109,7 @@ void ANTIC_Frame(int draw_display)
+ 			}
+ 			if (anticmode < 8)
+ 				ANTIC_xpos += font_cycles[md];
+-			GOEOL;
++			GOEOL(12);
+ 			dctr++;
+ 			dctr &= 0xf;
+ 			continue;
+@@ -3083,7 +3129,7 @@ void ANTIC_Frame(int draw_display)
+ #ifdef NEW_CYCLE_EXACT
+ 		GTIA_NewPmScanline();
+ 		if (anticmode < 2 || (ANTIC_DMACTL & 3) == 0) {
+-			GOEOL_CYCLE_EXACT;
++			GOEOL_CYCLE_EXACT(13);
+ 			draw_partial_scanline(ANTIC_cur_screen_pos, RBORDER_END);
+ 			UPDATE_DMACTL;
+ 			UPDATE_GTIA_BUG;
+@@ -3097,7 +3143,7 @@ void ANTIC_Frame(int draw_display)
+ 			continue;
+ 		}
+ 
+-		GOEOL_CYCLE_EXACT;
++		GOEOL_CYCLE_EXACT(14);
+ 		draw_partial_scanline(ANTIC_cur_screen_pos, RBORDER_END);
+ 		UPDATE_DMACTL;
+ 		UPDATE_GTIA_BUG;
+@@ -3107,14 +3153,14 @@ void ANTIC_Frame(int draw_display)
+ 		if (need_load && anticmode <= 5 && ANTIC_DMACTL & 3)
+ 			ANTIC_xpos += before_cycles[md];
+ 
+-		CPU_GO(SCR_C);
++		CPU_RUN(15, SCR_C);
+ 		GTIA_NewPmScanline();
+ 
+ 		ANTIC_xpos += ANTIC_DMAR;
+ 
+ 		if (anticmode < 2 || (ANTIC_DMACTL & 3) == 0) {
+ 			draw_antic_0_ptr();
+-			GOEOL;
++			GOEOL(16);
+ 			YPOS_BREAK_FLICKER;
+ 			scrn_ptr += Screen_WIDTH / 2;
+ 			if (no_jvb) {
+@@ -3145,7 +3191,7 @@ void ANTIC_Frame(int draw_display)
+ 			scrn_ptr + x_min[md],
+ 			(ULONG *) &GTIA_pm_scanline[x_min[md]]);
+ 
+-		GOEOL;
++		GOEOL(17);
+ #endif /* NEW_CYCLE_EXACT */
+ 		YPOS_BREAK_FLICKER;
+ 		scrn_ptr += Screen_WIDTH / 2;
+@@ -3186,20 +3232,21 @@ void ANTIC_Frame(int draw_display)
+ 
+ /* TODO: cycle-exact overscreen lines */
+ 	POKEY_Scanline();		/* check and generate IRQ */
+-	CPU_GO(ANTIC_NMIST_C);
++	CPU_RUN(18, ANTIC_NMIST_C);
+ 	ANTIC_NMIST = 0x5f;				/* Set VBLANK */
+ 	if (ANTIC_NMIEN & 0x40) {
+-		CPU_GO(ANTIC_NMI_C);
+-		CPU_NMI();
++		CPU_RUN(19, ANTIC_NMI_C);
++		NMI_RUN(20);
+ 	}
+ 	ANTIC_xpos += ANTIC_DMAR;
+-	GOEOL;
++	GOEOL(21);
+ 
+ 	do {
+ 		POKEY_Scanline();		/* check and generate IRQ */
+-		OVERSCREEN_LINE;
++		OVERSCREEN_LINE(22);
+ 	} while (ANTIC_ypos < Atari800_tv_mode);
+ 	ANTIC_ypos = 0; /* just for monitor.c */
++	frontend_frame_resume = 0;
+ }
+ 
+ #ifdef NEW_CYCLE_EXACT
+@@ -4180,6 +4227,8 @@ void Retro_ANTIC_StateSave(void)
+ 
+ void Retro_ANTIC_StateRead(void)
+ {
++	/* A state knows no place within the picture: it goes on with the start of one. */
++	frontend_frame_resume = 0;
+ 	Retro_ReadUBYTE(&ANTIC_DMACTL, 1);
+ 	Retro_ReadUBYTE(&ANTIC_CHACTL, 1);
+ 	Retro_ReadUBYTE(&ANTIC_HSCROL, 1);
+diff --git a/atari800/src/atari.c b/atari800/src/atari.c
+index c368602..f043643 100644
+--- a/atari800/src/atari.c
++++ b/atari800/src/atari.c
+@@ -1524,6 +1524,9 @@ void Atari800_Frame(void)
+ #ifndef BASIC
+ 	static int refresh_counter = 0;
+ 
++	if (frontend_frame_resume)
++		goto resume;	/* the debugger has halted in the middle of this picture */
++
+ #ifdef CTRL_C_HANDLER
+ 	if (sigint_flag) {
+ 		sigint_flag = FALSE;
+@@ -1603,7 +1606,10 @@ void Atari800_Frame(void)
+ #ifdef CURSES_BASIC
+ 		basic_frame();
+ #else
++	resume:
+ 		ANTIC_Frame(TRUE);
++		if (frontend_debug_halted)
++			return;
+ 		INPUT_DrawMousePointer();
+ 		Screen_DrawAtariSpeed(Util_time());
+ 		Screen_DrawDiskLED();
+diff --git a/atari800/src/cpu.c b/atari800/src/cpu.c
+index f38babe..bf54718 100644
+--- a/atari800/src/cpu.c
++++ b/atari800/src/cpu.c
+@@ -136,6 +136,42 @@ static int service_pokey_irq;
+ /* #define PREFETCH_CODE */
+ 
+ 
++/* Data breakpoints: every access of the CPU goes through here. The arguments are evaluated once. */
++static inline UBYTE debug_dGetByte(UWORD addr)
++{
++	UBYTE value = MEMORY_mem[addr];
++	if (frontend_debug_watching)
++		frontend_debug_access(addr, 0, value, value);
++	return value;
++}
++static inline void debug_dPutByte(UWORD addr, UBYTE value)
++{
++	if (frontend_debug_watching)
++		frontend_debug_access(addr, 1, value, MEMORY_mem[addr]);
++	MEMORY_mem[addr] = value;
++}
++static inline UBYTE debug_GetByte(UWORD addr)
++{
++	UBYTE value = MEMORY_GetByte(addr);
++	if (frontend_debug_watching)
++		frontend_debug_access(addr, 0, value, value);
++	return value;
++}
++static inline void debug_PutByte(UWORD addr, UBYTE value)
++{
++	if (frontend_debug_watching)
++		frontend_debug_access(addr, 1, value, MEMORY_SafeGetByte(addr));
++	MEMORY_PutByte(addr, value);
++}
++#undef MEMORY_dGetByte
++#undef MEMORY_dPutByte
++#undef MEMORY_GetByte
++#undef MEMORY_PutByte
++#define MEMORY_dGetByte(x) debug_dGetByte(x)
++#define MEMORY_dPutByte(x, y) debug_dPutByte(x, y)
++#define MEMORY_GetByte(x) debug_GetByte(x)
++#define MEMORY_PutByte(x, y) debug_PutByte(x, y)
++
+ /* 6502 stack handling */
+ #define PL                  MEMORY_dGetByte(0x0100 + ++S)
+ #define PH(x)               MEMORY_dPutByte(0x0100 + S--, x)
+@@ -159,8 +195,8 @@ static int service_pokey_irq;
+ #define GET_PC()            PC
+ #define SET_PC(newpc)       (PC = (newpc))
+ #define PHPC                PHW(PC)
+-#define GET_CODE_BYTE()     MEMORY_dGetByte(PC++)
+-#define PEEK_CODE_BYTE()    MEMORY_dGetByte(PC)
++#define GET_CODE_BYTE()     MEMORY_mem[PC++]
++#define PEEK_CODE_BYTE()    MEMORY_mem[PC]
+ #define PEEK_CODE_WORD()    MEMORY_dGetWord(PC)
+ #endif /* PC_PTR */
+ 
+@@ -175,7 +211,7 @@ static int service_pokey_irq;
+ #ifndef PAGED_ATTRIB
+ #define RMW_GetByte(x, addr) \
+ 	if (MEMORY_attrib[addr] == MEMORY_HARDWARE) { \
+-		x = MEMORY_HwGetByte(addr, FALSE); \
++		x = MEMORY_GetByte(addr); \
+ 		if ((addr & 0xed00) == 0xc000) { \
+ 			ANTIC_xpos--; \
+ 			MEMORY_HwPutByte(addr, x); \
+@@ -241,7 +277,7 @@ void CPU_PutStatus(void)
+ #ifdef WRAP_ZPAGE
+ #define zGetWord(x) (MEMORY_dGetByte(x) + (MEMORY_dGetByte((UBYTE) ((x) + 1)) << 8))
+ #else
+-#define zGetWord(x) MEMORY_dGetWord(x)
++#define zGetWord(x) (MEMORY_dGetByte(x) + (MEMORY_dGetByte((x) + 1) << 8))
+ #endif
+ #ifdef PREFETCH_CODE
+ #if defined(WORDS_BIGENDIAN) || !defined(WORDS_UNALIGNED_OK)
+@@ -381,8 +417,11 @@ void CPU_NMI(void)
+ 	UBYTE data;
+ #endif
+ 
+-	if(CPU_delayed_nmi > 0)
++	if(CPU_delayed_nmi > 0) {
+ 		CPU_GO(ANTIC_xpos_limit + CPU_delayed_nmi);
++		if (frontend_debug_halted)
++			return;
++	}
+ 
+ 	S = CPU_regS;
+ 	PHW(CPU_regPC);
+@@ -432,6 +471,9 @@ void CPU_NMI(void)
+ 	UPDATE_LOCAL_REGS;
+ 
+ 
++/* The debugger has halted CPU_GO(); it goes on with the same limit, and interrupts have been checked already. */
++static int interrupted = 0;
++
+ /*	0  1  2  3  4  5  6  7  8  9  A  B  C  D  E  F */
+ static const int cycles[256] =
+ {
+@@ -620,21 +662,33 @@ void CPU_GO(int limit)
+ 
+ 		ANTIC_wsync_halt = 0;
+ 	}
++	const int previous_limit = ANTIC_xpos_limit;
++	int resumed = interrupted;
++	interrupted = 0;
+ 	ANTIC_xpos_limit = limit;			/* needed for WSYNC store inside ANTIC */
+ 
+ 	UPDATE_LOCAL_REGS;
+ 
+-	CPUCHECKIRQ;
++	if (!resumed) {
++		CPUCHECKIRQ;
++	}
+ 
+ #ifndef FALCON_CPUASM
+-	while (ANTIC_xpos < ANTIC_xpos_limit) {
+-		CPU_delayed_nmi = 0;
++	while (ANTIC_xpos < ANTIC_xpos_limit || resumed) {
++		resumed = 0;
+ #ifdef NEW_CYCLE_EXACT
+ 		if (service_pokey_irq) {
+ 			service_pokey_irq = 0;
+ 			CPUCHECKIRQ;
+ 		}
+ #endif /* NEW_CYCLE_EXACT */
++		if (frontend_debug_active && frontend_debug_hook(GET_PC())) {
++			UPDATE_GLOBAL_REGS;
++			ANTIC_xpos_limit = previous_limit;	/* CPU_NMI() computes the limit from it */
++			interrupted = 1;
++			return;
++		}
++		CPU_delayed_nmi = 0;
+ #ifdef MONITOR_PROFILE
+ 		int old_xpos = ANTIC_xpos;
+ 		UWORD old_PC = GET_PC();
+diff --git a/atari800/src/cpu.h b/atari800/src/cpu.h
+index 362f25e..551cf06 100644
+--- a/atari800/src/cpu.h
++++ b/atari800/src/cpu.h
+@@ -47,6 +47,15 @@ void CPU_StateSave(UBYTE SaveVerbose);
+ void CPU_StateRead(UBYTE SaveVerbose, UBYTE StateVersion);
+ void CPU_NMI(void);
+ void CPU_GO(int limit);
++
++/* The debugger of the frontend. */
++extern int frontend_debug_active;	/* 0: the hook costs only this check */
++extern int frontend_debug_halted;	/* CPU_GO() has returned before its limit; so does everything above it */
++extern int frontend_debug_watching;
++extern UWORD frontend_display_list;	/* where ANTIC began with this picture */
++extern int frontend_frame_resume;	/* where ANTIC_Frame() goes on, 0: at the start */
++int frontend_debug_hook(UWORD pc);
++void frontend_debug_access(UWORD addr, int kind, UBYTE value, UBYTE old);
+ #define CPU_GenerateIRQ() (CPU_IRQ = 1)
+ 
+ extern UWORD CPU_regPC;
+diff --git a/atari800/src/memory.c b/atari800/src/memory.c
+index 3f9dae4..e4d839e 100644
+--- a/atari800/src/memory.c
++++ b/atari800/src/memory.c
+@@ -81,9 +81,9 @@ UBYTE MEMORY_xegame[8192];
+ int MEMORY_xe_bank = 0;
+ int MEMORY_selftest_enabled = 0;
+ 
+-static UBYTE under_atarixl_os[16384];
++UBYTE under_atarixl_os[16384];
+ static UBYTE under_cart809F[8192];
+-static UBYTE under_cartA0BF[8192];
++UBYTE under_cartA0BF[8192];
+ 
+ static int cart809F_enabled = FALSE;
+ int MEMORY_cartA0BF_enabled = FALSE;
+@@ -697,6 +697,8 @@ void MEMORY_CopyFromMem(UWORD from, UBYTE *to, int size)
+ void MEMORY_CopyToMem(const UBYTE *from, UWORD to, int size)
+ {
+ 	while (--size >= 0) {
++		if (frontend_debug_watching)
++			frontend_debug_access(to, 9, *from, MEMORY_SafeGetByte(to)); /* a write by the disk drive */
+ 		MEMORY_PutByte(to, *from);
+ 		from++;
+ 		to++;
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index 59ddc06..0d57f87 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -16,6 +16,7 @@ static dc_storage* dc;
+ #include "akey.h"
+ #include "antic.h"
+ #include "atari.h"
++#include "cpu.h"
+ #include "afile.h"
+ #include "devices.h"
+ #include "esc.h"
+@@ -911,10 +912,10 @@ static void update_variables(void)
+             retro_set_controller_port_device(0, RETRO_DEVICE_ATARI_5200_JOYSTICK);
+             retro_set_controller_port_device(1, RETRO_DEVICE_ATARI_5200_JOYSTICK);
+         }
+-        else if (strcmp(var.value, "400/800 (OS B)") == 0)
++        else if (strcmp(var.value, "400/800 (OS B)") == 0 || strcmp(var.value, "400 (16K)") == 0)
+         {
+             Atari800_machine_type = Atari800_MACHINE_800;
+-            MEMORY_ram_size = 48;
++            MEMORY_ram_size = strcmp(var.value, "400 (16K)") == 0 ? 16 : 48;
+             Atari800_builtin_basic = FALSE;
+             Atari800_keyboard_leds = FALSE;
+             Atari800_f_keys = FALSE;
+@@ -1953,11 +1954,12 @@ void retro_run(void)
+          *   4. emit that frame's video
+          * Steps 3 and 4 cover the same frame, emitted together, so audio
+          * and video never straddle a frame boundary. */
+-        Retro_PollEvent();
++        if (!frontend_frame_resume)
++            Retro_PollEvent();
+ 
+         libretro_run_frame();
+ 
+-        if (retro_sound_finalized)
++        if (retro_sound_finalized && !frontend_debug_halted)
+             retro_sound_update();
+ 
+         /* Draw the on-screen keyboard overlay last, on top of the freshly
+diff --git a/libretro/platform.c b/libretro/platform.c
+index 6e4eb67..e6e380a 100644
+--- a/libretro/platform.c
++++ b/libretro/platform.c
+@@ -104,8 +104,13 @@ int skel_main(int argc, char **argv)
+  * is the sole frame clock. */
+ void libretro_run_frame(void)
+ {
+-	INPUT_key_code = PLATFORM_Keyboard();
++	if (!frontend_frame_resume)
++		INPUT_key_code = PLATFORM_Keyboard();
+ 	Atari800_Frame();
++	if (frontend_debug_halted) {
++		PLATFORM_DisplayScreen(); /* as far as it is drawn */
++		return;
++	}
+ 	if (Atari800_display_screen)
+ 		PLATFORM_DisplayScreen();
+ 
+@@ -242,14 +247,14 @@ int PLATFORM_Keyboard(void)
+ 
+ 	/* SHIFT STATE */
+ 	//if ((Key_State[RETROK_LSHIFT]) || (Key_State[RETROK_RSHIFT]))
+-	if (SHIFTON == 1)
++	if (SHIFTON == 1 || Key_State[RETROK_LSHIFT])
+ 		INPUT_key_shift = 1;
+ 	else
+ 		INPUT_key_shift = 0;
+ 
+ 	/* CONTROL STATE */
+ 	//if ((Key_State[RETROK_LCTRL]) || (Key_State[RETROK_RCTRL]))
+-	if (CTRLON == 1)
++	if (CTRLON == 1 || Key_State[RETROK_LCTRL])
+ 		key_control = 1;
+ 	else
+ 		key_control = 0;

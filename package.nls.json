@@ -1,5 +1,5 @@
 {
-  "description": "Commodore computers (C64, C128, VIC-20, C16, Plus/4, PET, Amiga) in an editor tab, with debugger and MCP server",
+  "description": "Commodore computers (C64, C128, VIC-20, C16, Plus/4, PET, Amiga) and the Atari 400, 800, XL and XE in an editor tab, with debugger and MCP server",
   "command.open": "Open",
   "command.boot": "Start Computer …",
   "command.run": "Run Program",

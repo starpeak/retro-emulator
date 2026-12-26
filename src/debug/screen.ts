@@ -1,5 +1,6 @@
 // The text screen as characters.
 import type { Columns, LibretroCore } from '../core/libretro/LibretroCore';
+import { atariCharacter } from './antic';
 import { machineName, type Computer, type VideoChip } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { banksOf, describeVideo, type VideoState } from './video';
@@ -13,11 +14,11 @@ export const readVideo = (core: LibretroCore, chip: VideoChip): VideoState =>
 /** The lines of the text screen; on the C128 those of one of its two chips. Graphics characters become ▒, solid cells █. */
 export function screenRows(core: LibretroCore, of = core.columns()): string[] {
   const chip = chipFor(core.chips, of);
-  return rowsOf(core.computer, readVideo(core, chip), core.readMemory(0, 0x10000, chip === 'vdc' ? 'vdc' : 'ram'));
+  return rowsOf(core.computer, readVideo(core, chip), core.readMemory(0, 0x10000, chip === 'vdc' ? 'vdc' : chip === 'antic' ? 'cpu' : 'ram'));
 }
 
 /** mem: that of the video chip. */
-export function rowsOf(computer: Computer, { columns, rows, screen, attributes, lower: small }: VideoState, mem: Uint8Array): string[] {
+export function rowsOf(computer: Computer, { columns, rows, screen, attributes, lower: small, lines }: VideoState, mem: Uint8Array): string[] {
   const char = (code: number, lower: boolean): string => {
     const c = code & 0x7f;
     if (code === 0xa0) return '█';
@@ -29,6 +30,7 @@ export function rowsOf(computer: Computer, { columns, rows, screen, attributes, 
     return c === 0x60 ? ' ' : '▒';
   };
   if (!rows) throw new Error(t('The {0} has no text screen that could be read.', machineName(computer)));
+  if (lines) return lines.map((l) => Array.from({ length: l.columns }, (_, x) => atariCharacter(mem[(l.addr + x) & 0xffff], l.sixBit, small)).join(''));
   return Array.from({ length: rows }, (_, y) => Array.from({ length: columns }, (_, x) => {
     const i = y * columns + x;
     return char(mem[(screen + i) & 0xffff], attributes === undefined ? small : mem[(attributes + i) & 0xffff] > 0x7f);

@@ -17,9 +17,10 @@
         "c116",
         "plus4",
         "pet",
-        "amiga"
+        "amiga",
+        "atari"
       ],
-      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
+      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf, *.xex …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
     },
     "model": {
       "enum": [
@@ -45,9 +46,13 @@
         "4032B",
         "8032",
         "8096",
-        "8296"
+        "8296",
+        "400",
+        "800",
+        "800XL",
+        "130XE"
       ],
-      "description": "Variant of the computer, with its chips.\nC64: VIC-II 6569 (NTSC 6567), CIA 6526, SID 6581. C64C: 8565 (8562), 8521, SID 8580. SX-64: portable C64.\nC128, C128D, C128DCR (SID 8580, VDC 8568 with 64 KB).\nAmiga: A500 (default, OCS), A2000 (OCS), A500+ and A600 (ECS), A1200 and A4000 (AGA).\nPET: default 8032 (80 columns), B: with business keyboard."
+      "description": "Variant of the computer, with its chips.\nC64: VIC-II 6569 (NTSC 6567), CIA 6526, SID 6581. C64C: 8565 (8562), 8521, SID 8580. SX-64: portable C64.\nC128, C128D, C128DCR (SID 8580, VDC 8568 with 64 KB).\nAmiga: A500 (default, OCS), A2000 (OCS), A500+ and A600 (ECS), A1200 and A4000 (AGA).\nPET: default 8032 (80 columns), B: with business keyboard.\nAtari: 800XL (default, 64 KB), 400 (16 KB), 800 (48 KB), 130XE (128 KB)."
     },
     "program": {
       "type": "string",
@@ -91,7 +96,7 @@
         8192,
         16384
       ],
-      "description": "Memory expansion in KB. C64, C128: REU from 128 on. SuperCPU: its own memory from 1024 on. Amiga: fast memory (Zorro II), 1024 to 8192. VIC-20: 3 to 35; if omitted, the load address of the program decides."
+      "description": "Memory expansion in KB. C64, C128: REU from 128 on. SuperCPU: its own memory from 1024 on. Amiga: fast memory (Zorro II), 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. VIC-20: 3 to 35; if omitted, the load address of the program decides."
     },
     "cpu": {
       "enum": [

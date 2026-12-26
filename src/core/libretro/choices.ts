@@ -1,5 +1,5 @@
 // What can be set for a computer; for the settings in the emulator tab. The names are those of the retro.json.
-import { MACHINES, modelOf, type Computer, type Emulation, type MachineKind } from './machines';
+import { ATARI_XL, familyOf, MACHINES, modelOf, type Computer, type Emulation, type MachineKind } from './machines';
 
 export type ChoiceKey = 'machine' | 'model' | 'video' | 'sid' | 'cpu' | 'fpu' | 'cpuClock' | 'chipRam' | 'slowRam' | 'ramExpansion' | 'zorro3Ram';
 export const CHOICE_KEYS: readonly ChoiceKey[] = ['machine', 'model', 'video', 'sid', 'cpu', 'fpu', 'cpuClock', 'chipRam', 'slowRam', 'ramExpansion', 'zorro3Ram'];
@@ -13,11 +13,14 @@ const cpuOfAmiga = (computer: Computer): string => computer.cpu ?? { A1200: '680
 /** 32 bit memory needs a CPU with as many address lines. */
 export const canZorro3 = (computer: Computer): boolean => !/^680[01]0$/.test(cpuOfAmiga(computer));
 
-/** withProgram: only computers that could run it, so no Amiga for a PRG and nothing else for a disk of the Amiga. */
+/** The Atari 400 and 800 have other slots than the XL and XE, which are not emulated. */
+export const canExpand = (computer: Computer): boolean => computer.machine !== 'atari' || ATARI_XL.test(modelOf(computer)!);
+
+/** withProgram: only computers that could run it, so no Amiga for a PRG and nothing else for a disk of the Amiga or the Atari. */
 export function choicesFor(computer: Computer, withProgram: boolean): Choice[] {
   const { machine } = computer;
   const info = MACHINES[machine];
-  const machines = (Object.keys(MACHINES) as MachineKind[]).filter((m) => !withProgram || (m === 'amiga') === (machine === 'amiga'));
+  const machines = (Object.keys(MACHINES) as MachineKind[]).filter((m) => !withProgram || familyOf(m) === familyOf(machine));
   const all: (Choice | false | undefined)[] = [
     { key: 'machine', values: machines, required: true },
     info.models && { key: 'model', values: info.models, required: true },
@@ -31,7 +34,7 @@ export function choicesFor(computer: Computer, withProgram: boolean): Choice[] {
       { key: 'chipRam', values: [512, 1024, 1536, 2048] },
       { key: 'slowRam', values: [0, 512, 1024, 1536, 1792] },
     ] as (Choice | false)[] : []),
-    info.ram && { key: 'ramExpansion', values: info.ram },
+    info.ram && canExpand(computer) && { key: 'ramExpansion', values: info.ram },
     machine === 'amiga' && canZorro3(computer) && { key: 'zorro3Ram', values: [16384, 32768, 65536, 131072] },
   ];
   return all.filter((c): c is Choice => Boolean(c));

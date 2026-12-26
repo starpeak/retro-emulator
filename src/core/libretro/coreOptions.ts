@@ -1,9 +1,10 @@
 // What a core needs to know to become a certain computer; shared by the tab and headless.
 import type { LibretroOptions } from './LibretroCore';
 import type { Computer } from './machines';
+import { atariOptions } from './atariOptions';
 import { puaeOptions } from './puaeOptions';
 import { viceOptions } from './viceOptions';
 
-/** system: ROM files, because the cores bring none along: a Kickstart, or those of romsFor() in roms.ts. */
+/** system: ROM files, because the cores for the machines of Commodore bring none along: a Kickstart, or those of romsFor() in roms.ts. */
 export const coreOptions = (computer: Computer, content?: { name: string; data: Uint8Array }, system?: Record<string, Uint8Array>): LibretroOptions =>
-  (computer.machine === 'amiga' ? puaeOptions(computer, content, system) : { ...viceOptions(computer, content), system });
+  (computer.machine === 'amiga' ? puaeOptions(computer, content, system) : computer.machine === 'atari' ? atariOptions(computer, content) : { ...viceOptions(computer, content), system });

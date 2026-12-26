@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -22,6 +22,7 @@ COMMON_SRC="compat/compat_strl.c compat/compat_strcasestr.c compat/fopen_utf8.c
 common() { # name libretro-common-dir -> $BUILD/name-common.a
   objs=""
   for f in $COMMON_SRC; do
+    [ -e "$2/$f" ] || continue # Atari800 has only what it needs
     o="$BUILD/$1-$(echo "$f" | tr / _).o"
     emcc -O3 -I"$2/include" -c "$2/$f" -o "$o"
     objs="$objs $o"
@@ -91,6 +92,19 @@ puae() {
     -D_7ZIP_ST -DWITH_MPEG2 -DWITH_CHD -I$U/sources/src -I$U/sources/src/include -I$U -I$U/retrodep -I$U/libretro \
     -I$U/deps/libz -I$U/deps/7zip -I$U/libretro-common/include -c frontend/puae_debug.c -o "$BUILD/puae_debug.o"
   EXTRA="$PUAE_EXPORTS" link puae "$BUILD/puae_debug.o" "$BUILD/puae.a" "$BUILD/puae-common.a"
+}
+
+ATARI_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy"'
+
+atari() { # Atari 400, 800, XL and XE
+  patch_core atari libretro-atari800
+  A=libretro-atari800
+  (cd $A && emmake make platform=emscripten -j"$JOBS")
+  cp $A/atari800_libretro_emscripten.bc "$BUILD/atari800.a"
+  common atari800 $A/libretro/libretro-common
+  emcc -O3 -D__LIBRETRO__ -DHAVE_CONFIG_H -I$A/libretro -I$A/libretro/include -I$A/libretro/libretro-common/include -I$A/atari800/src \
+    -c frontend/atari_debug.c -o "$BUILD/atari_debug.o"
+  EXTRA="$ATARI_EXPORTS" link atari800 "$BUILD/atari_debug.o" "$BUILD/atari800.a" "$BUILD/atari800-common.a"
 }
 
 for core in "${@:-vice}"; do "$core"; done

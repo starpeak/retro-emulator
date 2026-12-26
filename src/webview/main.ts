@@ -337,8 +337,9 @@ function paint(c: LibretroCore, of: Columns, to: HTMLCanvasElement, sameSize: bo
   const crop = sameSize && of === 80 && width === 856;
   const w = crop ? 768 : width;
   const h = crop ? (height > 500 ? 544 : 494) : height;
-  // The pixels of the VIC-20 are wide, and VICE draws two for each. Those of the Amiga are nearly square, with NTSC tall.
-  const pixel = { vic20: VIC_PIXEL, amiga: c.av.fps > 55 ? 0.86 : 1.04 }[c.computer.machine as string];
+  // The pixels of the VIC-20 are wide, and VICE draws two for each. Those of the Amiga and the Atari are nearly square, with NTSC tall.
+  const tv = c.av.fps > 55 ? 0.86 : 1.04;
+  const pixel = { vic20: VIC_PIXEL, amiga: tv, atari: tv }[c.computer.machine as string];
   to.classList.toggle('shaped', pixel !== undefined);
   if (pixel) to.style.setProperty('--ratio', String((w / h) * pixel));
   if (to.width !== w || to.height !== h) {

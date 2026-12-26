@@ -270,9 +270,9 @@ exports.run = async () => {
       }
     });
 
-    await test('VIC-20, Plus/4 and PET through retro.json, then BASIC of a chosen computer', async () => {
+    await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
-      for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC']]) {
+      for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC'], ['atari', 'ANTIC/GTIA']]) {
         events.length = 0;
         const folder = path.join(examples, machine, 'demo-asm');
         assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: machine, program: path.join(folder, 'retro.json'), stopOnEntry: true }));

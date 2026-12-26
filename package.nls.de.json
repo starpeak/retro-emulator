@@ -1,5 +1,5 @@
 {
-  "description": "Commodore-Computer (C64, C128, VIC-20, C16, Plus/4, PET, Amiga) in einem Editor-Tab, mit Debugger und MCP-Server",
+  "description": "Commodore-Computer (C64, C128, VIC-20, C16, Plus/4, PET, Amiga) und Atari 400, 800, XL und XE in einem Editor-Tab, mit Debugger und MCP-Server",
   "command.open": "Öffnen",
   "command.boot": "Computer starten …",
   "command.run": "Programm starten",

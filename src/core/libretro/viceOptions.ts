@@ -35,7 +35,7 @@ function machineOptions(computer: Computer, start?: number): Record<string, stri
     case 'plus4': return { vice_plus4_model: `PLUS4 ${tv}` };
     case 'c16': case 'c116': return { vice_plus4_model: `C16 ${tv}` }; // inside, the C116 is a C16
     case 'pet': return { vice_pet_model: model };
-    case 'amiga': return {}; // puaeOptions.ts
+    case 'amiga': case 'atari': return {}; // puaeOptions.ts, atariOptions.ts
   }
 }
 

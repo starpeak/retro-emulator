@@ -2,10 +2,10 @@
 import { isExecutable } from './amigaDisk';
 import type { CoreFactory } from './LibretroCore';
 
-export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga';
+export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga' | 'atari';
 
-/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga. */
-export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom';
+/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga, antic for ANTIC, GTIA and POKEY. */
+export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'antic';
 
 interface MachineInfo {
   name: string;
@@ -38,7 +38,11 @@ export const MACHINES: Record<MachineKind, MachineInfo> = {
   plus4: { name: 'Plus/4', core: 'vice_xplus4', chips: ['ted'], ports: [2, 1] },
   pet: { name: 'PET', core: 'vice_xpet', chips: ['crtc'], ports: [], models: ['8032', '2001', '3008', '3016', '3032', '3032B', '4016', '4032', '4032B', '8096', '8296'], fixedVideo: true },
   amiga: { name: 'Amiga', core: 'puae', chips: ['custom'], ports: [2, 1], models: ['A500', 'A500+', 'A600', 'A1200', 'A2000', 'A4000'], ram: [1024, 2048, 4096, 8192], mouse: true },
+  atari: { name: 'Atari', core: 'atari800', chips: ['antic'], ports: [1, 2], models: ['800XL', '400', '800', '130XE'], ram: [256, 512, 1024] },
 };
+
+/** Models with room for more memory. */
+export const ATARI_XL = /X[LE]$/;
 
 /** What a retro.json next to the program can define (schemas/retro.schema.json). */
 export interface Emulation {
@@ -47,7 +51,7 @@ export interface Emulation {
   model?: string;
   video?: 'pal' | 'ntsc';
   sid?: '6581' | '8580';
-  /** C64, C128: REU in KB; SuperCPU, Amiga: fast memory in KB; VIC-20: expansion in KB */
+  /** C64, C128: REU in KB; SuperCPU, Amiga: fast memory in KB; VIC-20, Atari XL and XE: expansion in KB */
   ramExpansion?: number;
   /** Amiga: replaces the CPU of the model, and what comes with it */
   cpu?: '68000' | '68010' | '68020' | '68030' | '68040' | '68060';
@@ -79,6 +83,7 @@ export function machineName(computer: Computer): string {
   switch (machine) {
     case 'pet': return `PET ${model}`;
     case 'amiga': return `Amiga ${model!.slice(1)}`;
+    case 'atari': return `Atari ${model}`;
     case 'scpu64': return `${model} + SuperCPU`;
     default: return model ?? name;
   }
@@ -90,11 +95,16 @@ export const COMPUTERS: Computer[] = [
   { machine: 'amiga', model: 'A500' }, { machine: 'amiga', model: 'A600' }, { machine: 'amiga', model: 'A1200' }, { machine: 'amiga', model: 'A4000' },
   { machine: 'vic20' }, { machine: 'vic20', ramExpansion: 8 }, { machine: 'c16' }, { machine: 'c116' }, { machine: 'plus4' },
   ...['2001', '3032', '4032', '8032', '8296'].map((model): Computer => ({ machine: 'pet', model })),
+  ...['400', '800', '800XL', '130XE'].map((model): Computer => ({ machine: 'atari', model })),
 ];
 
 /** File extensions of programs, by the kind of computer. */
 export const VICE_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
 export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz'];
+export const ATARI_FILES = ['xex', 'atr', 'atx', 'xfd', 'dcm', 'cas', 'car'];
+
+/** Computers that can exchange programs. */
+export const familyOf = (machine: MachineKind): 'amiga' | 'atari' | 'commodore' => (machine === 'amiga' || machine === 'atari' ? machine : 'commodore');
 
 export type Cores = (machine: MachineKind) => CoreFactory | Promise<CoreFactory>;
 
@@ -120,8 +130,10 @@ export function computerFor(name?: string, data?: Uint8Array, emulation: Emulati
 const amigaModel = (name = ''): string => (/\.hd[fz]$|[_(]?\b(aga|a1200)\b/i.test(name.replace(/_/g, ' ')) ? 'A1200' : 'A500');
 
 function machineOf(name?: string, data?: Uint8Array): MachineKind {
-  if (AMIGA_FILES.includes(name?.split('.').at(-1)!.toLowerCase() ?? '') || isExecutable(data)) return 'amiga';
-  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
+  const ending = name?.split('.').at(-1)!.toLowerCase() ?? '';
+  if (ATARI_FILES.includes(ending)) return 'atari';
+  if (AMIGA_FILES.includes(ending) || isExecutable(data)) return 'amiga';
+  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet|atari)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
   if (named) return named === 'vc20' ? 'vic20' : (named as MachineKind);
   const start = loadAddress(name, data);
   if (start === VIC20_OR_TED) return start + data!.length - 2 > VIC20_BASIC_END ? 'plus4' : 'vic20';

@@ -37,7 +37,7 @@ fs.writeFileSync(at('other.asm'), '');
   await test('Errors name the file, the entry and what is possible', () => {
     for (const [content, message] of [
       ['{', /retro\.json: .*JSON/], ['[]', /An object is expected/], [{ maschine: 'c64' }, /Unknown entry "maschine"\. Possible: machine, model, program, /],
-      [{ machine: 'atari' }, /"machine" can be: c64, scpu64, c128, vic20, c16, c116, plus4, pet, amiga/], [{ machine: 'amiga', sid: '6581' }, /"sid" does not exist for the Amiga/], [{ machine: 'c64', model: 'A500' }, /"model" can be: C64, C64C, SX-64/],
+      [{ machine: 'spectrum' }, /"machine" can be: c64, scpu64, c128, vic20, c16, c116, plus4, pet, amiga, atari/], [{ machine: 'atari', model: '800', ramExpansion: 256 }, /"ramExpansion: 256" does not exist for the Atari/], [{ machine: 'amiga', sid: '6581' }, /"sid" does not exist for the Amiga/], [{ machine: 'c64', model: 'A500' }, /"model" can be: C64, C64C, SX-64/],
       [{ machine: 'c64', cpu: '68030' }, /"cpu" does not exist for the C64/], [{ machine: 'amiga', zorro3Ram: 16384 }, /"zorro3Ram" needs a CPU from 68020 on/], [{ machine: 'amiga', slowRam: 3 }, /"slowRam" can be: 0, 512/],
       [{ configurations: {} }, /"configurations" is empty/], [{ configurations: { a: 1 } }, /a: An object is expected/], [{ machine: 'pet', configurations: { a: {}, b: { sid: '6581' } } }, /b: "sid" does not exist for the PET/], [{ configurations: { a: { configurations: {} } } }, /a: Unknown entry "configurations"/], [{ program: 5 }, /"program" has to be text/], [{ machine: 'c64', columns: 80 }, /80 columns need the C128/], [{ machine: 'c64', columns: 'both' }, /80 columns need the C128/], [{ machine: 'pet', video: 'ntsc' }, /"video" does not exist for the PET/], [{ machine: 'plus4', sid: '8580' }, /"sid" does not exist for the Plus.4/], [{ machine: 'vic20', joystick: 2 }, /"joystick: 2" does not exist/],
       [{ machine: 'vic20', ramExpansion: 512 }, /"ramExpansion: 512" does not exist/], [{ machine: 'c64', ramExpansion: 8 }, /"ramExpansion: 8" does not exist/], [{ model: '8032' }, /"model" needs "machine"/], [{ machine: 'pet', model: '1' }, /"model" can be: 8032, 2001, /], [{ columns: 60 }, /"columns" can be: 40, 80, both/],
@@ -91,7 +91,7 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('The manifests of the examples are valid and name existing programs', () => {
     const found = fs.readdirSync(path.join(root, 'examples'), { recursive: true }).filter((f) => path.basename(f) === MANIFEST);
-    assert.equal(found.length, 12);
+    assert.equal(found.length, 13);
     for (const f of found) assert.ok(fs.existsSync(resolveProgram(path.join(root, 'examples', f)).program), f);
   });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(dir, { recursive: true }); process.exit(code); });

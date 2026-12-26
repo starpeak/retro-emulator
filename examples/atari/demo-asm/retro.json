@@ -1,0 +1,14 @@
+{
+  "machine": "atari",
+  "program": "demo.xex",
+  "build": "java -jar \"$KICKASS\" demo.asm -binfile -o demo.xex -debugdump",
+  "configurations": {
+    "800XL (PAL)": {
+      "model": "800XL"
+    },
+    "400 (16 KB, NTSC)": {
+      "model": "400",
+      "video": "ntsc"
+    }
+  }
+}

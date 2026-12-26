@@ -79,9 +79,17 @@ const AMIGA = layout({ Escape: ESC, End: ESC, Help: 315, Tab: TAB, Delete: 127, 
   ["`-=[]\\;',./", [96, 45, 61, 91, 93, 92, 59, 39, 44, 46, 47], false],
   ['~_+{}|:"<>?', [96, 45, 61, 91, 93, 92, 59, 39, 44, 46, 47], true]);
 
+/** Atari: F2 OPTION, F3 SELECT, F4 START, F5 RESET, End is BREAK, Page Down the key for inverse characters. */
+const ATARI = layout({ Escape: ESC, Tab: TAB, Delete: 127, ControlLeft: CTRL_LEFT, ControlRight: CTRL_LEFT, Help: 287, End: 19, Pause: 19, PageDown: 96, PageUp: null, F1: null, F12: null },
+  ['0123456789', DIGITS, false],
+  ['!"#$%&\'@()', [...DIGITS.slice(1), 48], true],
+  ['+-*=<>[]\\_;,./', [43, 45, 42, 61, 60, 62, 91, 93, 92, 95, 59, 44, 46, 47], false],
+  [':?|^', [59, 47, 92, 42], true]);
+
 function layoutOf(computer: Computer): Layout {
   switch (computer.machine) {
     case 'amiga': return AMIGA;
+    case 'atari': return ATARI;
     case 'c16': case 'c116': case 'plus4': return TED;
     case 'pet': return /^8|B$/.test(modelOf(computer)!) ? PET_BUSINESS : PET_GRAPHICS;
     case 'c128': return C128;

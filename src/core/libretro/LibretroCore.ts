@@ -105,6 +105,7 @@ const ENV = {
 } as const;
 const PIXEL_0RGB1555 = 0;
 const PIXEL_XRGB8888 = 1;
+const PIXEL_RGB565 = 2;
 const DEVICE_JOYPAD = 1;
 const DEVICE_MOUSE = 2;
 const DEVICE_KEYBOARD = 3;
@@ -201,7 +202,7 @@ export class LibretroCore implements EmulatorCore {
           return 1;
         case ENV.SET_PIXEL_FORMAT:
           this.pixelFormat = M.getValue(data, 'i32');
-          return this.pixelFormat === PIXEL_XRGB8888 || this.pixelFormat === PIXEL_0RGB1555 ? 1 : 0;
+          return this.pixelFormat <= PIXEL_RGB565 ? 1 : 0;
         case ENV.GET_LOG_INTERFACE:
           M.setValue(data, M._frontend_log_callback(), 'i32');
           return 1;
@@ -565,6 +566,10 @@ export class LibretroCore implements EmulatorCore {
         if (this.pixelFormat === PIXEL_XRGB8888) {
           dst[d] = src[s + 2]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s];
           s += 4;
+        } else if (this.pixelFormat === PIXEL_RGB565) {
+          const v = src[s] | (src[s + 1] << 8);
+          dst[d] = (v >> 11) << 3; dst[d + 1] = ((v >> 5) & 63) << 2; dst[d + 2] = (v & 31) << 3;
+          s += 2;
         } else {
           const v = src[s] | (src[s + 1] << 8);
           dst[d] = ((v >> 10) & 31) << 3; dst[d + 1] = ((v >> 5) & 31) << 3; dst[d + 2] = (v & 31) << 3;

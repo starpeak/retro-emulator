@@ -1,7 +1,7 @@
 // retro.json in the folder of a program: which computer it needs. Schema: schemas/retro.schema.json.
 import * as fs from 'fs';
 import * as path from 'path';
-import { canZorro3, CHOICE_KEYS } from './core/libretro/choices';
+import { canExpand, canZorro3, CHOICE_KEYS } from './core/libretro/choices';
 import { AMIGA_ENTRIES, MACHINES, type Emulation } from './core/libretro/machines';
 import { isExecutableFile } from './debug/symbols';
 import { t } from './l10n';
@@ -140,7 +140,7 @@ function checkMachine(entries: Emulation, fail: (why: string) => Error): void {
   if (amiga && machine !== 'amiga') throw wrong(amiga);
   if (entries.zorro3Ram && !canZorro3({ ...entries, machine })) throw fail(t('"{0}" needs a CPU from 68020 on.', 'zorro3Ram'));
   if (joystick && !info.ports.includes(joystick)) throw wrong(`joystick: ${joystick}`);
-  if (ramExpansion && !info.ram?.includes(ramExpansion)) throw wrong(`ramExpansion: ${ramExpansion}`);
+  if (ramExpansion && !(info.ram?.includes(ramExpansion) && canExpand({ ...entries, machine }))) throw wrong(`ramExpansion: ${ramExpansion}`);
 }
 
 /** What to start: the program itself, or the one that a retro.json names; with the manifest next to it. */
@@ -156,9 +156,9 @@ export function resolveProgram(file: string, configuration?: string): { program:
 
 /** The built program for a source file: from the manifest, otherwise the one with the same name. */
 export function programFor(file: string, configuration?: string): string | undefined {
-  if (/\.(prg|d64|crt|adf)$/i.test(file) || isExecutableFile(file)) return file;
+  if (/\.(prg|d64|crt|adf|xex|atr)$/i.test(file) || isExecutableFile(file)) return file;
   const program = readManifest(path.dirname(file), configuration)?.program;
   if (program || path.basename(file) === MANIFEST) return program;
-  const built = ['.prg', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
-  return built.find((f) => fs.existsSync(f) && (/\.(prg|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
+  const built = ['.prg', '.xex', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
+  return built.find((f) => fs.existsSync(f) && (/\.(prg|xex|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
 }

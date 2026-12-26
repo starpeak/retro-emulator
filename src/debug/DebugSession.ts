@@ -1,4 +1,5 @@
 // Debug Adapter Protocol for all machines with a debugger. No dependency on VS Code: also runs in tests.
+import { xexEntry } from '../core/libretro/xex';
 import { computerFor, isBasicStart } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
@@ -71,6 +72,9 @@ export function entryPoint(prg: Uint8Array): number | undefined {
   const digits = /^[\s(]*(\d+)/.exec(String.fromCharCode(...prg.subarray(sys + 1, sys + 12)));
   return digits ? Number(digits[1]) & 0xffff : undefined;
 }
+
+/** Where a program begins, by its file. */
+export const programEntry = (name: string, data: Uint8Array): number | undefined => (/\.prg$/i.test(name) ? entryPoint(data) : /\.xex$/i.test(name) ? xexEntry(data) : undefined);
 
 export class DebugSession {
   private seq = 1;
@@ -328,7 +332,7 @@ export class DebugSession {
       this.cpu = cpuOf(computer.machine);
       const basic = !args.symbols && !findSymbolFile(program) ? () => basicProgram(program, fs.readFileSync(program), computer) : undefined;
       if (basic?.()) this.basic = basic;
-      this.programStart = !this.basic && /\.prg$/i.test(args.program) ? entryPoint(data) : undefined;
+      this.programStart = this.basic ? undefined : programEntry(args.program, data);
       if (args.stopOnEntry || args.test) {
         this.entry = this.programStart;
       }

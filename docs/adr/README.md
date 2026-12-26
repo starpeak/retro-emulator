@@ -21,3 +21,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0013](0013-install-the-amiga-toolchain-on-request.md) | Install the Amiga toolchain on request | Proposed | 2026-12-25 |
 | [ADR-EMU-0014](0014-no-commodore-roms-in-the-published-extension.md) | No Commodore ROMs in the published extension | Accepted | 2026-12-26 |
 | [ADR-EMU-0015](0015-mcp-server-can-use-the-computer-in-the-tab.md) | The MCP server can use the computer in the tab | Proposed | 2026-12-26 |
+| [ADR-EMU-0016](0016-use-atari800-for-the-atari-8-bit-computers.md) | Use Atari800 for the Atari 8-bit computers | Proposed | 2026-12-26 |

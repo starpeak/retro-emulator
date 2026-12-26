@@ -3,7 +3,7 @@
 [![Tests](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml/badge.svg)](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml)
 
 VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
-Plus/4, PET and Amiga. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
+Plus/4, PET and Amiga, and the Atari 400, 800, XL and XE. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
 | C64 | Amiga |
 |---|---|
@@ -20,8 +20,9 @@ It needs VS Code 1.102 or later.
    in VS Code under Extensions, or in a terminal with `code --install-extension starpeak.retro-emulator`.
    Without the Marketplace: download the `.vsix` file from the [latest release](https://github.com/starpeak/retro-emulator/releases)
    and choose "Install from VSIX…" in the menu `…` of the Extensions.
-2. Run "Retro Emulator: Open". For all computers but the Amiga it asks for the ROMs, because they are under copyright and not
-   included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart.
+2. Run "Retro Emulator: Open". For the 8-bit computers of Commodore it asks for the ROMs, because they are under copyright and not
+   included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart,
+   the Atari with the free AltirraOS.
 3. Open a program with "Retro Emulator: Run Program", or press F5 in a source file.
 
 To write programs there are "Retro Emulator: Install KickAssembler" (6502, needs Java) and "Install Amiga Tools" (vasm, gcc; macOS with
@@ -33,7 +34,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ
-  or a plain executable.
+  or a plain executable, for the Atari XEX, ATR, ATX, XFD, DCM, CAS and CAR.
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
@@ -46,7 +47,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
 - The interface follows the display language of VS Code: English and German.
-- Amiga: see [below](#amiga).
+- Amiga: see [below](#amiga). Atari: see [below](#atari).
 - Tests for programs, see below.
 
 ## Which computer a program gets
@@ -62,8 +63,9 @@ Apple chip and Linux x64). BASIC needs nothing else.
 | C16, C116, Plus/4 | xplus4 | TED | `c16`, `c116`, `plus4` | `$1001`, if too long for the VIC-20: Plus/4 |
 | PET, CBM | xpet | CRTC, or the fixed logic of the 2001 and 3000 | `pet` | `$0401` |
 | Amiga | PUAE | OCS, ECS or AGA | extension | – |
+| Atari 400, 800, XL, XE | Atari800 | ANTIC and GTIA | `atari`, extension | – |
 
-The Amiga is an A500; hard disks and names with `AGA` or `A1200` get an A1200. All other cores are
+The Amiga is an A500; hard disks and names with `AGA` or `A1200` get an A1200. The Atari is an 800XL. All other cores are
 from VICE.
 
 Short programs for the C16 load to the same address as those for the VIC-20: name them or use a `retro.json`.
@@ -77,13 +79,13 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 
 | Entry | |
 |---|---|
-| `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"` or `"amiga"`; if omitted, file name and load address decide |
+| `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"`, `"amiga"` or `"atari"`; if omitted, file name and load address decide |
 | `model` | variant with its chips, see the next table |
 | `program`, `symbols` | relative to the folder; F5 in any source file there starts this program |
 | `build` | command that builds the program, see below |
 | `video` | `"pal"` (default) or `"ntsc"` |
 | `sid` | C64, C128: `"6581"` or `"8580"` |
-| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
+| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
 | `columns` | C128: picture at the start, 40 (VIC-II), 80 (VDC) or `"both"` at the same time; `expect screen` and the MCP server then use both, too |
 | `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
 | `cpu`, `fpu`, `cpuClock`, `chipRam`, `slowRam`, `zorro3Ram` | [Amiga](#amiga) only |
@@ -95,6 +97,7 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 | C128 | `"C128"`, `"C128D"`, `"C128DCR"` (SID 8580, VDC with 64 KB) |
 | Amiga | `"A500"` and `"A2000"` (OCS), `"A500+"` and `"A600"` (ECS), `"A1200"` and `"A4000"` (AGA) |
 | PET | `"8032"`, `"2001"`, `"3008"`, `"3016"`, `"3032"`, `"4016"`, `"4032"`, `"8096"`, `"8296"`; `"3032B"` and `"4032B"` have the business keyboard |
+| Atari | `"800XL"` (64 KB), `"400"` (16 KB), `"800"` (48 KB), `"130XE"` (128 KB) |
 
 It applies to every program in the folder.
 
@@ -298,6 +301,20 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
   the Amiga a value can rarely be wrong while arguments are on the stack; `-gdwarf-4` loses the places of most locals.
 - Not covered: stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
+## Atari
+
+[Atari800](https://github.com/libretro/libretro-atari800) emulates the 400, 800, 800XL and 130XE. The free AltirraOS and Altirra BASIC by
+Avery Lee are included, so nothing has to be installed; a few old programs that jump into the original ROMs do not run with them.
+
+- **Keys:** F2 is OPTION, F3 SELECT, F4 START, F5 RESET, F6 HELP, End BREAK, Page Down the key for inverse characters. In tests and for the
+  MCP server they are `{OPTION}`, `{SELECT}`, `{START}`, `{F5}`, `{HELP}` and `{BREAK}`.
+- **Programs:** a XEX starts at its run address, disks and cassettes boot by themselves. BASIC is off then, as with OPTION held while
+  switching on; without a program there is the BASIC prompt.
+- **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows display list,
+  modes, colours, players and voices as they were last written, which the CPU itself cannot read. How to write a XEX with KickAssembler: see the
+  [example](examples/atari/demo-asm/demo.asm).
+- **Not there:** the console 5200, original ROMs, `.bas` files for Atari BASIC, more memory for 400 and 800, a second to fourth drive.
+
 ## Examples
 
 To try one, open its source file and press F5; the first time that builds the program:
@@ -313,6 +330,7 @@ To try one, open its source file and press F5; the first time that builds the pr
 | [examples/c16/demo-bas](examples/c16/demo-bas/demo.bas) | the graphics and sound commands of BASIC 3.5 |
 | [examples/pet/demo-asm](examples/pet/demo-asm/demo.asm) | CBM 8032: plasma in 80 columns, melody on the CB2 line; with tests |
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
+| [examples/atari/demo-asm](examples/atari/demo-asm/demo.asm) | plasma in the 16 hues of the GTIA, four players, a title with a colour per line, fine scroller, three voices; runs on a 400 with 16 KB, too; with tests |
 | [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
 | [examples/amiga/demo-vasm](examples/amiga/demo-vasm/demo.asm) | program for the shell, by vasm: 14 balls by the blitter, sky and moving reflection by the copper, three voices |
 | [examples/amiga/demo-c](examples/amiga/demo-c/demo.c) | the same in C, by gcc: 180 points turn and change from torus to sphere to cube, copper bars, music in an interrupt |

@@ -4,7 +4,7 @@ import { ensureBuilt, registerBuild } from './buildCommand';
 import { registerCppIncludes } from './cppIncludes';
 import { registerChipViews } from './debug/chipViews';
 import { registerDebugger } from './debug/register';
-import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
+import { AMIGA_FILES, ATARI_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import { installRoms } from './romsCommand';
@@ -15,7 +15,7 @@ import { registerTests } from './test/explorer';
 import { registerToolchain } from './toolchainCommand';
 import type { WebviewState } from './panel/messages';
 
-const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES];
+const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES, ...ATARI_FILES];
 
 export function activate(context: vscode.ExtensionContext): void {
   setBundle(vscode.l10n.bundle);
@@ -51,7 +51,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('retroEmulator.run', async (file?: vscode.Uri) => {
       if (!(file instanceof vscode.Uri)) {
-        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('Commodore programs')]: [...PROGRAMS, 'exe'], [t('All files')]: ['*'] } });
+        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('Programs')]: [...PROGRAMS, 'exe'], [t('All files')]: ['*'] } });
         if (!picked) return;
         file = picked[0];
       }

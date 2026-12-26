@@ -1,0 +1,30 @@
+// Tests for the demo on the Atari 800XL (retro.json); the same program also runs on a 400 with 16 KB.
+program demo.xex
+
+test "the display list shows every row of the plasma four times"
+  call init
+  expect [list + 3] == $47          // the title
+  expect w[list + 8] == field
+  expect w[list + 17] == field
+  expect w[list + 20] == field + 40
+
+test "the scroller starts over at the end of the text"
+  call init
+  set [fine] = 0
+  set w[w[textAt]] = messageEnd - 1
+  call scroll
+  expect w[w[textAt]] == message
+  expect [fine] == 7
+
+test "three voices play"
+  run to music within 100 frames
+  run until [loud + 2] > 10 within 50 frames
+  expect [loud] > 0
+
+test "no picture misses its interrupts"
+  run to main
+  set [frames] = 0
+  run 100 frames
+  expect [frames] >= 99
+  expect screen contains "RETRO EMULATOR"
+  expect [pictures] > 30            // the plasma takes about two pictures, with NTSC three

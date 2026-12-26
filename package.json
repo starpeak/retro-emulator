@@ -126,19 +126,19 @@
       "explorer/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@90"
         },
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf|exe)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf|exe|xex|atr)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@91"
         }
       ],
       "editor/title/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe)$/i"
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car)$/i"
         }
       ],
       "editor/title/run": [
@@ -392,7 +392,11 @@
             "PET 3032",
             "PET 4032",
             "PET 8032",
-            "PET 8296"
+            "PET 8296",
+            "Atari 400",
+            "Atari 800",
+            "Atari 800XL",
+            "Atari 130XE"
           ],
           "default": "C64",
           "order": 1,
@@ -432,7 +436,7 @@
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
     "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap && node scripts/copy-codicons.mjs",
     "watch": "tsc -w -p .",
-    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae",
+    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae atari",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
     "test": "npm run compile && npm run build:examples && node scripts/run-tests.mjs",

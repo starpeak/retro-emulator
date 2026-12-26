@@ -47,7 +47,7 @@ const HIGHEST = 63999;
 /** Which BASIC the computer has and where its programs begin. */
 export function dialectOf({ machine, model, ramExpansion }: Computer): Dialect | undefined {
   switch (machine) {
-    case 'amiga': return undefined;
+    case 'amiga': case 'atari': return undefined;
     case 'c128': return { version: '7', address: 0x1c01 };
     case 'c16': case 'c116': case 'plus4': return { version: '3.5', address: 0x1001 };
     case 'pet': return { version: /^(2001|30)/.test(model ?? '') ? '2' : '4', address: 0x0401 };
