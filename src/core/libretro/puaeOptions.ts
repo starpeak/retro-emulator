@@ -35,8 +35,8 @@ export function puaeOptions(computer: Computer, content?: { name: string; data: 
     puae_cpu_multiplier: cpuClock === undefined ? undefined : CLOCKS[cpuClock],
     puae_chipmem_size: chipRam === undefined ? undefined : String(chipRam / 512),
     puae_bogomem_size: slowRam === undefined ? undefined : SLOW[slowRam],
-    // WHDLoad keeps the whole game in memory; next to AROS there is little room for a program on an A500.
-    puae_fastmem_size: megabytes(ramExpansion) ?? ((content && /\.lha$/i.test(content.name)) || (program && !rom) ? '8' : undefined),
+    // Next to AROS there is little room for a program on an A500.
+    puae_fastmem_size: megabytes(ramExpansion) ?? (program && !rom ? '8' : undefined),
     puae_z3mem_size: megabytes(zorro3Ram),
   };
   return {

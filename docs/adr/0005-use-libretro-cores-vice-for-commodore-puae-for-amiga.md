@@ -64,7 +64,8 @@ all libretro cores; what libretro does not cover is added through exports of our
 - The tab hides that shell behind a loading screen until the CPU executes the first bytes of the program (the mechanism of
   ADR-0012), or until a limit of frames that depends on the size of the program.
 - `wasm/patches/puae-no-whdload.patch` leaves out an archive that PUAE has compiled in: WHDLoad and programs of the Workbench,
-  which may not be passed on freely and which we do not use.
+  which may not be passed on freely. So games as LHA archives for WHDLoad no longer start; they would need an installation on
+  request, as for the ROMs.
 - PUAE is large at 14 MB, which affects package size and loading time of the tab.
 - The tab runs our own OCS/AGA demo at full speed on A500 and A1200 with cycle-exact settings (2026-12-25). With real
   Kickstart ROMs (1.3 to 3.1), which we do not ship, the examples, the debugger and several disks work, among them a game.

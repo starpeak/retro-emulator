@@ -94,7 +94,7 @@ export const COMPUTERS: Computer[] = [
 
 /** File extensions of programs, by the kind of computer. */
 export const VICE_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
-export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz', 'lha'];
+export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz'];
 
 export type Cores = (machine: MachineKind) => CoreFactory | Promise<CoreFactory>;
 
@@ -116,8 +116,8 @@ export function computerFor(name?: string, data?: Uint8Array, emulation: Emulati
   return { ...emulation, machine, ...(model && { model }) };
 }
 
-/** Hard disks and WHDLoad archives need more than an A500; collections mark AGA games in the name. */
-const amigaModel = (name = ''): string => (/\.(hd[fz]|lha)$|[_(]?\b(aga|a1200)\b/i.test(name.replace(/_/g, ' ')) ? 'A1200' : 'A500');
+/** Hard disks need more than an A500; collections mark AGA games in the name. */
+const amigaModel = (name = ''): string => (/\.hd[fz]$|[_(]?\b(aga|a1200)\b/i.test(name.replace(/_/g, ' ')) ? 'A1200' : 'A500');
 
 function machineOf(name?: string, data?: Uint8Array): MachineKind {
   if (AMIGA_FILES.includes(name?.split('.').at(-1)!.toLowerCase() ?? '') || isExecutable(data)) return 'amiga';

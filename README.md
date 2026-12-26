@@ -1,27 +1,33 @@
 # retro-emulator
 
-VS Code extension that emulates the computers of Commodore (C64, also with SuperCPU, C128, VIC-20, C16, C116, Plus/4,
-PET and Amiga), with debugger, tests and MCP server. Working title. License: GPL-2.0-or-later (because of the emulator cores).
+VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
+Plus/4, PET and Amiga. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
-- `src/panel/`, `src/webview/` emulator tab
-- `src/core/` interface `EmulatorCore`, adapter for the libretro cores
-- `src/debug/` debug adapter, symbols and line information
-- `src/headless/` computer without a window, for tests and MCP server
-- `src/test/` test files, test explorer, command line
-- `src/mcp/` MCP server
-- `media/cores/` built WASM cores (not checked in)
-- `wasm/` cores as submodules, build, our own exports
-- `l10n/`, `package.nls.*.json` translations
+| C64 | Amiga |
+|---|---|
+| ![Demo on the C64: logo, raster bars and scrolling text](docs/images/c64.png) | ![Demo on the Amiga: balls above their reflection](docs/images/amiga.png) |
 
-Sister project with the tools that need no emulator: `../retro-tools` (MIT). This project may include
-retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
+Both are [examples](#examples) in this repository.
+
+## Installation
+
+An early version, tested on macOS only so far. It needs VS Code 1.102 or later.
+
+1. Download the `.vsix` file from the [latest release](https://github.com/starpeak/retro-emulator/releases).
+2. In VS Code: Extensions, menu `…`, "Install from VSIX…". Or in a terminal: `code --install-extension retro-emulator-0.0.1.vsix`
+3. Run "Retro Emulator: Open". For all computers but the Amiga it asks for the ROMs, because they are under copyright and not
+   included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart.
+4. Open a program with "Retro Emulator: Run Program", or press F5 in a source file.
+
+To write programs there are "Retro Emulator: Install KickAssembler" (6502, needs Java) and "Install Amiga Tools" (vasm, gcc; macOS with
+Apple chip and Linux x64). BASIC needs nothing else.
 
 ## Status
 
 - The tab ("Retro Emulator: Open") starts a C64 with BASIC prompt, sound and keyboard; "Retro Emulator: Start
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
-  CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ, LHA (WHDLoad)
+  CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ
   or a plain executable.
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
@@ -52,7 +58,7 @@ retro-tools, not the other way round. Decisions: [docs/adr](docs/adr/README.md).
 | PET, CBM | xpet | CRTC, or the fixed logic of the 2001 and 3000 | `pet` | `$0401` |
 | Amiga | PUAE | OCS, ECS or AGA | extension | – |
 
-The Amiga is an A500; hard disks, WHDLoad archives and names with `AGA` or `A1200` get an A1200. All other cores are
+The Amiga is an A500; hard disks and names with `AGA` or `A1200` get an A1200. All other cores are
 from VICE.
 
 Short programs for the C16 load to the same address as those for the VIC-20: name them or use a `retro.json`.
@@ -275,7 +281,9 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
   the Amiga a value can rarely be wrong while arguments are on the stack; `-gdwarf-4` loses the places of most locals.
 - Not covered: stabs (gcc 6 and older), overlays, and programs started from Workbench.
 
-To try it, open a source file and press F5; the first time that builds the program:
+## Examples
+
+To try one, open its source file and press F5; the first time that builds the program:
 
 | Example | Shows |
 |---|---|
@@ -366,6 +374,18 @@ absolute path to this repo:
     { "mcpServers": { "retro-emulator": { "command": "node", "args": ["/path/to/retro-emulator/out/mcp/server.js"] } } }
 
 ## Development
+
+- `src/panel/`, `src/webview/` emulator tab
+- `src/core/` interface `EmulatorCore`, adapter for the libretro cores
+- `src/debug/` debug adapter, symbols and line information
+- `src/headless/` computer without a window, for tests and MCP server
+- `src/test/` test files, test explorer, command line
+- `src/mcp/` MCP server
+- `media/cores/` built WASM cores (not checked in)
+- `wasm/` cores as submodules, build, our own exports
+- `l10n/`, `package.nls.*.json` translations
+
+Decisions: [docs/adr](docs/adr/README.md).
 
     git submodule update --init --depth 1
     npm install

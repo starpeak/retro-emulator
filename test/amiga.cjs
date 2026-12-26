@@ -79,7 +79,7 @@ const PORTS = `
     assert.equal(name('Game.adf'), 'Amiga 500');
     assert.equal(name('Game (1994)(X)(AGA)(Disk 1 of 2).adf'), 'Amiga 1200');
     assert.equal(name('Game_a1200.ADF'), 'Amiga 1200');
-    assert.equal(name('Game.lha'), 'Amiga 1200');
+    assert.equal(name('Game.hdf'), 'Amiga 1200');
     assert.equal(name('sagan.adf'), 'Amiga 500');
     assert.equal(name('Game.adf', { model: 'A4000' }), 'Amiga 4000');
     assert.equal(name('game.d64', { machine: 'c64', model: 'C64C' }), 'C64C');
