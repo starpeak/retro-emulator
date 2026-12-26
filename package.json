@@ -2,7 +2,7 @@
   "name": "retro-emulator",
   "displayName": "Retro Emulator",
   "description": "%description%",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "starpeak",
   "license": "GPL-2.0-or-later",
   "repository": {

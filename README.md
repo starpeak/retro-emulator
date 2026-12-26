@@ -16,7 +16,7 @@ Both are [examples](#examples) in this repository.
 An early version, tested on macOS only so far. It needs VS Code 1.102 or later.
 
 1. Download the `.vsix` file from the [latest release](https://github.com/starpeak/retro-emulator/releases).
-2. In VS Code: Extensions, menu `…`, "Install from VSIX…". Or in a terminal: `code --install-extension retro-emulator-0.0.1.vsix`
+2. In VS Code: Extensions, menu `…`, "Install from VSIX…". Or in a terminal: `code --install-extension retro-emulator-0.0.2.vsix`
 3. Run "Retro Emulator: Open". For all computers but the Amiga it asks for the ROMs, because they are under copyright and not
    included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart.
 4. Open a program with "Retro Emulator: Run Program", or press F5 in a source file.
