@@ -113,7 +113,10 @@ export function runBuild(command: string, folder: string, bin: string | undefine
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d: string) => { output += d; write(d); });
     const stop = () => {
-      try { if (group && child.pid) process.kill(-child.pid); else child.kill(); } catch { /* has just ended */ }
+      if (!child.pid) return;
+      // Windows has no groups; ending only the shell would leave the compiler running, with our pipes open.
+      if (!group) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill());
+      else try { process.kill(-child.pid); } catch { /* has just ended */ }
     };
     signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) stop();

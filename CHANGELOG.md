@@ -3,6 +3,7 @@
 ## 0.0.2
 
 - `build` in the `retro.json` can use `$KICKASS` and `$AMIGA_INCLUDE` on Windows too.
+- Cancelling a build on Windows also ends the compiler, not only the shell.
 - Icon.
 
 ## 0.0.1
