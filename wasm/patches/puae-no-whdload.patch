@@ -1,0 +1,16 @@
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index eec029b..3138dce 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -4,8 +4,9 @@
+ #include "libretro-graph.h"
+ #include "libretro-vkbd.h"
+ 
+-#include "retrodep/WHDLoad_files.zip.c"
+-#include "retrodep/WHDLoad_prefs.gz.c"
++/* Left out: WHDLoad and programs of the Workbench, neither of which may be passed on freely. */
++static const unsigned char whdload_WHDLoad_files_zip[1], whdload_WHDLoad_prefs_gz[1];
++static const unsigned int whdload_WHDLoad_files_zip_len = 0, whdload_WHDLoad_prefs_gz_len = 0;
+ 
+ #include "sysdeps.h"
+ #include "uae.h"

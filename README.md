@@ -363,9 +363,11 @@ absolute path to this repo:
 
 ## Open before a release
 
-- Add the full GPL text as `LICENSE` (https://www.gnu.org/licenses/gpl-3.0.txt)
-- The ROMs of the 8-bit computers are embedded in the VICE cores; settle whether they may be distributed
-  ([ADR-EMU-0005](docs/adr/0005-use-libretro-cores-vice-for-commodore-puae-for-amiga.md))
+- The ROMs of the 8-bit computers are embedded in the VICE cores and may not be shipped without a license
+  ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md))
+- Some files in PUAE are under GPL version 2 only, which does not combine with version 3
+  ([ADR-EMU-0002](docs/adr/0002-split-into-gpl-emulator-and-mit-tools-extension.md))
+- The package needs the address of the public repository, because the GPL asks for the source of the cores
 
 ## Development
 
@@ -381,6 +383,4 @@ absolute path to this repo:
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`
 with an English literal and need an entry in `l10n/bundle.l10n.de.json`; `test/l10n.cjs` checks that.
 
-The PUAE core contains AROS (AROS Public License), used as the Kickstart replacement.
-
-Icons: [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, CC BY 4.0.
+License: [LICENSE](LICENSE); components of others, among them AROS and the Codicons: [COPYING.md](COPYING.md).

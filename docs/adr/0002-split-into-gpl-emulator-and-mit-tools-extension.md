@@ -34,5 +34,8 @@ code from retro-emulator. Code needed in both (such as the test format) is writt
 - The tools stay usable under MIT, even without the emulator.
 - Risk: code is copied from retro-emulator to retro-tools by accident, which violates the GPL.
   Check the direction whenever code moves.
-- The full GPL text is still missing as `LICENSE` before a release (see `README.md`).
+- The full GPL text is in `LICENSE`, the components of others are in `COPYING.md`.
+- Open: some headers of UAE that PUAE compiles in (`include/uae/*.h`, `caps/uae_dlopen.h`, `qemuvga/qemumemory.h`) are under GPL
+  version 2 without "or later", which does not combine with version 3. Either our code becomes GPL-2.0-or-later, or these
+  files are replaced, as Amiberry and WinUAE have done.
 - Affects **retro-tools**
