@@ -136,7 +136,8 @@ export function hasJava(): Promise<boolean> {
   });
 }
 
-async function fetchTo(file: string, { url, sha256, size }: Package, signal: AbortSignal, progress: Progress): Promise<void> {
+/** Downloads a file and checks it. */
+export async function fetchTo(file: string, { url, sha256, size }: Package, signal: AbortSignal, progress: Progress): Promise<void> {
   const failed = (why: string) => new Error(t('Download failed: {0}', why));
   const hash = createHash('sha256');
   const out = await fs.promises.open(file, 'w');

@@ -3,9 +3,15 @@ import { t } from '../l10n';
 import { configurationsOf, MANIFEST, readManifest, resolveProgram, saveManifest } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
-import { computerFor, type Computer, type Emulation } from '../core/libretro/machines';
+import { computerFor, machineName, type Computer, type Emulation } from '../core/libretro/machines';
+import { missingMessage, romsFor } from '../roms';
+import { installRoms } from '../romsCommand';
 import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
+
+/** ROMs for the core. undefined: it cannot start without them; the Amiga always can. */
+const systemFor = (computer: Computer): Record<string, Uint8Array> | undefined => (computer.machine === 'amiga' ? kickstartFor(computer) ?? {} : romsFor(computer.machine));
+const kickstartInfo = (computer: Computer, system: Record<string, Uint8Array>) => describeKickstart(computer.machine === 'amiga' && Object.keys(system).length ? system : undefined);
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
 export class EmulatorPanel {
@@ -58,8 +64,7 @@ export class EmulatorPanel {
     const restored = new EmulatorPanel(panel, extensionUri);
     EmulatorPanel.current = restored;
     if (!state?.file) {
-      // Its Kickstart has to be there before the saved state.
-      if (state?.computer?.machine === 'amiga') restored.boot(state.computer, true);
+      restored.boot(state?.computer ?? { machine: 'c64' }, true);
       return;
     }
     try {
@@ -67,7 +72,7 @@ export class EmulatorPanel {
       if (state.emulation && file.scheme === 'file') EmulatorPanel.try(file.fsPath, state.emulation, state.configuration);
       await restored.load(file, { restore: true, configuration: state.configuration });
     } catch {
-      restored.post({ type: 'restoreFailed' });
+      restored.boot({ machine: 'c64' });
       void vscode.window.showWarningMessage(t('Retro Emulator: {0} can no longer be read, the emulator starts without a program.', state.file));
     }
   }
@@ -109,6 +114,7 @@ export class EmulatorPanel {
         case 'ready':
           this.ready = true;
           for (const m of this.pending.splice(0)) void panel.webview.postMessage(m);
+          if (!this.file && !this.computer) this.startComputer({ machine: 'c64' }, false); // nobody has asked for anything yet
           break;
         case 'error':
           void vscode.window.showErrorMessage(`Retro Emulator: ${msg.message}`);
@@ -124,6 +130,9 @@ export class EmulatorPanel {
           break;
         case 'emulate':
           void this.report(this.emulate(msg.emulation, msg.save));
+          break;
+        case 'installRoms':
+          void this.report(this.installRoms());
           break;
         case 'kickstarts':
           void this.report(this.changeKickstarts(msg.use));
@@ -214,18 +223,36 @@ export class EmulatorPanel {
     // readFile returns a Buffer, which postMessage transfers as a JSON object instead of bytes.
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
     const name = path.basename(file.path);
-    const system = kickstartFor(computerFor(name, data, emulation));
-    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, kickstart: describeKickstart(system), unsaved, manifest: found?.manifest !== undefined, restore });
+    const computer = computerFor(name, data, emulation);
+    let system = systemFor(computer);
+    if (!system && !restore && await installRoms(computer.machine)) system = systemFor(computer);
+    if (!system) {
+      this.post({ type: 'missing', name: machineName(computer) });
+      if (restore) return;
+      throw new Error(missingMessage(computer.machine));
+    }
+    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, kickstart: kickstartInfo(computer, system), unsaved, manifest: found?.manifest !== undefined, restore });
     this.loaded.fire();
   }
 
   /** Starts a computer without a program. */
   boot(computer: Computer, restore = false): void {
+    this.startComputer(computer, restore);
+    this.loaded.fire();
+  }
+
+  private startComputer(computer: Computer, restore: boolean): void {
     this.file = undefined;
     this.computer = computer;
-    const system = kickstartFor(computer);
-    this.post({ type: 'boot', computer, system, kickstart: describeKickstart(system), restore });
-    this.loaded.fire();
+    const system = systemFor(computer);
+    this.post(system ? { type: 'boot', computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
+  }
+
+  /** From the tab, which cannot start its computer. */
+  private async installRoms(): Promise<void> {
+    if (!await installRoms(this.computer?.machine)) return;
+    if (this.file) this.again(this.file);
+    else if (this.computer) this.boot(this.computer);
   }
 
   private async report(action: Promise<void>): Promise<void> {
@@ -322,8 +349,11 @@ export class EmulatorPanel {
   /* Otherwise VS Code gives the body a margin of 20px on both sides. */
   body { padding: 0; display: flex; flex-direction: column; background: var(--vscode-editor-background); overflow: hidden; }
   #app { position: relative; flex: 1; min-height: 0; container-type: size; }
-  #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; font: 13px var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background, Canvas); text-align: center; }
-  #loading[hidden] { display: none; }
+  #loading, #missing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; font: 13px var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background, Canvas); text-align: center; }
+  #loading[hidden], #missing[hidden] { display: none; }
+  #missing button { margin-top: 8px; padding: 4px 12px; font: inherit; border: none; border-radius: 2px; cursor: pointer; color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+  #missing button:hover { background: var(--vscode-button-hoverBackground); }
+  #missing button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
   #loadingName { font-size: 1.3em; overflow-wrap: anywhere; }
   #loadingComputer { color: var(--vscode-descriptionForeground); }
   #progress { width: min(260px, 80%); height: 4px; margin-top: 8px; border-radius: 2px; overflow: hidden; background: var(--vscode-widget-border, rgba(128, 128, 128, .3)); }
@@ -388,6 +418,7 @@ export class EmulatorPanel {
 </head>
 <body>
 <div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div>
+  <div id="missing" hidden><div id="missingText" role="status"></div><button id="installRoms">${text(t('Install ROMs …'))}</button></div>
   <div id="loading" hidden><div id="loadingName" role="status"></div><div id="loadingComputer"></div><div id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${text(t('Loading the program'))}"><div></div></div></div></div>
 <form id="settings" aria-label="${text(t('Settings'))}" hidden>
   <div class="fields" id="fields"></div>

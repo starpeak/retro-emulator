@@ -1,6 +1,7 @@
 // Reproduces the webview in a normal browser: page on port 8641, resources on port 8642
 // (foreign origin with CORS, like vscode-resource), same CSP as EmulatorPanel.ts.
-// Run: node test/webview-server.cjs, then open http://127.0.0.1:8641.
+// Run: node test/webview-server.cjs, then open http://127.0.0.1:8641. The host says what to start; here boot({ machine: 'vic20' })
+// in the console does, and a C64 starts by itself. ?missing shows the page without ROMs.
 'use strict';
 const fs = require('fs');
 const http = require('http');
@@ -35,13 +36,20 @@ Module._load = (id, ...rest) => (id === 'vscode' ? fake : load(id, ...rest));
 require('../out/panel/EmulatorPanel').EmulatorPanel.show('');
 
 const nonce = /nonce="([^"]+)"/.exec(html)[1];
-html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessages=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>hostMessages.push(m),setState:(s)=>sessionStorage.setItem('state',JSON.stringify(s)),getState:()=>JSON.parse(sessionStorage.getItem('state'))??undefined});</script><div id="app"`);
+html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessages=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>hostMessages.push(m),setState:(s)=>sessionStorage.setItem('state',JSON.stringify(s)),getState:()=>JSON.parse(sessionStorage.getItem('state'))??undefined});
+window.boot=async(computer)=>{const files=await(await fetch('${RES}/roms/'+computer.machine)).json();const system=Object.fromEntries(Object.entries(files).map(([n,d])=>[n,Uint8Array.from(atob(d),(c)=>c.charCodeAt(0))]));window.postMessage({type:'boot',computer,system},'*');};
+addEventListener('load',()=>location.search==='?missing'?window.postMessage({type:'missing',name:'C64'},'*'):boot({machine:'c64'}));</script><div id="app"`);
 
 http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(html); }).listen(8641, '127.0.0.1');
 
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.ttf': 'font/ttf' };
 http.createServer((q, r) => {
   const rel = path.normalize(decodeURIComponent(new URL(q.url, RES).pathname)).slice(1);
+  if (rel.startsWith('roms/')) {
+    r.setHeader('Access-Control-Allow-Origin', '*');
+    r.end(JSON.stringify(Object.fromEntries(Object.entries(require('../out/roms').romsFor(rel.slice(5)) ?? {}).map(([n, d]) => [n, Buffer.from(d).toString('base64')]))));
+    return;
+  }
   const ok = rel.startsWith('media/cores/') || rel.startsWith('out/webview/') || rel.startsWith('examples/');
   if (!ok || !fs.existsSync(path.join(ROOT, rel))) { r.statusCode = 404; r.end(); return; }
   r.setHeader('Access-Control-Allow-Origin', '*');

@@ -15,7 +15,7 @@ const source = (pc) => { const l = sym.lineAt(pc); return l && asm[l.line - 1].t
 const test = async (name, fn) => { const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
 
 (async () => {
-  const core = await LibretroCore.create(require('../media/cores/vice_x64sc.js'), {
+  const core = await LibretroCore.create(require('../out/headless/nodeCores').nodeCores('c64'), {
     ...viceOptions({ machine: 'c64' }), content: { name: 'demo.prg', data: fs.readFileSync(path.join(dir, 'demo.prg')) },
   });
   let stops = [];

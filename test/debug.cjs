@@ -3,7 +3,7 @@
 const assert = require('assert/strict');
 const { LibretroCore } = require('../out/core/libretro/LibretroCore');
 const { viceOptions } = require('../out/core/libretro/viceOptions');
-const createCore = require('../media/cores/vice_x64sc.js');
+const createCore = require('../out/headless/nodeCores').nodeCores('c64');
 
 const boot = async (frames = 150) => {
   const core = await LibretroCore.create(createCore, viceOptions({ machine: 'c64' }));

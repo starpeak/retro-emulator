@@ -10,7 +10,8 @@ export type HostMessage =
   | { type: 'load'; name: string; file?: string; data: Uint8Array; /** from retro.json */ emulation?: Emulation; /** variant of the retro.json, and all it has */ configuration?: string; configurations?: string[]; /** ROM files that the core does not bring along */ system?: Record<string, Uint8Array>; kickstart?: KickstartInfo; /** the settings are not those of the retro.json */ unsaved?: boolean; /** there is a retro.json */ manifest?: boolean; /** after a reload: continue the saved state */ restore?: boolean }
   /** without a program, to the BASIC prompt */
   | { type: 'boot'; computer: Computer; system?: Record<string, Uint8Array>; kickstart?: KickstartInfo; restore?: boolean }
-  | { type: 'restoreFailed' }
+  /** This computer cannot start without its ROMs. */
+  | { type: 'missing'; name: string }
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }
   | { type: 'fullscreen'; on: boolean }
@@ -24,6 +25,7 @@ export type WebviewMessage =
   | { type: 'configure'; name: string }
   /** From the settings: start with them, or write them into the retro.json first; as: into a new variant. */
   | { type: 'emulate'; emulation: Computer; save?: 'here' | 'as' }
+  | { type: 'installRoms' }
   | { type: 'kickstarts'; use: 'folder' | 'aros' }
   | { type: 'open'; what: 'settings' | 'manifest' }
   /** In fullscreen: does the tab fill the width of the window? */

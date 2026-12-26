@@ -52,10 +52,8 @@ all libretro cores; what libretro does not cover is added through exports of our
 - The C128 (x128) was the first of them. It uses a different CPU loop in VICE, so the debug hook had to be
   patched in there as well; the other machines share this loop. The core is chosen by the program (load address `$1C01`,
   otherwise the file name), and the tab loads it only when needed. It adds 2.4 MB to the extension.
-- VICE has the Commodore ROMs embedded (`include/embedded`). That deviates from
-  [ADR-EMU-0004](0004-emulator-cores-as-webassembly-built-outside-the-repo.md) ("ROMs are not
-  shipped") and has to be settled before a release: turn the embedding off or check whether the ROMs
-  may be distributed.
+- VICE has the Commodore ROMs embedded. `wasm/patches/vice-no-roms.patch` leaves them out
+  ([ADR-EMU-0014](0014-no-commodore-roms-in-the-published-extension.md)).
 - PUAE needs a patch of its own (`wasm/patches/puae-wasm-signatures.patch`): four stubs with a wrong
   signature that pass natively but produce invalid code in WebAssembly. With every update of the
   submodule, check whether the patch still applies or upstream has fixed it.

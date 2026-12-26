@@ -19,4 +19,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0011](0011-retro-json-defines-the-emulated-computer.md) | retro.json in the program's folder defines the emulated computer | Proposed | 2026-12-25 |
 | [ADR-EMU-0012](0012-debug-hook-in-puae-relocated-symbols-for-the-amiga.md) | Debug hook in PUAE, relocated symbols for the Amiga | Proposed | 2026-12-25 |
 | [ADR-EMU-0013](0013-install-the-amiga-toolchain-on-request.md) | Install the Amiga toolchain on request | Proposed | 2026-12-25 |
-| [ADR-EMU-0014](0014-no-commodore-roms-in-the-published-extension.md) | No Commodore ROMs in the published extension | Proposed | 2026-12-26 |
+| [ADR-EMU-0014](0014-no-commodore-roms-in-the-published-extension.md) | No Commodore ROMs in the published extension | Accepted | 2026-12-26 |

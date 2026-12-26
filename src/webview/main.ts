@@ -85,6 +85,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
   const { machine } = computer;
   const name = content ? `${content.name} (${machineName(computer)})` : machineName(computer);
   status.textContent = t('Starting {0} …', name);
+  missing.hidden = true;
   const awaited = content && !saved?.snapshot ? awaitedProgram(content.data) : undefined; // in a saved state it already runs
   if (awaited) showLoading(content!.name, computer);
   else loadingScreen.hidden = true;
@@ -154,6 +155,9 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
 // --- Loading screen: until AmigaDOS has loaded the program, instead of the shell window that does it.
 const loadingScreen = byId('loading');
 const progress = byId('progress');
+/** Instead of the picture if the ROMs are not there. */
+const missing = byId('missing');
+byId('installRoms').addEventListener('click', () => vscode.postMessage({ type: 'installRoms' }));
 /** Frames that AmigaDOS took the last time, by program and computer; the first time an estimate. */
 const loadingTimes = new Map<string, number>();
 const usualFrames = ({ model }: Computer): number => (model === 'A1200' || model === 'A4000' ? 400 : 1100);
@@ -580,8 +584,13 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
     case 'boot':
       void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system, msg.kickstart);
       break;
-    case 'restoreFailed':
-      void start();
+    case 'missing':
+      generation++; // also ends a start that is under way
+      running = false;
+      audio.reset();
+      loadingScreen.hidden = true;
+      missing.hidden = false;
+      status.textContent = byId('missingText').textContent = t('The ROMs of the {0} are missing.', msg.name);
       break;
     case 'reset':
       reset();
@@ -614,7 +623,7 @@ function handleDebug(id: number, request: DebugRequest): void {
   }
 }
 
-// After a reload the host sends the program itself (EmulatorPanel.restore) or restoreFailed.
+// The host says what to start, because it has the ROMs. After a reload restored is what was saved for it.
 const restored = vscode.getState();
 vscode.postMessage({ type: 'ready' });
-if (!restored?.file && restored?.computer?.machine !== 'amiga') void start(undefined, restored);
+

@@ -1,7 +1,7 @@
 # retro-emulator
 
 VS Code extension that emulates the computers of Commodore (C64, also with SuperCPU, C128, VIC-20, C16, C116, Plus/4,
-PET and Amiga), with debugger, tests and MCP server. Working title. License: GPL-3.0-or-later (because of the emulator cores).
+PET and Amiga), with debugger, tests and MCP server. Working title. License: GPL-2.0-or-later (because of the emulator cores).
 
 - `src/panel/`, `src/webview/` emulator tab
 - `src/core/` interface `EmulatorCore`, adapter for the libretro cores
@@ -133,6 +133,10 @@ menu in the explorer, or as `program` of a launch configuration.
 [PUAE](https://github.com/libretro/libretro-uae) emulates it, up to the 68020 exact to the cycle. Starting without a
 program shows the boot screen.
 
+- **Commodore ROMs:** C64, C128, VIC-20, C16, C116, Plus/4 and PET need them, and they may not be shipped. "Retro Emulator: Install
+  Commodore ROMs" downloads them from the VICE project (about 0.7 MB) or takes them from a folder, by content, whatever the
+  files are called. They come to `~/.retro-emulator/roms`; tests and the MCP server use them too. `RETRO_EMULATOR_ROMS` names
+  another folder for these two.
 - **Kickstart:** the ROMs may not be shipped. Without one the free replacement [AROS](https://aros.org) starts, which is
   enough for demos and programs that boot by themselves, but not for many games. The setting
   `retroEmulator.kickstartFolder` names a folder with your own ROMs, for tests and MCP server the environment variable
@@ -363,10 +367,6 @@ absolute path to this repo:
 
 ## Open before a release
 
-- The ROMs of the 8-bit computers are embedded in the VICE cores and may not be shipped without a license
-  ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md))
-- Some files in PUAE are under GPL version 2 only, which does not combine with version 3
-  ([ADR-EMU-0002](docs/adr/0002-split-into-gpl-emulator-and-mit-tools-extension.md))
 - The package needs the address of the public repository, because the GPL asks for the source of the cores
 
 ## Development
@@ -375,6 +375,7 @@ absolute path to this repo:
     npm install
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
+    npm run install:roms   # Commodore ROMs from the VICE project, or from a folder: npm run install:roms -- /path
     npm test
     npm run build:examples   # what is missing or old in examples/, also part of npm test; needs the tools of both "Install …" commands and Java
     npm run build:fixtures   # programs in test/fixtures for the tests of C; needs m68k-amigaos-gcc in the PATH

@@ -13,7 +13,8 @@ export interface CoreModule {
   HEAPU8: Uint8Array;
   HEAP16: Int16Array;
   FS: {
-    mkdir(path: string): void;
+    /** with those above; it may be there already */
+    mkdirTree(path: string): void;
     writeFile(path: string, data: Uint8Array): void;
   };
   addFunction(fn: (...args: number[]) => number | void, sig: string): number;
@@ -130,6 +131,15 @@ const rowScale = (f: Frame): 1 | 2 => (f.w > 2 * f.h ? 2 : 1);
 interface Frame { ptr: number; w: number; h: number; pitch: number }
 export interface Picture { width: number; height: number; /** RGBA, valid until the next call */ data: Uint8Array }
 
+/** Files that a core looks for in its system directory: ROMs. Before it starts. */
+export function writeSystem({ FS }: Pick<CoreModule, 'FS'>, files: Record<string, Uint8Array>): void {
+  for (const [name, data] of Object.entries(files)) {
+    const file = `/system/${name}`;
+    FS.mkdirTree(file.slice(0, file.lastIndexOf('/')));
+    FS.writeFile(file, data);
+  }
+}
+
 export class LibretroCore implements EmulatorCore {
   private pixelFormat = PIXEL_0RGB1555;
   private readonly optionValues = new Map<string, number>();
@@ -166,8 +176,8 @@ export class LibretroCore implements EmulatorCore {
     this.registers = REGISTERS[this.cpu.name];
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
-    for (const d of ['/system', '/save', '/content']) FS.mkdir(d);
-    for (const [name, data] of Object.entries(opts.system ?? {})) FS.writeFile(`/system/${name}`, data);
+    for (const d of ['/system', '/save', '/content']) FS.mkdirTree(d);
+    writeSystem(M, opts.system ?? {});
 
     const str = (s: string) => M.stringToNewUTF8(s);
     const dirs: Record<number, number> = {

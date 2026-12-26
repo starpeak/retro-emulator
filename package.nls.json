@@ -7,6 +7,7 @@
   "command.debug": "Debug Program",
   "command.fullscreen": "Toggle Fullscreen",
   "command.installKickAssembler": "Install KickAssembler …",
+  "command.installRoms": "Install Commodore ROMs …",
   "command.installAmigaTools": "Install Amiga Tools (vasm, gcc) …",
   "debug.symbols": "Symbol file: .dbg from KickAssembler (-debugdump) or cc65 (--dbgfile), VICE labels (.vs, .lbl). If omitted, it is looked up next to the program.",
   "debug.program": "PRG, D64, CRT or retro.json. If omitted: the program that belongs to the open file.",

@@ -1,6 +1,6 @@
 # License and components of others
 
-The code of this project is under the GNU General Public License, version 3 or later (SPDX: GPL-3.0-or-later), see
+The code of this project is under the GNU General Public License, version 2 or later (SPDX: GPL-2.0-or-later), see
 [LICENSE](LICENSE). It comes without any warranty. The built extension also contains:
 
 | Component | License | Source |
@@ -14,6 +14,5 @@ PUAE contains further libraries under their own free licenses (7-Zip, libchdr, z
 its source. The exact versions are the submodules in `wasm/`, our changes are in `wasm/patches/` and `wasm/frontend/`, and
 `wasm/build.sh` builds the cores from them.
 
-**Not free:** the VICE cores contain the ROMs of the Commodore computers and drives. They are under the copyright of
-Commodore and its successors and not covered by the GPL. Until that is settled
-([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md)), do not publish the built extension.
+The extension contains no ROMs of Commodore. The user installs them from elsewhere; they are under the copyright of Commodore and
+its successors and not covered by the GPL ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md)).

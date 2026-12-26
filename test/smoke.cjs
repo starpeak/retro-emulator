@@ -1,5 +1,5 @@
 // Smoke test for LibretroCore with VICE x64sc, headless in Node.
-// Run: npm run test:smoke (builds first). Needs media/cores/vice_x64sc.* (wasm/build.sh vice).
+// Run: npm run test:smoke (builds first). Needs media/cores/vice_x64sc.* (wasm/build.sh vice) and the ROMs (npm run install:roms).
 'use strict';
 const assert = require('assert/strict');
 const path = require('path');
@@ -8,7 +8,7 @@ const { viceOptions } = require('../out/core/libretro/viceOptions');
 const { Keyboard } = require('../out/input/Keyboard');
 const { retroKey } = require('../out/core/libretro/keymap');
 
-const createCore = require(path.join(__dirname, '../media/cores/vice_x64sc.js'));
+const createCore = require('../out/headless/nodeCores').nodeCores('c64');
 
 function screen(core) {
   const scr = core.readMemory(0x400, 1000);

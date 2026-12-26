@@ -47,7 +47,8 @@ function makePanel() {
   assert.match(a.webview.html, /id="screen"/);
   assert.equal(a.webview.options.enableScripts, true);
   a.receive({ type: 'ready' });
-  assert.deepEqual(a.sent, []);
+  assert.deepEqual(a.sent.map(({ type, computer, restore }) => [type, computer.machine, restore]), [['boot', 'c64', true]]);
+  assert.ok(a.sent[0].system['vice/C64/basic-901226-01.bin'] instanceof Uint8Array, 'with its ROMs');
 
   const extra = makePanel();
   await serializer.deserializeWebviewPanel(extra, undefined);
@@ -70,7 +71,7 @@ function makePanel() {
   assert.match(c.webview.html, /id="screen"/);
   assert.equal(warnings.length, 1);
   c.receive({ type: 'ready' });
-  assert.deepEqual(c.sent, [{ type: 'restoreFailed' }]);
+  assert.deepEqual(c.sent.map(({ type, computer, restore }) => [type, computer.machine, restore]), [['boot', 'c64', false]]);
   c.dispose();
 
   // The Kickstart comes from the host, so an Amiga without a program cannot start by itself.
@@ -79,6 +80,15 @@ function makePanel() {
   d.receive({ type: 'ready' });
   assert.deepEqual(d.sent.map(({ type, computer, restore }) => [type, computer.model, restore]), [['boot', 'A1200', true]]);
   d.dispose();
+
+  // Without ROMs the tab says so instead of starting, and only then.
+  process.env.RETRO_EMULATOR_ROMS = path.join(__dirname, 'no-such-folder');
+  const f = makePanel();
+  await serializer.deserializeWebviewPanel(f, { computer: { machine: 'vic20' } });
+  f.receive({ type: 'ready' });
+  assert.deepEqual(f.sent, [{ type: 'missing', name: 'VIC-20' }]);
+  f.dispose();
+  delete process.env.RETRO_EMULATOR_ROMS;
 
   const demo = path.join(__dirname, '..', 'examples', 'amiga', 'demo-asm', 'demo.adf');
   const e = makePanel();

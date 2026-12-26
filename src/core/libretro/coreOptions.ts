@@ -4,6 +4,6 @@ import type { Computer } from './machines';
 import { puaeOptions } from './puaeOptions';
 import { viceOptions } from './viceOptions';
 
-/** system: ROM files that do not come with the core, only for the Amiga. */
+/** system: ROM files, because the cores bring none along: a Kickstart, or those of romsFor() in roms.ts. */
 export const coreOptions = (computer: Computer, content?: { name: string; data: Uint8Array }, system?: Record<string, Uint8Array>): LibretroOptions =>
-  (computer.machine === 'amiga' ? puaeOptions(computer, content, system) : viceOptions(computer, content));
+  (computer.machine === 'amiga' ? puaeOptions(computer, content, system) : { ...viceOptions(computer, content), system });

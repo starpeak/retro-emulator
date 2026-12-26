@@ -1,0 +1,141 @@
+diff --git a/retrodep/embedded.c b/retrodep/embedded.c
+index 945c306..0d341a4 100644
+--- a/retrodep/embedded.c
++++ b/retrodep/embedded.c
+@@ -67,6 +67,8 @@
+ #endif
+ 
+ static embedded_t commonfiles[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+ #ifdef USE_PRINTER
+     { MPS803_ROM_NAME, MAX_ROM_SIZE, MAX_ROM_SIZE, MAX_ROM_SIZE, printerdrv_mps803_rom },
+     { NL10_ROM_NAME, NL10_ROM_SIZE, NL10_ROM_SIZE, NL10_ROM_SIZE, printerdrv_nl10_rom },
+@@ -85,6 +87,7 @@ static embedded_t commonfiles[] = {
+     { DRIVE_ROM3040_NAME, DRIVE_ROM3040_SIZE, DRIVE_ROM3040_SIZE, DRIVE_ROM3040_SIZE, drive_rom3040_rom },
+     { DRIVE_ROM4040_NAME, DRIVE_ROM4040_SIZE, DRIVE_ROM4040_SIZE, DRIVE_ROM4040_SIZE, drive_rom4040_rom },
+     { DRIVE_ROM9000_NAME, DRIVE_ROM9000_SIZE, DRIVE_ROM9000_SIZE, DRIVE_ROM9000_SIZE, drive_rom9000_rom },
++#endif
+     { NULL }
+ };
+ 
+diff --git a/retrodep/embedded/c128embedded.c b/retrodep/embedded/c128embedded.c
+index c8503ef..ed07687 100644
+--- a/retrodep/embedded/c128embedded.c
++++ b/retrodep/embedded/c128embedded.c
+@@ -67,7 +67,15 @@
+ #include "vdc_scart_vpl.h"
+ 
+ static embedded_t c128files[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+     { C128_KERNAL_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, kernal128_rom },
++    { C128_CHARGEN_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, chargen128_rom },
++    { C128_BASICLO_NAME, C128_BASIC_ROM_IMAGELO_SIZE, C128_BASIC_ROM_IMAGELO_SIZE, C128_BASIC_ROM_IMAGELO_SIZE, c128basiclo_rom },
++    { C128_BASICHI_NAME, C128_BASIC_ROM_IMAGEHI_SIZE, C128_BASIC_ROM_IMAGEHI_SIZE, C128_BASIC_ROM_IMAGEHI_SIZE, c128basichi_rom },
++    { C64_BASIC_NAME, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, basic64_rom },
++    { C64_KERNAL_REV3_NAME, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, kernal64_rom },
++#endif
+     { C128_KERNAL_CH_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+     { C128_KERNAL_DE_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+     { C128_KERNAL_FI_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+@@ -75,7 +83,6 @@ static embedded_t c128files[] = {
+     { C128_KERNAL_IT_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+     { C128_KERNAL_NO_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+     { C128_KERNAL_SE_NAME, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, C128_KERNAL_ROM_IMAGE_SIZE, NULL },
+-    { C128_CHARGEN_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, chargen128_rom },
+     { C128_CHARGEN_CH_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+     { C128_CHARGEN_DE_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+     { C128_CHARGEN_FI_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+@@ -83,10 +90,6 @@ static embedded_t c128files[] = {
+     { C128_CHARGEN_IT_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+     { C128_CHARGEN_NO_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+     { C128_CHARGEN_SE_NAME, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, C128_CHARGEN_ROM_SIZE, NULL },
+-    { C128_BASICLO_NAME, C128_BASIC_ROM_IMAGELO_SIZE, C128_BASIC_ROM_IMAGELO_SIZE, C128_BASIC_ROM_IMAGELO_SIZE, c128basiclo_rom },
+-    { C128_BASICHI_NAME, C128_BASIC_ROM_IMAGEHI_SIZE, C128_BASIC_ROM_IMAGEHI_SIZE, C128_BASIC_ROM_IMAGEHI_SIZE, c128basichi_rom },
+-    { C64_BASIC_NAME, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, basic64_rom },
+-    { C64_KERNAL_REV3_NAME, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, kernal64_rom },
+     EMBEDDED_LIST_END
+ };
+ 
+diff --git a/retrodep/embedded/c64embedded.c b/retrodep/embedded/c64embedded.c
+index a293be4..d04267d 100644
+--- a/retrodep/embedded/c64embedded.c
++++ b/retrodep/embedded/c64embedded.c
+@@ -57,6 +57,8 @@
+ #endif
+ 
+ static embedded_t c64files[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+     { C64_BASIC_NAME, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, C64_BASIC_ROM_SIZE, basic64_rom },
+     { C64_KERNAL_REV3_NAME, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, C64_KERNAL_ROM_SIZE, kernal64_rom },
+     { C64_CHARGEN_NAME, C64_CHARGEN_ROM_SIZE, C64_CHARGEN_ROM_SIZE, C64_CHARGEN_ROM_SIZE, chargen_rom },
+@@ -69,6 +71,7 @@ static embedded_t c64files[] = {
+     { "scpu64", SCPU64_SCPU64_ROM_MINSIZE, SCPU64_SCPU64_ROM_MAXSIZE, SCPU64_SCPU64_ROM_MAXSIZE, scpu64_rom },
+     { C64_CHARGEN_NAME, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, chargen_rom },
+     { C64_CHARGEN_JAP_NAME, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, SCPU64_CHARGEN_ROM_SIZE, chargenjp_rom },
++#endif
+ #endif
+     EMBEDDED_LIST_END
+ };
+diff --git a/retrodep/embedded/petembedded.c b/retrodep/embedded/petembedded.c
+index b427d0a..a238af8 100644
+--- a/retrodep/embedded/petembedded.c
++++ b/retrodep/embedded/petembedded.c
+@@ -67,6 +67,8 @@
+ #include "crtc_white_vpl.h"
+ 
+ static embedded_t petfiles[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+     { PET_CHARGEN1_NAME, -0x800, 0x1000, 0x800, pet_chargen1_rom },
+     { PET_CHARGEN2_NAME, -0x800, 0x1000, 0x800, pet_chargen2_rom },
+     { PET_BASIC4NAME, 0x2000, 0x3000, 0x3000, pet_basic4_rom },
+@@ -88,6 +90,7 @@ static embedded_t petfiles[] = {
+     { SUPERPET_6809_D_NAME, -0x1000, 0x3000, 0x1000, superpet_waterloo_d000_rom },
+     { SUPERPET_6809_E_NAME, -0x800, 0x2000, 0x800, superpet_waterloo_e000_rom },
+     { SUPERPET_6809_F_NAME, -0x1000, 0x1000, 0x1000, superpet_waterloo_f000_rom },
++#endif
+     EMBEDDED_LIST_END
+ };
+ 
+diff --git a/retrodep/embedded/plus4embedded.c b/retrodep/embedded/plus4embedded.c
+index 6823a28..67aac6e 100644
+--- a/retrodep/embedded/plus4embedded.c
++++ b/retrodep/embedded/plus4embedded.c
+@@ -58,6 +58,8 @@
+ #include "plus4c2lo364.h"
+ 
+ static embedded_t plus4files[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+     { PLUS4_BASIC_NAME, PLUS4_BASIC_ROM_SIZE, PLUS4_BASIC_ROM_SIZE, PLUS4_BASIC_ROM_SIZE, plus4_basic_rom },
+     { PLUS4_KERNAL_PAL_REV5_NAME, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, plus4_kernal_rom },
+     { PLUS4_3PLUS1LO_NAME, PLUS4_BASIC_ROM_SIZE, PLUS4_BASIC_ROM_SIZE, PLUS4_BASIC_ROM_SIZE, plus4_3plus1lo_rom },
+@@ -66,6 +68,7 @@ static embedded_t plus4files[] = {
+     { PLUS4_KERNAL_NTSC_REV1_NAME, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, plus4_kernal232_rom },
+     { PLUS4_KERNAL_NTSC_364_NAME, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, plus4_kernal364_rom },
+     { PLUS4_C2LO_NAME, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, PLUS4_KERNAL_ROM_SIZE, plus4_c2lo364_rom },
++#endif
+     EMBEDDED_LIST_END
+ };
+ 
+diff --git a/retrodep/embedded/vic20embedded.c b/retrodep/embedded/vic20embedded.c
+index da7dab5..00be849 100644
+--- a/retrodep/embedded/vic20embedded.c
++++ b/retrodep/embedded/vic20embedded.c
+@@ -53,10 +53,13 @@
+ #include "vic_vice_vpl.h"
+ 
+ static embedded_t vic20files[] = {
++    /* The ROMs are left out: they may not be passed on. sysfile_load() finds them as files. */
++#if 0
+     { VIC20_BASIC_NAME, VIC20_BASIC_ROM_SIZE, VIC20_BASIC_ROM_SIZE, VIC20_BASIC_ROM_SIZE, vic20_basic_rom },
+     { VIC20_KERNAL_REV7_NAME, VIC20_KERNAL_ROM_SIZE, VIC20_KERNAL_ROM_SIZE, VIC20_KERNAL_ROM_SIZE, vic20_kernal_pal_rom },
+     { VIC20_KERNAL_REV6_NAME, VIC20_KERNAL_ROM_SIZE, VIC20_KERNAL_ROM_SIZE, VIC20_KERNAL_ROM_SIZE, vic20_kernal_ntsc_rom },
+     { VIC20_CHARGEN_NAME, VIC20_CHARGEN_ROM_SIZE, VIC20_CHARGEN_ROM_SIZE, VIC20_CHARGEN_ROM_SIZE, vic20_chargen_rom },
++#endif
+     EMBEDDED_LIST_END
+ };
+ 
