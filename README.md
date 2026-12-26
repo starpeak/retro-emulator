@@ -1,5 +1,7 @@
 # retro-emulator
 
+[![Tests](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml/badge.svg)](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml)
+
 VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
 Plus/4, PET and Amiga. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
@@ -105,7 +107,7 @@ folder is newer, the program is missing or the command has changed. The test exp
 
 The command runs in a shell in the folder of the `retro.json` and finds the Amiga tools that the extension has installed.
 `$KICKASS` is the path of [KickAssembler](https://www.theweb.dk/KickAssembler), which "Retro Emulator: Install KickAssembler" downloads
-to `~/.retro-emulator`, unless the environment names another one; it needs Java (`java -jar "$KICKASS" demo.asm -debugdump`; `%KICKASS%` on Windows).
+to `~/.retro-emulator`, unless the environment names another one; it needs Java (`java -jar "$KICKASS" demo.asm -debugdump`, also on Windows).
 Messages of gcc, vasm, KickAssembler, cc65 and ACME appear in the source, everything else in the output "Retro Emulator". It only runs for
 files in a trusted workspace. Tests on the command line and the MCP server do not build; only BASIC, which needs no command, and
 that in memory.
@@ -392,6 +394,7 @@ Decisions: [docs/adr](docs/adr/README.md).
     npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
     npm run compile
     npm run install:roms   # Commodore ROMs from the VICE project, or from a folder: npm run install:roms -- /path
+    npm run install:tools  # KickAssembler, and vasm and gcc for the Amiga, to build the examples; KickAssembler needs Java
     npm test
     npm run build:examples   # what is missing or old in examples/, also part of npm test; needs the tools of both "Install …" commands and Java
     npm run build:fixtures   # programs in test/fixtures for the tests of C; needs m68k-amigaos-gcc in the PATH

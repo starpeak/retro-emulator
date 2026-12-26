@@ -27,7 +27,7 @@ const fake = {
 };
 const load = Module._load;
 Module._load = (id, ...rest) => (id === 'vscode' ? fake : load(id, ...rest));
-const { needsBuild, problemsIn, sourcesIn } = require('../out/build');
+const { forShell, needsBuild, problemsIn, sourcesIn } = require('../out/build');
 const { ensureBuilt, registerBuild } = require('../out/buildCommand');
 registerBuild({ subscriptions: [], workspaceState: { get: (k, d) => state[k] ?? d, update: async (k, v) => { state[k] = v; } } });
 
@@ -44,6 +44,11 @@ const program = () => fs.readFileSync(at('p/main.prg'), 'utf8');
 const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
 
 (async () => {
+  await test('Variables of the command in the way of the shell', () => {
+    assert.equal(forShell('java -jar "$KICKASS" $x -I${AMIGA_INCLUDE} $KICKASS2', true), 'java -jar "%KICKASS%" $x -I%AMIGA_INCLUDE% $KICKASS2');
+    assert.equal(forShell('java -jar "$KICKASS"', false), 'java -jar "$KICKASS"');
+  });
+
   await test('A build is needed if a source is newer, the program is missing or the command is another one', () => {
     write('n/a.prg', '', 100);
     write('n/a.asm', '', 200);

@@ -11,3 +11,5 @@ examples/**
 scripts/**
 .mcp.json
 .playwright-mcp/**
+.github/**
+.gitattributes

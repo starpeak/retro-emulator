@@ -95,6 +95,9 @@ export interface Result {
   output: string;
 }
 
+/** One retro.json for all systems: cmd.exe writes $NAME as %NAME%. Only our own variables, anything else may be meant as it is. */
+export const forShell = (command: string, windows = process.platform === 'win32'): string => (windows ? command.replace(/\$(?:\{(KICKASS|AMIGA_INCLUDE)\}|(KICKASS|AMIGA_INCLUDE)\b)/g, (_, a, b) => `%${a ?? b}%`) : command);
+
 /** Runs the command in a shell. bin: folder with the Amiga tools, behind what the user has in the PATH. */
 export function runBuild(command: string, folder: string, bin: string | undefined, signal: AbortSignal, write: (text: string) => void): Promise<Result> {
   const env: NodeJS.ProcessEnv = { KICKASS, ...process.env };
@@ -106,7 +109,7 @@ export function runBuild(command: string, folder: string, bin: string | undefine
   return new Promise((resolve, reject) => {
     const group = process.platform !== 'win32'; // so that cancelling also ends what the shell has started
     // Without input: vasm without a file would wait for it.
-    const child = spawn(command, { cwd: folder, env, shell: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(forShell(command), { cwd: folder, env, shell: true, detached: group, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d: string) => { output += d; write(d); });
     const stop = () => {

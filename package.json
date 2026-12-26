@@ -361,9 +361,10 @@
     "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
-    "test": "npm run compile && npm run build:examples && node test/l10n.cjs && node test/smoke.cjs && node test/debug.cjs && node test/audio.cjs && node test/restore.cjs && node test/debugger.cjs && node test/demo.cjs && node test/mcp.cjs && node test/runner.cjs && node test/c128.cjs && node test/machines.cjs && node test/amiga.cjs && node test/amiga-debugger.cjs && node test/amiga-programs.cjs && node test/c-locals.cjs && node test/settings.cjs && node test/hardware.cjs && node test/toolchain.cjs && node test/cpp-includes.cjs && node test/build.cjs && node test/roms.cjs && node test/basic.cjs && node test/basic-debugger.cjs && node test/manifest.cjs",
+    "test": "npm run compile && npm run build:examples && node scripts/run-tests.mjs",
     "package": "npm run compile && npx --yes @vscode/vsce package",
     "test:vscode": "npm run compile && npm run build:examples && test/vscode/run.sh",
+    "install:tools": "node scripts/install-tools.mjs",
     "install:roms": "node scripts/install-roms.mjs",
     "build:examples": "node scripts/build-examples.mjs",
     "build:fixtures": "cd test/fixtures && m68k-amigaos-gcc -mcrt=nix13 -O0 -g -Wall -o amiga-locals locals.c && m68k-amigaos-gcc -mcrt=nix13 -Og -g -Wall -o amiga-locals-og locals.c"

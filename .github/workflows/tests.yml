@@ -1,0 +1,105 @@
+# Builds the cores and the examples on Linux and runs the Node tests on all systems with them.
+name: Tests
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  build:
+    name: Cores and examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versions of the cores
+        id: cores
+        run: echo "sources=$(git rev-parse HEAD:wasm | cut -c1-16)" >> "$GITHUB_OUTPUT" # build script, patches and submodules
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: media/cores/vice_*
+          key: vice-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
+      - uses: actions/cache@v6
+        id: cache-puae
+        with:
+          path: media/cores/puae.*
+          key: puae-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
+      - name: Build the cores
+        if: steps.cache.outputs.cache-hit != 'true' || steps.cache-puae.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1
+          git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          npm run build:cores
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run compile
+      - run: npm run install:tools
+      - run: npm run build:examples
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built
+          path: |
+            media/cores/*.js
+            media/cores/*.wasm
+            examples/**/*.prg
+            examples/**/*.adf
+            examples/**/*.dbg
+            examples/amiga/demo-c/demo
+            examples/amiga/demo-vasm/demo
+          if-no-files-found: error
+          retention-days: 7
+      - run: npm run package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension
+          path: "*.vsix"
+          retention-days: 30
+
+  test:
+    name: Tests on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: built
+      - name: The programs are newer than their sources
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run compile
+      - run: npm run install:roms
+      - run: node scripts/run-tests.mjs

@@ -1,0 +1,7 @@
+# The same bytes on every system: the tests compare sources and programs, and patches must match exactly.
+* text=auto eol=lf
+*.patch -text
+*.prg binary
+*.png binary
+test/fixtures/amiga-* binary
+test/fixtures/*.cjs text
