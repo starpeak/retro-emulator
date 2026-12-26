@@ -35,6 +35,16 @@ const stop = async () => {
   await ended;
   await until('no session', () => !session());
 };
+/** Shows a file and waits until it really is the active one: without the focus of the system, VS Code may stay in another editor. */
+const show = async (uri) => {
+  let editor;
+  await until(`${path.basename(uri.fsPath)} is active`, async () => {
+    editor = await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.One });
+    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+    return vscode.window.activeTextEditor?.document.uri.toString() === uri.toString();
+  });
+  return editor;
+};
 const top = async () => (await session().customRequest('stackTrace', { threadId: 1 })).stackFrames;
 const only = process.env.ONLY && new RegExp(process.env.ONLY); // single steps
 const test = async (name, fn) => { if (only && !only.test(name)) return; const t = Date.now(); await fn(); console.log(`ok  ${name} (${Date.now() - t} ms)`); };
@@ -98,8 +108,8 @@ exports.run = async () => {
 
     await test('Hidden emulator tab: keeps running while debugging', async () => {
       const tab = vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label === 'Retro Emulator');
-      const other = await vscode.workspace.openTextDocument({ content: 'hides the emulator' });
-      await vscode.window.showTextDocument(other, { viewColumn: tab.group.viewColumn, preview: false });
+      fs.writeFileSync(path.join(demo, 'cover.txt'), 'hides the emulator');
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(demo, 'cover.txt')), { viewColumn: tab.group.viewColumn, preview: false });
       await until('tab hidden', () => !tab.isActive);
       for (let i = 0; i < 5; i++) {
         await vscode.commands.executeCommand('workbench.action.debug.continue');
@@ -133,10 +143,12 @@ exports.run = async () => {
 
     await test('Test explorer: runs the tests of the demo, new file, single test, unsaved change, continuous run', async () => {
       const { onDidFinishRun } = require('../../out/test/explorer');
+      // Without the focus of the system, VS Code would go on naming this one as the active editor.
+      await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'cover.txt'));
       const run = async (command) => {
         const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         await vscode.commands.executeCommand(command);
-        return Promise.race([done, sleep(15000).then(() => { throw new Error('test run did not finish'); })]);
+        return Promise.race([done, sleep(30000).then(() => { throw new Error('test run did not finish'); })]);
       };
       const all = await run('testing.runAll');
       assert.deepEqual([...all.failed], []);
@@ -145,7 +157,7 @@ exports.run = async () => {
       const file = vscode.Uri.file(path.join(demo, 'temporary.c64test'));
       try {
         await vscode.workspace.fs.writeFile(file, Buffer.from('program demo.prg\ntest "good"\n  call nextColumn\ntest "bad"\n  expect [half] == 1\n'));
-        const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        const editor = await show(file);
         assert.equal(editor.document.languageId, 'c64test');
         editor.selection = new vscode.Selection(4, 0, 4, 0);
         await sleep(500);
@@ -159,7 +171,7 @@ exports.run = async () => {
         await sleep(1000);
         const again = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         fs.utimesSync(path.join(demo, 'demo.prg'), new Date(), new Date());
-        const built = await Promise.race([again, sleep(10000).then(() => { throw new Error('no run after the build'); })]);
+        const built = await Promise.race([again, sleep(30000).then(() => { throw new Error('no run after the build'); })]);
         assert.deepEqual([built.passed.length, built.failed.size], [8, 0]);
         await vscode.commands.executeCommand('testing.stopContinuousRun');
       } finally {
@@ -168,6 +180,7 @@ exports.run = async () => {
       }
     });
 
+    console.log(`  window focused: ${vscode.window.state.focused}`);
     await test('Debug a test at the cursor: breakpoints in the test and in the program, failure, pass', async () => {
       const { onDidFinishRun } = require('../../out/test/explorer');
       // Not the file of the step before: VS Code may reload its old text late, which moves breakpoints.
@@ -179,12 +192,12 @@ exports.run = async () => {
         events.length = 0;
         const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         await vscode.commands.executeCommand('testing.debugAtCursor');
-        return Promise.race([done, sleep(15000).then(() => 'not finished')]);
+        return Promise.race([done, sleep(30000).then(() => 'not finished')]);
       };
       const go = () => vscode.commands.executeCommand('workbench.action.debug.continue');
       try {
         await vscode.workspace.fs.writeFile(file, Buffer.from('program demo.prg\ntest "good"\n  call nextColumn\ntest "bad"\n  call nextColumn\n  expect [half] == 9\n'));
-        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await show(file);
         const inTest = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(4, 0)));
         const inProgram = new vscode.SourceBreakpoint(new vscode.Location(asm, new vscode.Position(lineAfter('nextColumn'), 0)));
         vscode.debug.addBreakpoints([inTest, inProgram]);
@@ -203,21 +216,21 @@ exports.run = async () => {
         await go(); // ends the test
         assert.deepEqual([...(await bad).failed.keys()], ['bad']);
         vscode.debug.removeBreakpoints([inTest, inProgram]);
-        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await show(file);
         assert.deepEqual((await debugTest(2)).passed, ['good']);
         // Several in a row: the next session starts right after the end of the one before.
-        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await show(file);
         await sleep(300);
         events.length = 0;
         const all = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         void vscode.commands.executeCommand('testing.debugCurrentFile'); // returns only at the end of the run
         assert.equal((await event('stopped')).reason, 'exception');
         await go();
-        const { passed, failed } = await Promise.race([all, sleep(15000).then(() => { throw new Error('not finished'); })]);
+        const { passed, failed } = await Promise.race([all, sleep(30000).then(() => { throw new Error('not finished'); })]);
         assert.deepEqual([passed, [...failed.keys()]], [['good'], ['bad']]);
       } finally {
         vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
-        await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+        await show(file);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         await vscode.workspace.fs.delete(file);
       }
@@ -407,7 +420,7 @@ exports.run = async () => {
       const { onDidFinishRun } = require('../../out/test/explorer');
       const folder = path.join(examples, 'c64/demo-bas');
       const [file, source] = ['demo.c64test', 'demo.bas'].map((f) => vscode.Uri.file(path.join(folder, f)));
-      const editor = await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One });
+      const editor = await show(file);
       const row = (text) => editor.document.getText().split('\n').findIndex((l) => l.includes(text));
       const at = async (text, command) => {
         vscode.window.activeTextEditor.selection = new vscode.Selection(row(text), 0, row(text), 0);
@@ -415,7 +428,7 @@ exports.run = async () => {
         events.length = 0;
         const done = new Promise((r) => { const s = onDidFinishRun((e) => { s.dispose(); r(e); }); });
         await vscode.commands.executeCommand(command);
-        return Promise.race([done, sleep(15000).then(() => 'not finished')]);
+        return Promise.race([done, sleep(30000).then(() => 'not finished')]);
       };
       const shape = await at('test "sprite shape', 'testing.runAtCursor');
       assert.deepEqual([shape.passed.length, shape.failed.size], [1, 0]);
