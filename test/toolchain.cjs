@@ -12,6 +12,8 @@ const { fromZip, install, installAutodocs, installedAutodocs, installedBin, inst
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 're-toolchain-test-'));
 const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
+/** There are no Amiga tools for Windows, and the stand-ins here are shell scripts. */
+const amigaTest = process.platform === 'win32' ? (name) => console.log(`skipped on Windows  ${name}`) : test;
 
 /** Archive with one folder and these programs. */
 function archive(name, programs) {
@@ -23,7 +25,7 @@ function archive(name, programs) {
 }
 
 (async () => {
-  const files = { good: archive('good', ['vasmm68k_mot', 'm68k-amigaos-gcc']), other: archive('other', ['vlink']) };
+  const files = process.platform === 'win32' ? {} : { good: archive('good', ['vasmm68k_mot', 'm68k-amigaos-gcc']), other: archive('other', ['vlink']) };
   const server = http.createServer((req, res) => {
     const data = files[req.url.slice(1)];
     if (req.url === '/slow') { res.write('x'); return; }
@@ -39,7 +41,7 @@ function archive(name, programs) {
   await test('The packages have https addresses, checksums and sizes', () => {
     for (const p of [...Object.values(PACKAGES), NDK, { ...KICKASS_PACKAGE, size: 9e6 }]) assert.ok(p.url.startsWith('https://') && /^[0-9a-f]{64}$/.test(p.sha256) && p.size > 8e6);
   });
-  await test('Failures leave nothing behind: missing, wrong checksum, wrong content, no server, cancelled', async () => {
+  await amigaTest('Failures leave nothing behind: missing, wrong checksum, wrong content, no server, cancelled', async () => {
     await assert.rejects(install(storage, pack('missing'), none, () => {}), /HTTP 404/);
     await assert.rejects(install(storage, { ...pack('good'), sha256: '0'.repeat(64) }, none, () => {}), /checksum/);
     await assert.rejects(install(storage, pack('other'), none, () => {}), /expected programs/);
@@ -49,7 +51,7 @@ function archive(name, programs) {
     assert.deepEqual(left(), []);
     assert.equal(installedBin(storage), undefined);
   });
-  await test('Installs, reports progress, can be repeated', async () => {
+  await amigaTest('Installs, reports progress, can be repeated', async () => {
     for (let i = 0; i < 2; i++) {
       let part = 0;
       const bin = await install(storage, pack('good'), none, (p) => { part = p; });
@@ -59,7 +61,7 @@ function archive(name, programs) {
       assert.equal(left().length, 1);
     }
   });
-  await test('Autodocs: unpacked by the lha of the tools, the tools stay', async () => {
+  await amigaTest('Autodocs: unpacked by the lha of the tools, the tools stay', async () => {
     const lha = path.join(installedBin(storage), 'lha');
     const script = (doc) => fs.writeFileSync(lha, `#!/bin/sh\nfolder="\${1#xqw=}"\nmkdir "$folder/Autodocs"\ntest -f "$2" && echo x > "$folder/Autodocs/${doc}"\n`, { mode: 0o755 });
     script('other.doc');

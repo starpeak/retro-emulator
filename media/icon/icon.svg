@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1147"/><stop offset=".62" stop-color="#8a2a78"/><stop offset="1" stop-color="#f08a3c"/></linearGradient>
+    <radialGradient id="ball" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff6cf"/><stop offset=".45" stop-color="#ffb13d"/><stop offset="1" stop-color="#c4460f"/></radialGradient>
+    <clipPath id="glass"><rect x="38" y="42" width="180" height="134" rx="14"/></clipPath>
+  </defs>
+  <rect x="14" y="18" width="228" height="182" rx="26" fill="#d9d0ba"/>
+  <rect x="14" y="184" width="228" height="16" rx="8" fill="#b9ae93"/>
+  <rect x="28" y="32" width="200" height="154" rx="20" fill="#3a352c"/>
+  <g clip-path="url(#glass)">
+    <rect x="38" y="42" width="180" height="134" fill="url(#sky)"/>
+    <rect x="38" y="132" width="180" height="6" fill="#5de0e6"/><rect x="38" y="138" width="180" height="6" fill="#4aa3ff"/>
+    <rect x="38" y="144" width="180" height="6" fill="#5b5bf0"/><rect x="38" y="150" width="180" height="26" fill="#16103a"/>
+    <circle cx="128" cy="98" r="38" fill="url(#ball)"/>
+    <path d="M118 80 L118 116 L148 98 Z" fill="#1b1147"/>
+  </g>
+  <path d="M92 200 h72 l12 26 h-96 z" fill="#b9ae93"/><rect x="62" y="224" width="132" height="16" rx="8" fill="#d9d0ba"/>
+</svg>

@@ -13,3 +13,4 @@ scripts/**
 .playwright-mcp/**
 .github/**
 .gitattributes
+media/icon/icon.svg

@@ -10,6 +10,26 @@
     "url": "https://github.com/starpeak/retro-emulator.git"
   },
   "private": true,
+  "icon": "media/icon/icon.png",
+  "galleryBanner": {
+    "color": "#1b1147",
+    "theme": "dark"
+  },
+  "preview": true,
+  "keywords": [
+    "commodore",
+    "c64",
+    "amiga",
+    "6502",
+    "68000",
+    "assembler",
+    "basic",
+    "emulator",
+    "retro"
+  ],
+  "bugs": {
+    "url": "https://github.com/starpeak/retro-emulator/issues"
+  },
   "engines": {
     "vscode": "^1.102.0"
   },
