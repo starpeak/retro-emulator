@@ -4,7 +4,7 @@
 export type RomKind = 'kernal' | 'basic' | 'chargen' | 'drive' | 'kickstart' | 'extension';
 
 /** section: a part of the program that was looked for has been reached, see LibretroCore.findSections */
-export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch' | 'section';
+export type StopReason = 'breakpoint' | 'condition' | 'step' | 'pause' | 'watch' | 'section' | 'copper';
 
 /** View of memory: cpu = what the CPU sees right now, otherwise the chip itself. vdc: C128, chipregs: registers of
  * the video chip that the CPU cannot read, VDC or CRTC; on the Amiga those of all custom chips. */

@@ -21,6 +21,7 @@ import type { Level } from './frames';
 import { shortName, type Variable } from './interpreter';
 import type { AttachedTo, BreakpointSpec, DataBreakpointSpec, DebugEvent, DebugState, DebugTarget, DisassembledCode, Entries, StepMode, StopCause } from './protocol';
 import type { HardwareValue } from './vic';
+import { copperAt, COPPER_SCHEME } from './copper';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
 
@@ -52,7 +53,7 @@ const PAGE = 100;
 /** path: the expression for it in C */
 interface Item { name: string; cell: Cell; path: string }
 interface Parts { count: number; items(start?: number, count?: number): Promise<Item[]> }
-const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint') })[r];
+const reasonText = (r: StopCause) => ({ entry: t('Program start'), breakpoint: t('Breakpoint'), step: t('Step'), pause: t('Paused'), test: t('Test failed'), data: t('Data breakpoint'), copper: t('Copper') })[r];
 
 const ref = (addr: number) => '0x' + hex(addr, 4);
 
@@ -87,6 +88,7 @@ export class DebugSession {
   private programStart: number | undefined;
   private dataRequested: DAP.DataBreakpoint[] = [];
   private dataBreakpoints: DataBreakpointSpec[] = [];
+  private copperBreakpoints: BreakpointSpec[] = [];
   private readonly requested = new Map<string, DAP.SourceBreakpoint[]>();
   private readonly sourceBreakpoints = new Map<string, BreakpointSpec[]>();
   private instructionBreakpoints: BreakpointSpec[] = [];
@@ -103,7 +105,9 @@ export class DebugSession {
     private readonly send: (msg: DAP.ProtocolMessage) => void,
     private readonly readFile: (file: string) => Promise<Uint8Array>,
     /** Stopped at a place without source. */
-    private readonly onNoSource: () => void = () => {}
+    private readonly onNoSource: () => void = () => {},
+    /** Line of the document with the copper list -> address of the instruction. */
+    private readonly copperAddress: (line: number) => number | undefined = () => undefined
   ) {
     target.onEvent((e) => this.onEvent(e));
     target.onEnd(() => this.terminate());
@@ -173,8 +177,15 @@ export class DebugSession {
       this.event('stopped', { reason: 'data breakpoint', description: reasonText('data'), text, threadId: THREAD, allThreadsStopped: true });
       return;
     }
+    if (e.event === 'stopped' && e.copper !== undefined) { void this.copperStopped(e.copper); return; }
     if (e.event === 'continued') this.event('continued', { threadId: THREAD, allThreadsContinued: true });
     else this.event('stopped', { reason: e.reason, description: reasonText(e.reason), threadId: THREAD, allThreadsStopped: true });
+  }
+
+  private async copperStopped(addr: number): Promise<void> {
+    const text = await copperAt((r) => this.target.request(r) as Promise<Uint8Array>, addr).catch(() => `$${hex(addr, 6)}`);
+    this.log(`${reasonText('copper')}: ${text}`);
+    this.event('stopped', { reason: 'breakpoint', description: `${reasonText('copper')}: ${text}`, text, threadId: THREAD, allThreadsStopped: true });
   }
 
   private result(e: TestEvent): void {
@@ -416,7 +427,7 @@ export class DebugSession {
     if (!this.configured) return;
     // Same address twice: the source breakpoint wins, it may have a condition.
     const list = [...new Map([this.instructionBreakpoints, ...this.sourceBreakpoints.values()].flat().map((b) => [b.addr, b])).values()];
-    await this.target.request({ op: 'breakpoints', list, entry, data: this.dataBreakpoints, start: this.programStart ?? null });
+    await this.target.request({ op: 'breakpoints', list, entry, data: this.dataBreakpoints, copper: this.copperBreakpoints, start: this.programStart ?? null });
   }
 
   /** What the user clicked: a variable, an address or an expression such as [counter] or w[$0314]. */
@@ -475,7 +486,25 @@ export class DebugSession {
 
   private async setBreakpoints(a: DAP.SetBreakpointsArguments): Promise<DAP.Breakpoint[]> {
     if (this.args.test && this.isTestFile(a.source.path)) return this.setTestBreakpoints(a.breakpoints ?? []);
+    if (a.source.path?.startsWith(`${COPPER_SCHEME}:`)) return this.setCopperBreakpoints(a.breakpoints ?? []);
     const result = this.resolveBreakpoints(a.source.path ?? '', a.breakpoints ?? []);
+    await this.applyBreakpoints();
+    return result;
+  }
+
+  /** In the document that shows the copper list. The address counts, also when the list changes. */
+  private async setCopperBreakpoints(list: DAP.SourceBreakpoint[]): Promise<DAP.Breakpoint[]> {
+    this.copperBreakpoints = [];
+    const result = list.map((b): DAP.Breakpoint => {
+      const addr = this.copperAddress(b.line);
+      if (addr === undefined) return { verified: false, message: t('There is no instruction of the copper in this line.') };
+      try {
+        this.copperBreakpoints.push({ addr, ...parseConditions(b, this.symbols) });
+        return { verified: true, line: b.line };
+      } catch (e) {
+        return { verified: false, message: (e as Error).message };
+      }
+    });
     await this.applyBreakpoints();
     return result;
   }

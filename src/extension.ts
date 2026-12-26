@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { registerAmigaHover } from './amigaHover';
 import { ensureBuilt, registerBuild } from './buildCommand';
 import { registerCppIncludes } from './cppIncludes';
+import { registerCopperView } from './debug/copperView';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
@@ -21,6 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const uri = context.extensionUri;
   registerBuild(context);
   registerDebugger(context);
+  registerCopperView(context);
   registerTests(context);
   registerLive(context);
   registerToolchain(context);

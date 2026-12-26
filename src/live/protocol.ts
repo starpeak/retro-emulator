@@ -10,6 +10,8 @@ export interface RunResult {
   stop?: StopCause;
   /** reason 'data': the access that stopped it */
   access?: MemoryAccess;
+  /** reason 'copper': where its instruction is */
+  copper?: number;
   log: string[];
   /** loudest sample, 0 to 1 */
   peak: number;

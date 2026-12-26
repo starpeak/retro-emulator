@@ -43,10 +43,10 @@ export type DebugRequest =
   | { op: 'detach' }
   /**
    * entry: one-time stop at the program start; null clears it, omitted keeps it.
-   * data: omitted keeps them. start: they take effect once a newly loaded program gets there, because
+   * copper: instructions of the copper of the Amiga. data, copper: omitted keeps them. start: they take effect once a newly loaded program gets there, because
    * the memory test of the KERNAL writes everywhere; null: a while after loading.
    */
-  | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null }
+  | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null; copper?: BreakpointSpec[] }
   /**
    * The operating system decides where the parts of the program are. As soon as the CPU gets to one of them, the event
    * 'section' follows and the computer waits for 'located'. running: look for them in memory, too; answer: the entries
@@ -87,7 +87,7 @@ export type DebugRequest =
 export type DisassembledCode = (Instruction | undefined)[];
 export type AttachedTo = MachineKind | undefined;
 
-export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'data';
+export type StopCause = 'entry' | 'breakpoint' | 'step' | 'pause' | 'test' | 'data' | 'copper';
 
 export type DebugEvent =
   /** The first instruction of a part of the program is at entry; the computer waits. */
@@ -95,7 +95,7 @@ export type DebugEvent =
   | { event: 'section'; index: number; entries: Entries }
   /** The test is over; after a failure the computer is halted, reason 'test'. */
   | { event: 'script'; failure?: ScriptFailure }
-  | { event: 'stopped'; reason: StopCause; access?: MemoryAccess } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
+  | { event: 'stopped'; reason: StopCause; access?: MemoryAccess; /** reason 'copper': the address of its instruction */ copper?: number } | { event: 'continued' } | { event: 'log'; lines: { addr: number; text: string }[]; dropped: number };
 
 /** Call site of a subroutine, found on the stack. */
 export interface CallFrame {

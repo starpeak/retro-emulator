@@ -104,6 +104,12 @@
         "category": "Retro Emulator"
       },
       {
+        "command": "retroEmulator.copperList",
+        "title": "%command.copperList%",
+        "category": "Retro Emulator",
+        "icon": "$(list-selection)"
+      },
+      {
         "command": "retroEmulator.fullscreen",
         "title": "%command.fullscreen%",
         "category": "Retro Emulator",
@@ -143,6 +149,11 @@
       ],
       "editor/title": [
         {
+          "command": "retroEmulator.copperList",
+          "when": "activeWebviewPanelId == 'retroEmulator' && retroEmulator.amiga",
+          "group": "navigation@1"
+        },
+        {
           "command": "retroEmulator.fullscreen",
           "when": "activeWebviewPanelId == 'retroEmulator'",
           "group": "navigation"
@@ -150,6 +161,16 @@
       ]
     },
     "languages": [
+      {
+        "id": "copperlist",
+        "aliases": [
+          "Copper List"
+        ],
+        "filenames": [
+          "Copper list",
+          "Copperliste"
+        ]
+      },
       {
         "id": "asm6502",
         "aliases": [
@@ -185,6 +206,9 @@
       }
     ],
     "breakpoints": [
+      {
+        "language": "copperlist"
+      },
       {
         "language": "asm6502"
       },

@@ -63,7 +63,7 @@ export class LiveControl {
   }
 
   event(e: DebugEvent): void {
-    if (e.event === 'stopped') this.finish(e.reason, e.access);
+    if (e.event === 'stopped') this.finish(e.reason, e.access, e.copper);
     if (e.event === 'section') this.located.set(e.index, e.entries);
     if (e.event !== 'log' || !this.waiting) return;
     this.waiting.result.log.push(...e.lines.map((l) => l.text), ...(e.dropped ? [`… ${e.dropped} more in this frame`] : []));
@@ -153,10 +153,10 @@ export class LiveControl {
     return new Promise((resolve, reject) => { this.waiting = { left: frames, halt, result: { frames: 0, log: [], peak: 0 }, resolve, reject }; });
   }
 
-  private finish(stop?: StopCause, access?: RunResult['access']): void {
+  private finish(stop?: StopCause, access?: RunResult['access'], copper?: number): void {
     const w = this.waiting;
     this.waiting = undefined;
-    w?.resolve({ ...w.result, stop, access });
+    w?.resolve({ ...w.result, stop, access, copper });
   }
 
   private end(e: Error): void {

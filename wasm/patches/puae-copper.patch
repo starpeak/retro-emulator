@@ -1,0 +1,50 @@
+diff --git a/sources/src/custom.c b/sources/src/custom.c
+index 06b3f9c..d136787 100644
+--- a/sources/src/custom.c
++++ b/sources/src/custom.c
+@@ -684,6 +684,11 @@ static uae_u16 dmal_htotal_mask;
+ static bool dmal_ce;
+ 
+ static void update_copper(int until_hpos);
++#ifdef __LIBRETRO__
++/* debugger, frontend/puae_debug.c */
++extern int frontend_debug_copper_active;
++extern void frontend_debug_copper_at(uaecptr addr);
++#endif
+ static void decide_sprites_fetch(int endhpos);
+ static void decide_line(int endhpos);
+ static void decide_sprites_3(int hpos, bool quick, bool halfcycle);
+@@ -11189,6 +11197,11 @@ static void do_copper_fetch(int hpos, uae_u16 id)
+ #ifdef DEBUGGER
+ 			record_copper(debugip - 4, debugip, cop_state.ir[0], cop_state.ir[1], hpos, vpos);
+ #endif
++#ifdef __LIBRETRO__
++			/* a WAIT counts when it is over, the one that never ends at once */
++			if (frontend_debug_copper_active && (cop_state.state == COP_skip_in2 || (cop_state.ir[0] == 0xffff && cop_state.ir[1] == 0xfffe)))
++				frontend_debug_copper_at(cop_state.ip - 4);
++#endif
+ 
+ 		} else {
+ 			// MOVE
+@@ -11264,6 +11277,10 @@ static void do_copper_fetch(int hpos, uae_u16 id)
+ 				}
+ 				record_copper(debugip - 4, next, cop_state.ir[0], cop_state.ir[1], hpos, vpos);
+ 			}
++#endif
++#ifdef __LIBRETRO__
++			if (frontend_debug_copper_active && cop_state.ignore_next <= 0)
++				frontend_debug_copper_at(cop_state.ip - 4);
+ #endif
+ 			cop_state.ignore_next = 0;
+ 		}
+@@ -11508,6 +11525,10 @@ static void update_copper(int until_hpos)
+ 					record_dma_event(DMA_EVENT_COPPERWAKE, hpos, vpos);
+ 				if (debug_copper)
+ 					record_copper(cop_state.ip - 4, 0xffffffff, cop_state.ir[0], cop_state.ir[1], hpos, vpos);
++#endif
++#ifdef __LIBRETRO__
++				if (frontend_debug_copper_active)
++					frontend_debug_copper_at(cop_state.ip - 4);
+ #endif
+ 				cop_state.state = COP_read1;
+ 			}

@@ -171,12 +171,21 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.match(await call('breakpoints', { list: [{ at: 'draw(a5)', on: 'write', length: 2 }] }), /write to \$\w+/);
     assert.match(await call('run', { frames: 500 }), /Stopped at data breakpoint[^]*written: \$0000 → \$0001 by \$\w+ showCube/);
     assert.match(await call('video', {}), /^Custom chips\nMode: .*\nWindow: 320 x 256 from line 44\n[^]*INTENA: \$4020 VERTB INTEN\n/);
+    assert.match(await call('copper', { count: 30 }), /^COP1LC:\n[^]*MOVE \$2C81,DIWSTRT\n[^]*; SPR0PT = \$\w{6}\n[^]*Lines 0 to 29 of \d+/);
+    assert.match(await call('copper', { from: 500 }), /WAIT line 299[^]*  END\n/);
+    await fails('copper', { from: 5000 }, /the list has \d+ lines/);
+    const [, wait] = /(\$\w{6}) .*WAIT line 299/.exec(await call('copper', { from: 480 }));
+    assert.equal(await call('breakpoints', { list: [{ at: wait, on: 'copper' }] }), `Set:\n  copper at ${wait}`);
+    assert.match(await call('run', { frames: 5 }), /^Stopped by the copper after \d frames[^]*\nIt has executed \$\w{6}  WAIT line 299/);
+    await call('breakpoints', { list: [] });
     await fails('start', { program, breakpoints: [{ at: 'nowhere' }] }, /Unknown: nowhere/);
   });
 
   await test('Other machines: chosen, by model or by retro.json', async () => {
     assert.match(await call('start', { machine: 'vic20' }), /BASIC started on a VIC-20/);
     assert.match(await call('screen_text', {}), /\|\*{4} CBM BASIC V2 \*{4}\|/); // 22 columns
+    await fails('copper', {}, /Only the Amiga/);
+    await fails('breakpoints', { list: [{ at: '$1000', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
     await call('joystick', { press: ['fire'] });
     await fails('joystick', { press: ['fire'], port: 2 }, /The VIC-20 has only joystick port 1/);

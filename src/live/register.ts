@@ -19,7 +19,7 @@ export function registerLive(context: vscode.ExtensionContext): void {
     told = panel;
     panel.post({ type: 'connected', on: true });
     // Breakpoints of the model belong to the program that it knew.
-    panel.onDidLoad(() => { if (clients && !panel.debugging) void panel.debug({ op: 'breakpoints', list: [], data: [], entry: null }).catch(() => {}); });
+    panel.onDidLoad(() => { if (clients && !panel.debugging) void panel.debug({ op: 'breakpoints', list: [], data: [], copper: [], entry: null }).catch(() => {}); });
   };
   const host: LiveHost = {
     info: async () => { const panel = tab(); tell(); return panel.info(); },

@@ -34,10 +34,11 @@ export type { RunResult };
 export class Machine extends Inspector {
   private stop: StopCause | undefined;
   private access: MemoryAccess | undefined;
+  private copper: number | undefined;
   private log: string[] = [];
   private scriptEnd: { failure?: ScriptFailure } | undefined;
   private readonly controller = new DebugController((e) => {
-    if (e.event === 'stopped') { this.stop = e.reason; this.access = e.access; }
+    if (e.event === 'stopped') { this.stop = e.reason; this.access = e.access; this.copper = e.copper; }
     else if (e.event === 'section') this.sectionReached(e.index, e.entries);
     else if (e.event === 'script') this.scriptEnd = { failure: e.failure };
     else if (e.event === 'log') {
@@ -124,7 +125,7 @@ export class Machine extends Inspector {
     this.symbols = this.symbols.located(index, entries);
     const { loading } = this;
     const { complete } = this.symbols;
-    let set: Breakpoints = { list: [], data: [] };
+    let set: Breakpoints = { list: [], data: [], copper: [] };
     if (loading?.breakpoints) {
       try {
         set = loading.breakpoints();
@@ -145,7 +146,7 @@ export class Machine extends Inspector {
 
   /** Runs for a number of frames, until done or to a stop; the computer is always halted afterwards. */
   private advance(frames: number, done: (frame: number) => boolean = () => false): RunResult {
-    this.stop = this.access = undefined;
+    this.stop = this.access = this.copper = undefined;
     this.log = [];
     let n = 0;
     while (n < frames && !this.controller.runFrame()) {
@@ -153,20 +154,20 @@ export class Machine extends Inspector {
       n++;
       if (done(n)) break;
     }
-    const { stop, access } = this;
+    const { stop, access, copper } = this;
     if (!this.controller.stopped) this.controller.pause();
     let peak = 0;
     for (const v of this.core.takeAudio()) peak = Math.max(peak, Math.abs(v));
-    return { frames: n, stop, access, log: this.log, peak: peak / 32768 };
+    return { frames: n, stop, access, copper, log: this.log, peak: peak / 32768 };
   }
 
   step(mode: StepMode, instruction: boolean): RunResult {
     const place = this.symbols instanceof BasicTable ? this.state().basic?.[0] : undefined;
     const basic = place && (this.symbols as BasicTable).lineOf(place);
     const line = instruction ? undefined : basic ?? this.symbols.lineAt(this.state().registers.pc);
-    this.stop = this.access = undefined;
+    this.stop = this.access = this.copper = undefined;
     this.controller.handle({ op: 'step', mode, range: line && [line.start, line.end], code: line && this.symbols.code(), basic: line !== undefined && line === basic });
-    if (this.controller.stopped) return { frames: 0, stop: this.stop, access: this.access, log: [], peak: 0 };
+    if (this.controller.stopped) return { frames: 0, stop: this.stop, access: this.access, copper: this.copper, log: [], peak: 0 };
     return this.advance(STEP_LIMIT);
   }
 

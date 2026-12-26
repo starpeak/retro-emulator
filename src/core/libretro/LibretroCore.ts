@@ -37,6 +37,8 @@ export interface CoreModule {
   _frontend_debug_unwatch_all?(): void;
   _frontend_debug_section?(index: number, bytes: number, mask: number, len: number): void;
   _frontend_debug_section_found?(): number;
+  _frontend_debug_copper_breakpoint?(addr: number, on: number): void;
+  _frontend_debug_copper_reached?(): number;
   _frontend_debug_find?(from: number, bytes: number, mask: number, len: number): number;
   _frontend_debug_disassemble?(addr: number, out: number, size: number): number;
   _frontend_debug_take_accesses?(out: number): number;
@@ -108,7 +110,7 @@ const MEMORY_SYSTEM_RAM = 2;
 /** Joystick bits for {@link LibretroCore.joystick}, same as RETRO_DEVICE_ID_JOYPAD_*. */
 export const JOY = { B: 1 << 0, Y: 1 << 1, SELECT: 1 << 2, START: 1 << 3, UP: 1 << 4, DOWN: 1 << 5, LEFT: 1 << 6, RIGHT: 1 << 7, A: 1 << 8, X: 1 << 9 } as const;
 
-const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause', 'watch', 'section'];
+const STOP_REASONS: (StopReason | null)[] = [null, 'step', 'breakpoint', 'pause', 'watch', 'section', 'copper'];
 const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 /** In the order of _frontend_debug_registers. */
 const REGISTERS: Record<string, string[]> = {
@@ -342,6 +344,17 @@ export class LibretroCore implements EmulatorCore {
     for (const a of this.watched.keys()) if (!next.has(a)) watch(a, 0);
     for (const [a, m] of next) watch(a, m);
     this.watched = next;
+  }
+
+  /** Amiga: halts the CPU, reason 'copper', once the copper has executed the instruction there. */
+  setCopperBreakpoint(addr: number, on: boolean): void {
+    this.M._frontend_debug_copper_breakpoint?.(addr, on ? 1 : 0);
+  }
+
+  /** The breakpoint that the copper has reached since the last call. */
+  takeCopper(): number | undefined {
+    const at = (this.M._frontend_debug_copper_reached?.() ?? NOWHERE) >>> 0;
+    return at === NOWHERE ? undefined : at;
   }
 
   takeAccesses(): MemoryAccess[] {

@@ -32,6 +32,10 @@ const inside = (pc: number, r: [number, number]) => pc >= r[0] && pc <= r[1];
 
 export class DebugController {
   private core: LibretroCore | null = null;
+  /** Breakpoints of the copper, which of them the core knows, and the one that is to stop the computer. */
+  private copper = new Map<number, BreakpointSpec & { hits: number }>();
+  private copperSet: number[] = [];
+  private copperAt: number | undefined;
   private readonly user = new Map<number, BreakpointSpec & { hits: number }>();
   private data: (DataBreakpointSpec & { hits: number })[] = [];
   /** The core watches memory for them. */
@@ -85,7 +89,9 @@ export class DebugController {
     if (this.entry !== undefined && core.canDebug) core.setBreakpoint(this.entry);
     if (this.basic && core.canDebug) core.setBreakpoint(this.basic.interpreter.statement);
     this.basicSp = 0xff;
-    for (const b of this.data) b.hits = 0;
+    for (const b of [...this.data, ...this.copper.values()]) b.hits = 0;
+    this.copperAt = undefined;
+    this.copperSet = [];
     this.watching = false;
     this.access = undefined;
     this.loading = { frames: 0, ready: 0, seen: false };
@@ -177,7 +183,7 @@ export class DebugController {
         this.dataReady(); // whatever is running now has long been loaded
         return this.core?.computer.machine;
       case 'detach':
-        this.setBreakpoints([], null, [], null);
+        this.setBreakpoints([], null, [], null, []);
         this.setUntil(undefined);
         this.goal = null;
         this.setBasic(null);
@@ -188,7 +194,7 @@ export class DebugController {
         this.stopped = false;
         this.attached = false;
         return;
-      case 'breakpoints': return this.setBreakpoints(req.list, req.entry, req.data, req.start);
+      case 'breakpoints': return this.setBreakpoints(req.list, req.entry, req.data, req.start, req.copper);
       case 'sections':
         this.sections = req.signatures;
         this.hold = req.hold ?? true;
@@ -272,6 +278,7 @@ export class DebugController {
         continue;
       }
       this.checkData();
+      this.checkCopper();
       if (this.checkBreakpoint(pc)) return true;
       const until = this.goal?.until;
       if (until && pc === until.pc && sp === until.sp) {
@@ -449,6 +456,7 @@ export class DebugController {
       const reason = core.step();
       const after = core.readRegisters();
       this.checkData();
+      this.checkCopper();
       if (reason === 'section') {
         this.sectionReached(after.pc);
         if (this.isLocating) return;
@@ -481,13 +489,13 @@ export class DebugController {
     } else if (this.script?.arrives(pc, this.core!.readRegisters().sp)) {
       const b = this.user.get(pc);
       const own = b !== undefined && this.hits(b);
-      this.script.arrived(own || this.access !== undefined);
-      this.access = undefined; // the return of a call goes on
+      this.script.arrived(own || this.access !== undefined || this.copperAt !== undefined);
+      this.access = this.copperAt = undefined; // the return of a call goes on
       return this.stopped;
     }
     const b = this.user.get(pc);
     const own = b !== undefined && this.hits(b);
-    if (!own && !this.access) return false;
+    if (!own && !this.access && this.copperAt === undefined) return false;
     this.stop('breakpoint');
     return true;
   }
@@ -503,6 +511,13 @@ export class DebugController {
     }
   }
 
+  private checkCopper(): void {
+    if (!this.copperSet.length) return;
+    const at = this.core!.takeCopper();
+    const b = at === undefined ? undefined : this.copper.get(at);
+    if (b && this.hits(b)) this.copperAt ??= at;
+  }
+
   private dataReady(): void {
     this.loading = null;
     if (this.core?.canDebug && this.start !== undefined && !this.wanted(this.start)) this.core.clearBreakpoint(this.start);
@@ -511,6 +526,11 @@ export class DebugController {
 
   private watchData(): void {
     if (!this.core?.canDebug) return;
+    // Like data: before the program is there, the system may have a list at the same address.
+    const copper = this.loading ? [] : [...this.copper.keys()];
+    for (const a of this.copperSet) if (!copper.includes(a)) this.core.setCopperBreakpoint(a, false);
+    for (const a of copper) this.core.setCopperBreakpoint(a, true);
+    this.copperSet = copper;
     const next = this.loading ? [] : this.data.map((b) => ({ addr: b.addr, len: b.len, read: b.access !== 'write', write: b.access !== 'read' }));
     if (next.length || this.watching) this.core.watch(next);
     this.watching = next.length > 0;
@@ -552,18 +572,24 @@ export class DebugController {
     this.goal = null;
     this.flushLog();
     this.stopped = true;
-    const { access } = this;
-    this.access = undefined;
-    this.emit(access && reason === 'breakpoint' ? { event: 'stopped', reason: 'data', access } : { event: 'stopped', reason });
+    const { access, copperAt: copper } = this;
+    this.access = this.copperAt = undefined;
+    if (reason === 'breakpoint' && access) this.emit({ event: 'stopped', reason: 'data', access });
+    else if (reason === 'breakpoint' && copper !== undefined) this.emit({ event: 'stopped', reason: 'copper', copper });
+    else this.emit({ event: 'stopped', reason });
   }
 
-  private setBreakpoints(list: BreakpointSpec[], entry?: number | null, data?: DataBreakpointSpec[], start?: number | null): void {
+  private setBreakpoints(list: BreakpointSpec[], entry?: number | null, data?: DataBreakpointSpec[], start?: number | null, copper?: BreakpointSpec[]): void {
     const old = [...this.user.keys(), this.entry, this.start].filter((a) => a !== undefined);
     const hits = new Map([...this.user].map(([a, b]) => [a, b.hits]));
     this.user.clear();
     for (const b of list) this.user.set(b.addr, { ...b, hits: hits.get(b.addr) ?? 0 });
     if (entry !== undefined) this.entry = entry ?? undefined;
     if (start !== undefined) this.start = start ?? undefined;
+    if (copper) {
+      this.copper = new Map(copper.map((b) => [b.addr, { ...b, hits: this.copper.get(b.addr)?.hits ?? 0 }]));
+      if (!data) this.watchData();
+    }
     if (data) {
       const same = (a: DataBreakpointSpec, b: DataBreakpointSpec) => a.addr === b.addr && a.len === b.len && a.access === b.access;
       this.data = data.map((b) => ({ ...b, hits: this.data.find((o) => same(o, b))?.hits ?? 0 }));

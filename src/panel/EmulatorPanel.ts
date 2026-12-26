@@ -230,6 +230,7 @@ export class EmulatorPanel {
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
     const name = path.basename(file.path);
     const computer = computerFor(name, data, emulation);
+    this.tellMachine(computer);
     let system = systemFor(computer);
     if (!system && !restore && await installRoms(computer.machine)) system = systemFor(computer);
     if (!system) {
@@ -247,9 +248,15 @@ export class EmulatorPanel {
     this.loaded.fire();
   }
 
+  /** For the buttons that only some computers have. */
+  private tellMachine({ machine }: Computer): void {
+    void vscode.commands.executeCommand('setContext', 'retroEmulator.amiga', machine === 'amiga');
+  }
+
   private startComputer(computer: Computer, restore: boolean): void {
     this.file = this.configuration = undefined;
     this.computer = computer;
+    this.tellMachine(computer);
     const system = systemFor(computer);
     this.post(system ? { type: 'boot', computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
   }

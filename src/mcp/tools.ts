@@ -2,11 +2,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
+import { copperAt, copperLines, readCopper } from '../debug/copper';
 import { machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
 import { M68000, MOS6502, sized } from '../debug/cpu';
 import { describeAccess } from '../debug/access';
-import type { DataAccess, StepMode } from '../debug/protocol';
+import type { DataAccess, DebugRequest, StepMode } from '../debug/protocol';
 import type { Columns } from '../core/libretro/LibretroCore';
 import { chipFor, rowsOf } from '../debug/screen';
 import { banksOf, CHIP_NAMES, describeVideo, type VideoState } from '../debug/video';
@@ -49,7 +50,7 @@ const BREAKPOINTS: Property = {
     required: ['at'],
     properties: {
       at: { type: 'string', description: AT_BREAKPOINT },
-      on: { type: 'string', enum: ['execute', 'write', 'read', 'access'], description: 'Default execute. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
+      on: { type: 'string', enum: ['execute', 'write', 'read', 'access', 'copper'], description: 'Default execute. copper: Amiga, stops once the copper has executed its instruction at this address (see the tool copper), a WAIT when it is over. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. Not active while the program is loading.' },
       length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
       condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. BASIC: i=5 and a(i,2)<>0. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
@@ -83,23 +84,29 @@ export function createTools(cores: Cores): Record<string, Tool> {
   const parse = (b: Args) => {
     if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
     const kind = b.on ?? 'execute';
-    if (kind !== 'execute' && !Object.hasOwn(ACCESS, kind)) throw new Error(`on: only execute, ${Object.keys(ACCESS).join(', ')}.`);
+    if (kind !== 'execute' && kind !== 'copper' && !Object.hasOwn(ACCESS, kind)) throw new Error(`on: only execute, ${Object.keys(ACCESS).join(', ')}, copper.`);
     const length = b.length ?? 1;
     if (!Number.isInteger(length) || length < 1) throw new Error('length: only integers from 1 on.');
-    return { at: b.at, access: kind === 'execute' ? undefined : ACCESS[kind], length, conditions: { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log } };
+    return { at: b.at, access: Object.hasOwn(ACCESS, kind) ? ACCESS[kind] : undefined, copper: kind === 'copper', length, conditions: { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log } };
+  };
+  const forCopper = <T>(on: Machine | TabMachine, list: T): T => {
+    if (!on.chips.includes('custom')) throw new Error('on: only the Amiga has a copper.');
+    return list;
   };
   /** At once, because the start asks for them while the computer waits. */
   const breakpoints = (list: Args[], on: Machine): Breakpoints => {
     const all = list.map(parse);
     return {
-      list: all.flatMap((b) => (b.access ? [] : on.breakpoint(b.at, b.conditions))),
+      list: all.flatMap((b) => (b.access || b.copper ? [] : on.breakpoint(b.at, b.conditions))),
       data: all.flatMap((b) => (b.access ? [on.dataBreakpoint(b.at, b.access, b.length, b.conditions)] : [])),
+      copper: all.flatMap((b) => (b.copper ? forCopper(on, on.breakpoint(b.at, b.conditions)) : [])),
     };
   };
   const breakpointsInTab = async (list: Args[], on: TabMachine): Promise<Breakpoints> => {
-    const out: Breakpoints = { list: [], data: [] };
+    const out: Breakpoints = { list: [], data: [], copper: [] };
     for (const b of list.map(parse)) {
       if (b.access) out.data.push(await on.dataBreakpoint(b.at, b.access, b.length, b.conditions));
+      else if (b.copper) out.copper.push(...forCopper(on, await on.breakpoint(b.at, b.conditions)));
       else out.list.push(...await on.breakpoint(b.at, b.conditions));
     }
     return out;
@@ -169,13 +176,15 @@ export function createTools(cores: Cores): Record<string, Tool> {
     return [...out, ...(all.length > limit ? [`… ${all.length - limit} more`] : [])];
   }
 
-  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint' };
+  const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint', copper: 'Stopped by the copper' };
+  const readForCopper = async (r: DebugRequest) => (await m().request(r)) as Uint8Array;
   async function report(r: RunResult): Promise<string> {
     await m().refresh(); // the user may have halted it, or gone on
     const log = r.log.slice(-50);
     return [
       `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
+      ...(r.copper !== undefined ? [`It has executed ${await copperAt(readForCopper, r.copper)}`] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
       ...(m().canDebug ? ['', await state()] : []),
     ].join('\n');
@@ -313,6 +322,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const lines = [
           ...all.list.map((b) => `  ${place(b.addr)}`),
           ...all.data.map((b) => `  ${{ write: 'write to', read: 'read from', readWrite: 'access to' }[b.access]} ${place(b.addr)}${b.len > 1 ? `, ${b.len} bytes` : ''}`),
+          ...all.copper.map((b) => `  copper at ${place(b.addr)}`),
         ];
         return lines.length ? `Set:\n${lines.join('\n')}` : 'No breakpoints left.';
       },
@@ -436,6 +446,28 @@ export function createTools(cores: Cores): Record<string, Tool> {
           const title = CHIP_NAMES[chip] + (chip === 'vdc' ? ' (addresses in its own memory, read_memory bank vdc)' : '');
           return [title, ...[...general, ...sprites].map((x) => `${x.name}: ${x.value}`)].join('\n');
         }))).join('\n\n');
+      },
+    },
+    copper: {
+      description: 'Amiga: the list of the copper in readable form, from its start and through its jumps: registers by name, waits as lines of the picture (also beyond 255), addresses put together, > where the copper is now. The state right now; a program may change the list for every picture.',
+      properties: {
+        at: { type: 'string', description: '1 or 2 for the list that COP1LC or COP2LC points to, otherwise an address or label. Default 1: it begins every picture.' },
+        from: { type: 'integer', minimum: 0, description: 'skip so many lines, default 0' },
+        count: { type: 'integer', minimum: 1, maximum: 1000, description: 'lines, default 100' },
+      },
+      readOnly: true,
+      async run(a) {
+        if (!m().chips.includes('custom')) throw new Error('Only the Amiga has a copper.');
+        const at = a.at?.trim() ?? '1';
+        const start = at === '1' ? 1 : at === '2' ? 2 : { addr: (await m().address(at))[0] };
+        const all = copperLines(await readCopper(readForCopper, start));
+        const [from, count] = [a.from ?? 0, a.count ?? 100];
+        if (from >= all.length) throw new Error(`from: the list has ${all.length} lines.`);
+        const current = all.findIndex((l) => l.current);
+        const lines = all.slice(from, from + count).map((l) => l.text);
+        const rest = all.length - from - lines.length;
+        if (rest || from) lines.push('', `Lines ${from} to ${from + lines.length - 1} of ${all.length}${current >= 0 ? `; the copper is at line ${current}` : ''}.`);
+        return lines.join('\n');
       },
     },
     evaluate: {

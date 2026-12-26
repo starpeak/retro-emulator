@@ -5,6 +5,7 @@
   "command.run": "Run Program",
   "command.reset": "Reset",
   "command.debug": "Debug Program",
+  "command.copperList": "Show Copper List (Amiga)",
   "command.fullscreen": "Toggle Fullscreen",
   "command.installKickAssembler": "Install KickAssembler …",
   "command.installRoms": "Install Commodore ROMs …",

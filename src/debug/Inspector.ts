@@ -9,7 +9,7 @@ import type { Level } from './frames';
 import type { BreakpointSpec, DataBreakpointSpec, DebugRequest, DebugState } from './protocol';
 import { SymbolTable, type LineRange } from './symbols';
 
-export interface Breakpoints { list: BreakpointSpec[]; data: DataBreakpointSpec[] }
+export interface Breakpoints { list: BreakpointSpec[]; data: DataBreakpointSpec[]; copper: BreakpointSpec[] }
 
 export abstract class Inspector {
   symbols = new SymbolTable();

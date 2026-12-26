@@ -6,9 +6,9 @@ import type { HardwareValue } from './vic';
 import type { VideoState } from './video';
 
 const BASE = 0xdff000;
-const REGISTERS = 512;
-/** All registers, also those that the CPU cannot read, then what the chips can do (wasm/frontend/puae_debug.c). */
-export const CUSTOM_BYTES = REGISTERS + 4;
+export const REGISTERS = 512;
+/** All registers, also those that the CPU cannot read, then what the chips can do and where the copper reads next (wasm/frontend/puae_debug.c). */
+export const CUSTOM_BYTES = REGISTERS + 8;
 const AGA = 4;
 
 const DMA = ['AUD0', 'AUD1', 'AUD2', 'AUD3', 'DISK', 'SPRITE', 'BLITTER', 'COPPER', 'BITPLANE', 'DMA'];

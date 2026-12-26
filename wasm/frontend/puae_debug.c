@@ -18,7 +18,7 @@
 extern bool libretro_runloop_active;
 extern int m68k_go(int may_quit, int resume);
 
-enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH, STOP_SECTION };
+enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH, STOP_SECTION, STOP_COPPER };
 
 int frontend_debug_active = 0; /* 0: the hook costs only this check */
 static int halted = STOP_NONE;
@@ -57,6 +57,14 @@ static access_t accesses[MAX_ACCESSES];
 static int access_count = 0;
 static uae_u32 current_pc = 0; /* the instruction that is being executed; regs.instruction_pc is not kept by every CPU loop */
 
+/* Breakpoints for the copper. It runs along between two instructions of the CPU, which halts behind the one during which
+   the copper got there. */
+#define MAX_COPPER 256
+#define NOWHERE 0xffffffff
+static uae_u32 copper_breakpoints[MAX_COPPER];
+int frontend_debug_copper_active = 0; /* how many */
+static uae_u32 copper_reached = NOWHERE;
+
 /* The next instruction is to be executed, whatever is set at its address. */
 static void stop_here(void)
 {
@@ -66,7 +74,7 @@ static void stop_here(void)
 
 static void update_active(void)
 {
-   frontend_debug_active = halted || stepping || breakpoint_count || sections_left || watch_count;
+   frontend_debug_active = halted || stepping || breakpoint_count || sections_left || watch_count || frontend_debug_copper_active;
    if (frontend_debug_active)
       set_special(SPCFLAG_BRK);
 }
@@ -135,18 +143,22 @@ static uae_u32 peek(uae_u32 addr, int size)
    return v;
 }
 
-/* bank 6: the custom chips, 512 bytes, then 4 bytes chipset (1 ECS Agnus, 2 ECS Denise, 4 AGA). Others: as the CPU sees it. */
+/* bank 6: the custom chips, 512 bytes, then 4 bytes chipset (1 ECS Agnus, 2 ECS Denise, 4 AGA) and
+   4 bytes where the copper reads next. Others: as the CPU sees it. */
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
+   const uae_u32 copper = get_copper_address(-1);
    read_custom();
    for (i = 0; i < len; i++) {
       if (bank != 6)
          out[i] = peek_byte(addr + i);
       else if (addr + i < 512)
          out[i] = custom_registers[4 + addr + i];
+      else if (addr + i < 516)
+         out[i] = custom_registers[addr + i - 512];
       else
-         out[i] = addr + i < 516 ? custom_registers[addr + i - 512] : 0;
+         out[i] = addr + i < 520 ? copper >> (8 * (519 - addr - i)) : 0;
    }
 }
 
@@ -321,6 +333,40 @@ int frontend_debug_take_accesses(int32_t *out)
    return n;
 }
 
+/* --- Copper */
+
+/* Called by custom.c when an instruction of the copper has been executed. */
+void frontend_debug_copper_at(uaecptr addr)
+{
+   int i;
+   if (copper_reached == NOWHERE)
+      for (i = 0; i < frontend_debug_copper_active; i++)
+         if (copper_breakpoints[i] == addr)
+            copper_reached = addr;
+}
+
+void frontend_debug_copper_breakpoint(unsigned int addr, int on)
+{
+   int i = 0;
+   while (i < frontend_debug_copper_active && copper_breakpoints[i] != addr)
+      i++;
+   if (on && i == frontend_debug_copper_active && i < MAX_COPPER)
+      copper_breakpoints[frontend_debug_copper_active++] = addr;
+   else if (!on && i < frontend_debug_copper_active)
+      copper_breakpoints[i] = copper_breakpoints[--frontend_debug_copper_active];
+   if (!frontend_debug_copper_active)
+      copper_reached = NOWHERE;
+   update_active();
+}
+
+/* Which breakpoint the copper has reached, ~0: none. The CPU does not run on until this was asked. */
+unsigned int frontend_debug_copper_reached(void)
+{
+   const uae_u32 addr = copper_reached;
+   copper_reached = NOWHERE;
+   return addr;
+}
+
 /* --- Sections */
 
 /* mask: 0 for the bits that the loader changes. */
@@ -397,6 +443,7 @@ int frontend_debug_hook(void)
       /* A reset or a loaded state takes effect at the end of the picture. Until then the CPU has to run, but nothing of
          that is of interest; the hook is called again before the first instruction afterwards. */
       access_count = 0;
+      copper_reached = NOWHERE;
       return 0;
    }
    if (halted)
@@ -405,6 +452,8 @@ int frontend_debug_hook(void)
       wrap_banks();
    if (access_count)
       halted = STOP_WATCH;
+   else if (copper_reached != NOWHERE)
+      halted = STOP_COPPER;
    else if ((pc == stop_pc && get_cycles() == stop_cycles) || regs.stopped) {
       current_pc = pc;
       return 0; /* STOP waits for an interrupt; the step ends there */

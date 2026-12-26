@@ -12,6 +12,7 @@ class Uri {
   constructor(p) { this.path = this.fsPath = p; this.scheme = 'file'; }
   toString() { return `file://${this.path}`; }
   static file(f) { return new Uri(f); }
+  static from({ path }) { return new Uri(path); }
   static parse(s) { return new Uri(s.replace(/^file:\/\//, '')); }
   static joinPath(b, ...p) { return new Uri([b.path, ...p].join('/')); }
 }
@@ -22,6 +23,7 @@ const fake = {
   ...base, Uri, ViewColumn: { Beside: -2, One: 1 }, ConfigurationTarget: { Global: 1, Workspace: 2 },
   commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async () => {} },
   window: {
+    ...require('./fake-vscode.cjs').window,
     createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }), registerWebviewPanelSerializer: () => ({ dispose() {} }),
     createWebviewPanel: () => panel, setStatusBarMessage: () => {},

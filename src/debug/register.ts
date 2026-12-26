@@ -8,6 +8,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { registerEditorSupport } from './editor';
+import { copperAddress } from './copperView';
 import { DebugSession } from './DebugSession';
 import { PanelTarget } from './PanelTarget';
 
@@ -26,7 +27,8 @@ class InlineAdapter implements vscode.DebugAdapter {
       this.target,
       (m) => this.output.fire(m),
       async (file) => vscode.workspace.fs.readFile(vscode.Uri.file(file)),
-      () => this.showDisassembly()
+      () => this.showDisassembly(),
+      copperAddress
     );
   }
 

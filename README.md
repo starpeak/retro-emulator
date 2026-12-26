@@ -256,6 +256,12 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
   `a6`, in the current line those of all registers.
 - The variables view has the custom chips: display mode, DMA, interrupts, copper lists, blitter, audio, colours, sprites;
   also what the CPU cannot read. On AGA the colours are the first 32 with 12 bits.
+- "Show Copper List" (button of the emulator tab) opens the whole list as a document: registers by name, waits as lines of the
+  picture, addresses put together, colours. It follows jumps, marks where the copper is and is read again at every stop; without
+  the debugger, the command shows the current state.
+- A click beside a line of that list sets a breakpoint for the copper: the computer halts once the copper has executed the
+  instruction, a `WAIT` when it is over; the CPU finishes its current instruction. Conditions, hit counts and log messages work,
+  too. The address counts: a program with two lists that take turns only halts in the one where the breakpoint is.
 - `.asm` files get the language "68000 Assembler" if the `retro.json` next to them says `"machine": "amiga"`; `.m68k` and
   `.68k` always.
 - Data breakpoints see only the CPU, not blitter, copper or disk.

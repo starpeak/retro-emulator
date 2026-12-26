@@ -11,6 +11,7 @@ class Uri {
   get scheme() { return 'file'; }
   get fsPath() { return this.path; }
   static file(p) { return new Uri(p); }
+  static from({ path }) { return new Uri(path); }
   static parse(s) { return new Uri(s.replace('file://', '')); }
   static joinPath(b, ...p) { return new Uri([b.path, ...p].join('/')); }
 }
@@ -18,8 +19,9 @@ const warnings = [];
 const fake = {
   ...require('./fake-vscode.cjs'),
   Uri, ViewColumn: { Beside: -2 },
-  commands: { registerCommand: () => ({ dispose() {} }) },
+  commands: { executeCommand: async () => {}, registerCommand: () => ({ dispose() {} }) },
   window: {
+    ...require('./fake-vscode.cjs').window,
     createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }),
     registerWebviewPanelSerializer: (type, s) => { assert.equal(type, 'retroEmulator'); serializer = s; return { dispose() {} }; },

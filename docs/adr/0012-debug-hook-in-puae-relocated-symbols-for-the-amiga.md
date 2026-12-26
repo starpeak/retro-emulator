@@ -65,6 +65,7 @@ verified.
   back and forth at every hit. gcc 16 sometimes names a place that is off by the size of pushed arguments, and gdb shows the
   same wrong value. Places among saved registers or below the stack pointer cannot be right and count as optimized away.
 - Not covered: stabs of older versions of gcc.
-- The hook sees only the CPU, not blitter, copper or disk. Outside of C the call list is estimated from the stack.
+- The hook sees only the CPU, not blitter or disk. A second, small patch reports instructions of the copper that have a
+  breakpoint; the CPU then halts behind its current instruction. Outside of C the call list is estimated from the stack.
 - Cost: a second patch that has to fit with every update of the submodule.
-- Follow-up: a view of the copper list, the 65816 of the SuperCPU.
+- Follow-up: the view of the copper list is done (`src/debug/copper.ts`); the 65816 of the SuperCPU.

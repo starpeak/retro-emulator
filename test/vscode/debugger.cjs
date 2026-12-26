@@ -13,6 +13,7 @@ const lineAfter = (label) => lines.indexOf(`${label}:`) + 1; // 0-based, first l
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const events = [];
 const received = [];
+const replies = [];
 let wake = () => {};
 
 async function event(name, ms = 8000) {
@@ -54,7 +55,7 @@ exports.run = async () => {
     vscode.debug.onDidStartDebugSession((x) => { current = x; });
     vscode.debug.onDidTerminateDebugSession((x) => { if (x === current) current = undefined; });
     vscode.debug.registerDebugAdapterTrackerFactory('c64', {
-      createDebugAdapterTracker: () => ({ onWillReceiveMessage: (m) => received.push([m.command, m.arguments]), onDidSendMessage: (m) => { if (m.type === 'response') received.push([`-> ${m.command}`, m.success, m.message]); if (m.type === 'event') { events.push(m); wake(); } } }),
+      createDebugAdapterTracker: () => ({ onWillReceiveMessage: (m) => received.push([m.command, m.arguments]), onDidSendMessage: (m) => { if (m.type === 'response') replies.push(m); if (m.type === 'response') received.push([`-> ${m.command}`, m.success, m.message]); if (m.type === 'event') { events.push(m); wake(); } } }),
     });
     const doc = await vscode.workspace.openTextDocument(asm);
     const bp = new vscode.SourceBreakpoint(new vscode.Location(asm, new vscode.Position(lineAfter('nextRow'), 0)));
@@ -315,10 +316,42 @@ exports.run = async () => {
         const { scopes } = await session().customRequest('scopes', { frameId: 1 });
         assert.equal(scopes.length, 3);
         assert.match((await session().customRequest('evaluate', { expression: 'frame(a5)' })).result, /0001/);
+        // The commands go to the session that is shown, which may still be the one before.
+        await until('this session is shown', () => vscode.debug.activeStackItem?.session === session());
         events.length = 0;
         await vscode.commands.executeCommand('workbench.action.debug.stepOver');
         assert.equal((await event('stopped')).reason, 'step');
         assert.equal((await top())[0].line, line + 2);
+        // The copper list: a document with colours that follows the debugger.
+        await vscode.commands.executeCommand('retroEmulator.copperList');
+        const list = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'retro-copper').document;
+        const marked = () => list.getText().split('\n').findIndex((l) => l.startsWith('>'));
+        await until('copper list', () => /DIWSTRT[^]*  END/.test(list.getText()));
+        const colours = await vscode.commands.executeCommand('vscode.executeDocumentColorProvider', list.uri);
+        assert.ok(colours.length > 100, String(colours.length));
+        const { version } = list;
+        assert.ok(marked() > 0);
+        const reads = [];
+        const sub = vscode.workspace.onDidChangeTextDocument((e) => { if (e.document === list) reads.push(e); });
+        events.length = 0;
+        await vscode.commands.executeCommand('workbench.action.debug.continue');
+        await event('stopped', 15000);
+        await until('new copper list', () => reads.length && list.version > version);
+        sub.dispose();
+        // A breakpoint in it, at the start of a line in the middle of the picture.
+        assert.equal(list.languageId, 'copperlist');
+        const wait = list.getText().split('\n').findIndex((l) => l.includes('WAIT line 100'));
+        const inList = new vscode.SourceBreakpoint(new vscode.Location(list.uri, new vscode.Position(wait, 0)));
+        const answered = () => replies.filter((m) => m.command === 'setBreakpoints').at(-1)?.body.breakpoints;
+        vscode.debug.removeBreakpoints([breakpoint]);
+        vscode.debug.addBreakpoints([inList]);
+        await until('breakpoint of the copper', () => answered()?.[0]?.verified);
+        events.length = 0;
+        await vscode.commands.executeCommand('workbench.action.debug.continue');
+        assert.match((await event('stopped', 15000)).text, /^\$\w{6}  WAIT line 100/);
+        vscode.debug.removeBreakpoints([inList]);
+        const { tab } = vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((x) => ({ tab: x })).find((x) => x.tab.input?.uri?.scheme === 'retro-copper');
+        await vscode.window.tabGroups.close(tab);
         await stop();
         vscode.debug.removeBreakpoints([breakpoint]);
         EmulatorPanel.active.configure('AGA (A1200)');
