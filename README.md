@@ -244,6 +244,8 @@ F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, 
 - `.asm` files get the language "68000 Assembler" if the `retro.json` next to them says `"machine": "amiga"`; `.m68k` and
   `.68k` always.
 - Data breakpoints see only the CPU, not blitter, copper or disk.
+- While AmigaDOS loads an executable, the tab shows a loading screen and the computer runs as fast as possible, without
+  sound: two to four seconds instead of up to 25. If the program does not start, the shell appears with its message.
 - Executables start without a disk: the emulator puts them on one that boots and runs them from the shell, at most about
   850 KB. Unless `ramExpansion` says otherwise, they get 8 MB of fast memory with AROS, which leaves little room on an
   A500. The extension `.exe` appears in the menus; F5 in a source file also finds a program without extension.

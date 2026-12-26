@@ -11,6 +11,7 @@ const { Machine } = require('../out/headless/Machine');
 const { nodeCores } = require('../out/headless/nodeCores');
 const { DIRECTIONS } = require('../out/input/joystick');
 const { DebugController } = require('../out/debug/DebugController');
+const { readHunks, signatureOf } = require('../out/debug/hunks');
 const { screenRows } = require('../out/debug/screen');
 const { banksOf, describeVideo } = require('../out/debug/video');
 const { findKickstart } = require('../out/kickstart');
@@ -192,6 +193,33 @@ const PORTS = `
     assert.ok(colours.size >= 4, 'the window is there');
     const other = pictures[0].filter((v, i) => v !== pictures[1][i]).length; // the cursor may blink
     assert.ok(other < pictures[0].length / 200, `${other} of ${pictures[0].length} bytes differ`);
+  });
+
+  await test('The tab knows when AmigaDOS has loaded the program, with and without a debugger', async () => {
+    const data = Uint8Array.from(Buffer.from('000003f3000000000000000100000000000000000000000400' + '0003e900000004' + '33fc0f00' + '00dff180' + '4ef90000' + '00004e71' + '000003f2', 'hex')); // move.w #$f00,$dff180, then into nowhere
+    const program = signatureOf(readHunks(data));
+    for (const model of ['A500', 'A1200']) {
+      const core = await LibretroCore.create(await nodeCores('amiga'), coreOptions({ machine: 'amiga', model, video: 'pal' }, { name: 'red', data }));
+      const events = [];
+      const debug = new DebugController((e) => events.push(e.event));
+      const load = () => { let n = 0; for (; debug.loadingFrames !== undefined; n++) { assert.equal(debug.runFrame(), false); core.takeAudio(); } return n; };
+      debug.setCore(core, { program, limit: 2500 });
+      const frames = load();
+      assert.ok(frames > 150 && frames < 1500, `${model}: ${frames} frames`);
+      assert.deepEqual(events, [], 'nobody is debugging');
+      core.reset(true);
+      debug.reloaded();
+      assert.equal(debug.loadingFrames, 0, 'again after a reset');
+      debug.handle({ op: 'attach' });
+      debug.handle({ op: 'sections', signatures: [program] });
+      while (!events.length) { debug.runFrame(); core.takeAudio(); assert.ok(debug.loadingFrames !== undefined || events.length); }
+      assert.deepEqual([events, debug.loadingFrames], [['section'], undefined], 'the debugger hears of it');
+      debug.setCore(core, { program: { ...program, bytes: program.bytes.map((v) => v ^ 1) }, limit: 30 });
+      assert.equal(load(), 30, 'gives up');
+      debug.setCore(core);
+      assert.equal(debug.loadingFrames, undefined, 'nothing to wait for');
+      console.log(`    ${model}: ${frames} frames`);
+    }
   });
 
   await test('Tests run in every configuration, or only in one', async () => {

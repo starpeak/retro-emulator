@@ -2,9 +2,10 @@
 //   HUNK_SYMBOL         labels (vasm, vlink, gcc, SAS/C)
 //   HUNK_DEBUG "LINE"   lines (vasm -linedebug, SAS/C)
 //   HUNK_DEBUG          DWARF (gcc -g, see dwarf.ts)
-import * as fs from 'fs';
+// No dependency on Node: the emulator tab reads them too.
 import { isExecutable } from '../core/libretro/amigaDisk';
 import { t } from '../l10n';
+import type { Signature } from './protocol';
 
 export interface Hunk {
   kind: 'code' | 'data' | 'bss';
@@ -25,18 +26,9 @@ const BLOCK = { name: 0x3e8, code: 0x3e9, data: 0x3ea, bss: 0x3eb, reloc32: 0x3e
 const LINE = 0x4c494e45;
 /** The upper bits of types and sizes ask for chip or fast memory. */
 const VALUE = 0x3fffffff;
+const SIGNATURE = 32;
 
 export { isExecutable };
-
-export function isExecutableFile(file: string): boolean {
-  const start = new Uint8Array(32);
-  try {
-    const f = fs.openSync(file, 'r');
-    try { return isExecutable(start.subarray(0, fs.readSync(f, start))); } finally { fs.closeSync(f); }
-  } catch { // missing, or a folder
-    return false;
-  }
-}
 
 export function readHunks(file: Uint8Array): Hunk[] {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
@@ -47,7 +39,7 @@ export function readHunks(file: Uint8Array): Hunk[] {
   const long = () => { need(4); at += 4; return view.getUint32(at - 4); };
   const word = () => { need(2); at += 2; return view.getUint16(at - 2); };
   const take = (longs: number) => { need(longs * 4); at += longs * 4; return file.subarray(at - longs * 4, at); };
-  const text = (longs: number) => Buffer.from(take(longs)).toString('latin1').replace(/\0[^]*$/, '');
+  const text = (longs: number) => new TextDecoder('latin1').decode(take(longs)).replace(/\0[^]*$/, '');
 
   if (long() !== HEADER) throw new Error(t('This is not an Amiga program.'));
   for (let n = long(); n; n = long()) take(n); // names of resident libraries
@@ -122,4 +114,13 @@ export function readHunks(file: Uint8Array): Hunk[] {
     }
   }
   return hunks;
+}
+
+/** How to recognise the program in memory: the first bytes of its first part, where its execution starts. */
+export function signatureOf(hunks: readonly Hunk[]): Signature {
+  const { bytes: all, relocations } = hunks[0];
+  const bytes = Uint8Array.from(all.subarray(0, SIGNATURE)); // no Buffer: VS Code does not pass it on to the tab as bytes
+  const mask = new Uint8Array(bytes.length).fill(0xff);
+  for (const r of relocations) mask.fill(0, Math.min(r.offset, SIGNATURE), Math.min(r.offset + r.size, SIGNATURE));
+  return { bytes, mask, hunks: hunks.map((h) => h.size) };
 }

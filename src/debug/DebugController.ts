@@ -39,6 +39,8 @@ export class DebugController {
   /** How to recognise the parts of the program, if the operating system decides where they are. */
   private sections: Signature[] = [];
   private sectionsLeft = new Set<number>();
+  /** The program that the operating system is loading, how to recognise it, and when to give up. */
+  private awaited: { program: Signature; frames: number; limit: number; reached: boolean } | null = null;
   /** Halted at the entry of a part until whoever has the symbols has placed its breakpoints: 'told', then 'located'. */
   private locating: 'told' | 'located' | null = null;
   /** Data breakpoints take effect at this address of a newly loaded program. */
@@ -66,9 +68,13 @@ export class DebugController {
 
   constructor(private readonly emit: (e: DebugEvent) => void) {}
 
-  /** New core (program loaded): take over the breakpoints, it starts running. */
-  setCore(core: LibretroCore): void {
+  /**
+   * New core (program loaded): take over the breakpoints, it starts running.
+   * awaited: the operating system loads this program first, which takes at most that many frames.
+   */
+  setCore(core: LibretroCore, awaited?: { program: Signature; limit: number }): void {
     this.core = core;
+    this.awaited = awaited && core.canDebug ? { ...awaited, frames: 0, reached: false } : null;
     this.goal = null;
     if (!core.canDebug) this.start = undefined;
     for (const b of this.user.values()) {
@@ -92,10 +98,23 @@ export class DebugController {
   }
 
   /** After a reset the program is loaded again, maybe somewhere else. */
-  lookForSections(): void {
+  reloaded(): void {
+    if (this.awaited) Object.assign(this.awaited, { frames: 0, reached: false });
+    this.lookForSections();
+  }
+
+  /** The operating system is still loading the program: frames so far. undefined: it runs, or nobody knows. */
+  get loadingFrames(): number | undefined {
+    return this.awaited && !this.awaited.reached ? this.awaited.frames : undefined;
+  }
+
+  private lookForSections(): void {
     this.locating = null;
     this.sectionsLeft = new Set(this.core?.canDebug ? this.sections.keys() : []);
-    if (this.core?.canDebug && this.core.cpu.bigEndian) this.core.findSections(this.sections);
+    if (!this.core?.canDebug || !this.core.cpu.bigEndian) return;
+    // The first part that the debugger looks for is reached at the same moment as the program.
+    const program = this.awaited && !this.awaited.reached ? [this.awaited.program] : [];
+    this.core.findSections(this.sections.length ? this.sections : program);
   }
 
   /** The CPU is at the first instruction of a part of the program. */
@@ -241,6 +260,8 @@ export class DebugController {
       if (!reason) return this.frameDone();
       const { pc, sp } = core.readRegisters();
       if (reason === 'section') {
+        if (this.awaited) this.awaited.reached = true;
+        if (!this.sections.length) continue; // only the end of loading was of interest
         this.sectionReached(pc);
         if (this.isLocating) return true;
         this.sectionLocated();
@@ -263,6 +284,7 @@ export class DebugController {
 
   /** Returns true if the computer is halted afterwards. */
   private frameDone(): boolean {
+    if (this.awaited && !this.awaited.reached && ++this.awaited.frames >= this.awaited.limit) this.awaited.reached = true; // something is wrong: show it
     if (this.loading && !this.sectionsLeft.size) {
       const l = this.loading;
       const busy = this.core!.autostartBusy;

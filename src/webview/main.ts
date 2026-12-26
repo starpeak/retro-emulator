@@ -6,6 +6,7 @@ import { computerFor, machineName, MACHINES, type Computer, type Emulation, type
 import { coreOptions } from '../core/libretro/coreOptions';
 import { preferredPort } from '../core/libretro/viceOptions';
 import { DebugController } from '../debug/DebugController';
+import { isExecutable, readHunks, signatureOf } from '../debug/hunks';
 import { Keyboard } from '../input/Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
 import { setBundle, t } from '../l10n';
@@ -84,6 +85,9 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
   const { machine } = computer;
   const name = content ? `${content.name} (${machineName(computer)})` : machineName(computer);
   status.textContent = t('Starting {0} …', name);
+  const awaited = content && !saved?.snapshot ? awaitedProgram(content.data) : undefined; // in a saved state it already runs
+  if (awaited) showLoading(content!.name, computer);
+  else loadingScreen.hidden = true;
   try {
     const next = await LibretroCore.create(await loadCore(machine), {
       ...coreOptions(computer, content, system),
@@ -112,7 +116,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     core = next;
     keyboard = new Keyboard((k, down) => next.key(k, down), computer);
     currentComputer = computer;
-    debug.setCore(next);
+    debug.setCore(next, awaited);
     currentFile = content?.file;
     const { configurations = [] } = content ?? {};
     byId('configurationLabel').hidden = configurations.length < 2;
@@ -141,10 +145,61 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     status.textContent = title;
     canvas.focus();
   } catch (e) {
+    if (gen === generation) loadingScreen.hidden = true;
     status.textContent = t('Error: {0}', (e as Error).message);
     vscode.postMessage({ type: 'error', message: (e as Error).message });
   }
 }
+
+// --- Loading screen: until AmigaDOS has loaded the program, instead of the shell window that does it.
+const loadingScreen = byId('loading');
+const progress = byId('progress');
+/** Frames that AmigaDOS took the last time, by program and computer; the first time an estimate. */
+const loadingTimes = new Map<string, number>();
+const usualFrames = ({ model }: Computer): number => (model === 'A1200' || model === 'A4000' ? 400 : 1100);
+let loadingKey = '';
+let expectedFrames = 1;
+let loadedFrames = 0;
+
+function awaitedProgram(data: Uint8Array): Parameters<DebugController['setCore']>[1] {
+  if (!isExecutable(data)) return;
+  try {
+    const program = signatureOf(readHunks(data));
+    // The slowest computer needs about 1200 frames to boot, and its drive reads more than 200 bytes per frame.
+    return program.bytes.length ? { program, limit: 2000 + Math.ceil(data.length / 200) } : undefined;
+  } catch { // damaged: the shell says so
+    return;
+  }
+}
+
+function showLoading(program: string, computer: Computer): void {
+  const name = machineName(computer);
+  loadingKey = `${program}\n${name}`;
+  expectedFrames = loadingTimes.get(loadingKey) ?? usualFrames(computer);
+  byId('loadingName').textContent = t('Loading {0} …', program);
+  byId('loadingComputer').textContent = name;
+  setProgress(0);
+  loadingScreen.hidden = false;
+}
+
+function setProgress(part: number): void {
+  const percent = Math.round(part * 100);
+  progress.setAttribute('aria-valuenow', String(percent));
+  (progress.firstElementChild as HTMLElement).style.width = `${percent}%`;
+}
+
+/** Stopped in the debugger, the picture is more interesting. */
+function updateLoading(): void {
+  const frames = debug.loadingFrames;
+  if (frames === undefined && !loadingScreen.hidden && loadedFrames) loadingTimes.set(loadingKey, expectedFrames = loadedFrames);
+  loadedFrames = frames ?? 0;
+  loadingScreen.hidden = frames === undefined || debug.stopped;
+  if (frames === undefined) return;
+  const part = frames / expectedFrames;
+  setProgress(part < 0.9 ? part : 1 - 0.1 * Math.exp(9 - part * 10)); // never full too early
+}
+
+const isLoading = (c: LibretroCore): boolean => c.autostartBusy || debug.loadingFrames !== undefined;
 
 // --- Saved state: kept in the webview state, which VS Code carries across a window reload.
 // There is no reliable "about to reload" event, hence at regular intervals.
@@ -163,8 +218,8 @@ async function saveState(): Promise<void> {
   const gen = generation;
   const from = performance.now();
   try {
-    // During autostart there is no usable state; the program then starts again.
-    const snapshot = core.autostartBusy ? undefined : await packSnapshot(core.saveSnapshot());
+    // While it loads there is no usable state; the program then starts again.
+    const snapshot = isLoading(core) ? undefined : await packSnapshot(core.saveSnapshot());
     if (gen !== generation) return;
     lastSnapshot = snapshot;
     storeState();
@@ -217,8 +272,8 @@ function advance(now: number, catchUp = 0): void {
   if (!core || !running || paused || debug.stopped) { lastTime = now; acc = 0; return; }
   if (!debug.scripted) pollGamepads();
   const before = framesRun;
-  // Load without waiting: the typed LOAD and RUN run as fast as possible, without sound.
-  const loading = core.autostartBusy;
+  // Load without waiting: the typed LOAD and RUN, or the start of AmigaDOS, run as fast as possible, without sound.
+  const loading = isLoading(core);
   if (speed === 0 || loading) {
     const end = performance.now() + (catchUp ? 250 : 11); // the rest of the 16 ms frame is left for display and input
     while (runFrame() && performance.now() < end);
@@ -244,6 +299,8 @@ requestAnimationFrame(tick);
 const wantedPicture = (): Columns | 'both' => (columnsSelect.value === 'both' ? 'both' : columnsSelect.value === '80' ? 80 : 40);
 
 function draw(c: LibretroCore): void {
+  updateLoading();
+  if (!loadingScreen.hidden) return;
   const { shown } = c;
   second.hidden = shown.length < 2;
   shown.forEach((of, i) => paint(c, of, i ? second : canvas, shown.length > 1));
@@ -349,7 +406,8 @@ function togglePause(): void {
 function reset(): void {
   debug.resume();
   core?.reset(true);
-  debug.lookForSections();
+  debug.reloaded();
+  if (core && running) draw(core); // also while paused
 }
 
 function setDriveLed(on: boolean): void {
@@ -394,7 +452,7 @@ setInterval(() => {
   measuredAt = now;
   measuredFrames = framesRun;
   if (!running || !core) return;
-  const parts = [title, debug.stopped ? t('stopped in the debugger, raster line {0}', core.readRegisters().rasterLine) : core.autostartBusy ? t('loading …') : paused ? t('paused') : `${Math.round((fps / core.av.fps) * 100)} %`];
+  const parts = [title, debug.stopped ? t('stopped in the debugger, raster line {0}', core.readRegisters().rasterLine) : paused ? t('paused') : isLoading(core) ? t('loading …') : `${Math.round((fps / core.av.fps) * 100)} %`];
   const s = audio.stats;
   if (audio.running && s && !paused && speed !== 0) {
     parts.push(t('Sound buffer {0} ms', Math.round(s.fill * 1000)));

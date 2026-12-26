@@ -47,6 +47,8 @@
   "Only numbers can be compared here: {0}": "Hier lassen sich nur Zahlen vergleichen: {0}",
   "The program has no line {0}.": "Das Programm hat keine Zeile {0}.",
   "A GOSUB has no registers; set the variables before it.": "Ein GOSUB hat keine Register; die Variablen vorher setzen.",
+  "Loading {0} …": "{0} wird geladen …",
+  "Loading the program": "Laden des Programms",
   "Building {0}": "{0} wird gebaut",
   "Building {0} failed.": "{0} ließ sich nicht bauen.",
   "The command has ended without writing {0}.": "Der Befehl ist durchgelaufen, hat aber {0} nicht geschrieben.",

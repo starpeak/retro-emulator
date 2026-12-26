@@ -321,7 +321,13 @@ export class EmulatorPanel {
   html, body { height: 100%; margin: 0; }
   /* Otherwise VS Code gives the body a margin of 20px on both sides. */
   body { padding: 0; display: flex; flex-direction: column; background: var(--vscode-editor-background); overflow: hidden; }
-  #app { flex: 1; min-height: 0; container-type: size; }
+  #app { position: relative; flex: 1; min-height: 0; container-type: size; }
+  #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; font: 13px var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editor-background, Canvas); text-align: center; }
+  #loading[hidden] { display: none; }
+  #loadingName { font-size: 1.3em; overflow-wrap: anywhere; }
+  #loadingComputer { color: var(--vscode-descriptionForeground); }
+  #progress { width: min(260px, 80%); height: 4px; margin-top: 8px; border-radius: 2px; overflow: hidden; background: var(--vscode-widget-border, rgba(128, 128, 128, .3)); }
+  #progress div { height: 100%; width: 0; background: var(--vscode-progressBar-background, #0e70c0); }
   #screens { display: flex; width: 100%; height: 100%; gap: 6px; }
   #screens canvas { flex: 1 1 0; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; outline: none; }
   #screens canvas[hidden] { display: none; }
@@ -381,7 +387,8 @@ export class EmulatorPanel {
 </style>
 </head>
 <body>
-<div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div></div>
+<div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div>
+  <div id="loading" hidden><div id="loadingName" role="status"></div><div id="loadingComputer"></div><div id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${text(t('Loading the program'))}"><div></div></div></div></div>
 <form id="settings" aria-label="${text(t('Settings'))}" hidden>
   <div class="fields" id="fields"></div>
   <div class="row" id="kickstart"><span id="rom"></span>

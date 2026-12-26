@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { canZorro3, CHOICE_KEYS } from './core/libretro/choices';
 import { AMIGA_ENTRIES, MACHINES, type Emulation } from './core/libretro/machines';
-import { isExecutableFile } from './debug/hunks';
+import { isExecutableFile } from './debug/symbols';
 import { t } from './l10n';
 
 export const MANIFEST = 'retro.json';

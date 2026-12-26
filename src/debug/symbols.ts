@@ -11,7 +11,7 @@ import { t } from '../l10n';
 import { M68000, MOS6502, type Cpu, type Size } from './cpu';
 import { dwarfSections, readDwarf, type DwarfInfo } from './dwarf';
 import { Program } from './frames';
-import { isExecutable, isExecutableFile, readHunks } from './hunks';
+import { isExecutable, readHunks, signatureOf } from './hunks';
 import type { Entries, Signature } from './protocol';
 
 export interface LineRange {
@@ -238,6 +238,16 @@ class RelocatableTable extends SymbolTable {
   }
 }
 
+export function isExecutableFile(file: string): boolean {
+  const start = new Uint8Array(32);
+  try {
+    const f = fs.openSync(file, 'r');
+    try { return isExecutable(start.subarray(0, fs.readSync(f, start))); } finally { fs.closeSync(f); }
+  } catch { // missing, or a folder
+    return false;
+  }
+}
+
 /** Looks for the symbol file of a program. */
 export function findSymbolFile(program: string): string | undefined {
   if (isExecutableFile(program)) return program;
@@ -338,8 +348,6 @@ function parse68000(text: string, resolve: (name: string) => string): SymbolTabl
   });
 }
 
-const SIGNATURE = 32;
-
 /** The hunks one after the other, as if they were loaded from address 0 on. */
 function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolTable {
   const hunks = readHunks(data);
@@ -355,14 +363,8 @@ function fromHunks(data: Uint8Array, resolve: (name: string) => string): SymbolT
   };
   let start = 0;
   hunks.forEach((hunk, i) => {
-    const { kind, size, relocations } = hunk;
-    let signature: Signature | undefined;
-    if (i === 0) { // execution starts here; the others may never be executed
-      const bytes = Uint8Array.from(hunk.bytes.subarray(0, SIGNATURE)); // no Buffer: VS Code does not pass it on to the tab as bytes
-      const mask = new Uint8Array(bytes.length).fill(0xff);
-      for (const r of relocations) mask.fill(0, Math.min(r.offset, SIGNATURE), Math.min(r.offset + r.size, SIGNATURE));
-      signature = { bytes, mask, hunks: hunks.map((h) => h.size) };
-    }
+    const { kind, size } = hunk;
+    const signature = i ? undefined : signatureOf(hunks); // execution starts in the first one; the others may never be executed
     image.sections.push({ name: `${kind} ${i}`, start, size, entry: start, signature });
 
     const offsets = [...new Set(hunk.labels.map(([, offset]) => offset))].sort((a, b) => a - b);
