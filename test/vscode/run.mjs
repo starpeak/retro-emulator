@@ -52,7 +52,7 @@ const result = await new Promise((resolve) => {
 });
 writeFileSync(join(profile, 'log'), log);
 rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-const lines = log.split(/\r?\n/).filter((l) => /^(ok|FAIL| {2}\S| {4}at )/.test(l));
+const lines = log.split(/\r?\n/).filter((l) => /^(ok|FAIL| {2}\S| {4}at .*debugger\.cjs)/.test(l));
 console.log(lines.join('\n'));
 const none = !lines.some((l) => l.startsWith('ok'));
 if (none) console.log(`No step has run${ONLY ? ` for ${ONLY}` : ''}. The end of the log:\n${log.slice(-4000)}`);
