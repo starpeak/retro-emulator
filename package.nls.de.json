@@ -21,5 +21,6 @@
   "command.chooseAutodocFolder": "Ordner mit Autodocs wählen …",
   "command.settings": "Einstellungen",
   "setting.defaultComputer": "Computer, der startet, wenn der Emulator ohne Programm geöffnet wird.",
-  "setting.sound": "Der Ton ist beim Start des Emulators an. Der Knopf im Tab schaltet ihn für den Moment um."
+  "setting.sound": "Der Ton ist beim Start des Emulators an. Der Knopf im Tab schaltet ihn für den Moment um.",
+  "setting.mcpAccess": "Der MCP-Server dieser Erweiterung darf den Emulator-Tab benutzen: Ein Sprachmodell sieht dann, was dort läuft, startet Programme, tippt und hält an. Nur Programme deines eigenen Benutzers auf diesem Rechner können sich verbinden."
 }

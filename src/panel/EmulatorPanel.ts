@@ -6,6 +6,7 @@ import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import { computerFor, machineName, type Computer, type Emulation } from '../core/libretro/machines';
 import { missingMessage, romsFor } from '../roms';
 import { installRoms } from '../romsCommand';
+import type { LiveInfo, LiveRequest, LiveState } from '../live/protocol';
 import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
@@ -36,6 +37,10 @@ export class EmulatorPanel {
   /** Program -> settings from the tab that are not in the retro.json, and what was there when they were made. */
   private static readonly trials = new Map<string, { emulation: Emulation; instead: string }>();
   private file: string | undefined;
+  private configuration: string | undefined;
+  /** Sessions of the debugger of VS Code in this tab. */
+  readonly sessions = new Set<object>();
+  get debugging(): boolean { return this.sessions.size > 0; }
   /** what runs, if there is no program */
   private computer: Computer | undefined;
 
@@ -214,6 +219,7 @@ export class EmulatorPanel {
     if (found && found.program !== file.fsPath) file = vscode.Uri.file(found.program);
     const { program: _p, symbols: _s, build: _b, configuration: chosen, configurations = [], ...saved } = found?.manifest ?? {};
     this.file = local ? file.fsPath : undefined;
+    this.configuration = chosen;
     this.computer = undefined;
     const trial = this.file === undefined ? undefined : EmulatorPanel.trials.get(this.file);
     const unsaved = trial !== undefined && trial.instead === EmulatorPanel.savedFor(this.file!, chosen);
@@ -242,7 +248,7 @@ export class EmulatorPanel {
   }
 
   private startComputer(computer: Computer, restore: boolean): void {
-    this.file = undefined;
+    this.file = this.configuration = undefined;
     this.computer = computer;
     const system = systemFor(computer);
     this.post(system ? { type: 'boot', computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
@@ -310,10 +316,23 @@ export class EmulatorPanel {
 
   /** Request to the DebugController in the webview. */
   debug(request: DebugRequest): Promise<unknown> {
+    return this.call((id) => ({ type: 'debug', id, request }));
+  }
+
+  /** Request of the MCP server. */
+  live(request: LiveRequest): Promise<unknown> {
+    return this.call((id) => ({ type: 'live', id, request }));
+  }
+
+  async info(): Promise<LiveInfo> {
+    return { ...(await this.live({ op: 'info' })) as LiveState, file: this.file, configuration: this.configuration, debugging: this.debugging };
+  }
+
+  private call(message: (id: number) => HostMessage): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const id = this.nextCall++;
       this.calls.set(id, { resolve, reject });
-      this.post({ type: 'debug', id, request });
+      this.post(message(id));
     });
   }
 

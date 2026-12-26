@@ -357,6 +357,13 @@
           "order": 2,
           "markdownDescription": "%setting.sound%"
         },
+        "retroEmulator.mcpAccess": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "order": 5,
+          "markdownDescription": "%setting.mcpAccess%"
+        },
         "retroEmulator.kickstartFolder": {
           "type": "string",
           "default": "",

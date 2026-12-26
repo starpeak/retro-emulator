@@ -2,6 +2,7 @@
 
 import type { Computer, Emulation } from '../core/libretro/machines';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
+import type { LiveRequest } from '../live/protocol';
 
 /** name: the ROM that runs, undefined: AROS */
 export interface KickstartInfo { name?: string; folder?: string }
@@ -15,7 +16,11 @@ export type HostMessage =
   | { type: 'reset' }
   | { type: 'pause'; paused: boolean }
   | { type: 'fullscreen'; on: boolean }
-  | { type: 'debug'; id: number; request: DebugRequest };
+  | { type: 'debug'; id: number; request: DebugRequest }
+  /** From a language model through the MCP server; the answer is a debugResult, too. */
+  | { type: 'live'; id: number; request: LiveRequest }
+  /** An MCP server uses the tab. */
+  | { type: 'connected'; on: boolean };
 
 export type WebviewMessage =
   | { type: 'ready' }

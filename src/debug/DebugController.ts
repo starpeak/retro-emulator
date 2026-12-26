@@ -43,6 +43,7 @@ export class DebugController {
   private awaited: { program: Signature; frames: number; limit: number; reached: boolean } | null = null;
   /** Halted at the entry of a part until whoever has the symbols has placed its breakpoints: 'told', then 'located'. */
   private locating: 'told' | 'located' | null = null;
+  private hold = true;
   /** Data breakpoints take effect at this address of a newly loaded program. */
   private start: number | undefined;
   /** Program is loading: data breakpoints are off. */
@@ -121,7 +122,7 @@ export class DebugController {
   private sectionReached(pc: number): void {
     const index = this.core!.sectionFound();
     this.sectionsLeft.delete(index);
-    this.locating = 'told';
+    this.locating = this.hold ? 'told' : 'located';
     this.emit({ event: 'section', index, entries: this.entriesOf(this.sections[index], pc) });
   }
 
@@ -190,9 +191,11 @@ export class DebugController {
       case 'breakpoints': return this.setBreakpoints(req.list, req.entry, req.data, req.start);
       case 'sections':
         this.sections = req.signatures;
+        this.hold = req.hold ?? true;
         this.lookForSections();
         if (!req.running || !this.core?.canDebug) return;
         return this.sections.map((s) => this.findEntries(s));
+      case 'find': return req.signatures.map((s) => (this.core?.canDebug ? this.findEntries(s) : null));
       case 'basic': return this.setBasic(req.program);
       case 'located':
         if (this.locating) this.locating = 'located';
@@ -341,6 +344,8 @@ export class DebugController {
     this.script = this.pending = this.steps = null;
     this.failedLine = undefined;
   }
+
+  get knowsBasic(): boolean { return this.basic !== null; }
 
   pause(): void {
     if (this.stopped) return;

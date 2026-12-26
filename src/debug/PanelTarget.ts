@@ -7,7 +7,7 @@ export class PanelTarget implements DebugTarget {
   private readonly subscriptions: vscode.Disposable[] = [];
   private loading = false;
 
-  constructor(private readonly panel: EmulatorPanel) {}
+  constructor(private readonly panel: EmulatorPanel) { panel.sessions.add(this); }
 
   request(req: DebugRequest): Promise<unknown> {
     return this.panel.debug(req);
@@ -34,6 +34,7 @@ export class PanelTarget implements DebugTarget {
   }
 
   dispose(): void {
+    this.panel.sessions.delete(this); // VS Code may dispose twice
     for (const s of this.subscriptions.splice(0)) s.dispose();
   }
 }

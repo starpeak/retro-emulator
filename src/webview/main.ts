@@ -10,7 +10,9 @@ import { isExecutable, readHunks, signatureOf } from '../debug/hunks';
 import { Keyboard } from '../input/Keyboard';
 import { gamepadState, joystickKey } from '../input/joystick';
 import { setBundle, t } from '../l10n';
+import { LiveControl } from '../live/LiveControl';
 import type { DebugRequest } from '../debug/protocol';
+import type { LiveRequest } from '../live/protocol';
 import type { HostMessage, KickstartInfo, WebviewMessage, WebviewState } from '../panel/messages';
 import { AudioOutput } from './AudioOutput';
 import { Settings } from './settings';
@@ -45,6 +47,7 @@ const audio = new AudioOutput(root.dataset.worklet!, (message) => vscode.postMes
 // When the debugger stops, the computer stands still as with pause; the two states are separate.
 const debug = new DebugController((event) => {
   vscode.postMessage({ type: 'debugEvent', event });
+  live.event(event);
   if (event.event === 'log' || event.event === 'script') return;
   audio.reset();
   updatePauseButton();
@@ -54,6 +57,11 @@ const debug = new DebugController((event) => {
   void saveState();
 });
 let keyboard = new Keyboard(() => {});
+/** For the MCP server. */
+const live: LiveControl = new LiveControl(debug, {
+  core: () => (running ? core : null), keyboard: () => keyboard, paused: () => paused, setPaused: (value) => setPaused(value), loading: () => core !== null && isLoading(core),
+});
+let connected = false;
 
 /** Every core script defines createCore; load the one for this machine once. */
 const cores = new Map<string, Promise<CoreFactory>>();
@@ -118,6 +126,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     keyboard = new Keyboard((k, down) => next.key(k, down), computer);
     currentComputer = computer;
     debug.setCore(next, awaited);
+    live.started();
     currentFile = content?.file;
     const { configurations = [] } = content ?? {};
     byId('configurationLabel').hidden = configurations.length < 2;
@@ -256,6 +265,7 @@ function runFrame(): boolean {
   framesRun++;
   if (debug.runFrame()) return false;
   keyboard.frame();
+  live.frame();
   return true;
 }
 
@@ -264,11 +274,11 @@ function tick(now: number): void {
   advance(now);
 }
 
-// When the source covers the tab, requestAnimationFrame rests. While debugging the program must run on.
+// When the source covers the tab, requestAnimationFrame rests. While debugging, or if a model waits, the program must run on.
 // Chromium then throttles timers to one call per second, so catch up with the whole gap.
 setInterval(() => {
   const now = performance.now();
-  if (debug.attached && now - lastTime > 100) advance(now, 1.5);
+  if ((debug.attached || live.busy) && now - lastTime > 100) advance(now, 1.5);
 }, 50);
 
 /** catchUp: at most this many seconds may be caught up, otherwise four frames. */
@@ -295,6 +305,7 @@ function advance(now: number, catchUp = 0): void {
   if (framesRun !== before) {
     draw(core);
     const pcm = core.takeAudio();
+    live.sound(pcm);
     if (speed !== 0 && !loading) audio.push(pcm); // silent at maximum speed
   }
 }
@@ -402,8 +413,8 @@ function updatePauseButton(): void {
 }
 
 function togglePause(): void {
-  if (!debug.attached || !core) setPaused(!paused);
-  else if (debug.stopped) debug.resume();
+  if (debug.stopped) debug.resume(); // also without a debugger: a model has halted it
+  else if (!debug.attached || !core) { setPaused(!paused); if (paused) live.userPaused(); }
   else debug.pause();
 }
 
@@ -457,6 +468,7 @@ setInterval(() => {
   measuredFrames = framesRun;
   if (!running || !core) return;
   const parts = [title, debug.stopped ? t('stopped in the debugger, raster line {0}', core.readRegisters().rasterLine) : paused ? t('paused') : isLoading(core) ? t('loading …') : `${Math.round((fps / core.av.fps) * 100)} %`];
+  if (connected) parts.push('MCP');
   const s = audio.stats;
   if (audio.running && s && !paused && speed !== 0) {
     parts.push(t('Sound buffer {0} ms', Math.round(s.fill * 1000)));
@@ -474,8 +486,8 @@ function pollGamepads(): void {
   try { pads = navigator.getGamepads().filter((p) => p?.connected); } catch { /* blocked in this environment */ }
   const main = joystickPort() || 2;
   const other = main === 2 ? 1 : 2;
-  core?.joystick(main, (joystickPort() ? joyKeys : 0) | (pads[0] ? gamepadState(pads[0]) : 0));
-  core?.joystick(other, pads[1] ? gamepadState(pads[1]) : 0);
+  core?.joystick(main, (joystickPort() ? joyKeys : 0) | (pads[0] ? gamepadState(pads[0]) : 0) | live.joystick(main));
+  core?.joystick(other, (pads[1] ? gamepadState(pads[1]) : 0) | live.joystick(other));
 }
 
 function releaseInputs(): void {
@@ -601,6 +613,13 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
     case 'debug':
       handleDebug(msg.id, msg.request);
       break;
+    case 'live':
+      void handleLive(msg.id, msg.request);
+      break;
+    case 'connected':
+      connected = msg.on;
+      if (!connected) live.release();
+      break;
     case 'pause':
       setPaused(msg.paused);
       void saveState();
@@ -617,6 +636,16 @@ function handleDebug(id: number, request: DebugRequest): void {
       if (core) debug.pause();
     }
     updatePauseButton();
+    vscode.postMessage({ type: 'debugResult', id, result });
+  } catch (e) {
+    vscode.postMessage({ type: 'debugResult', id, error: (e as Error).message });
+  }
+}
+
+async function handleLive(id: number, request: LiveRequest): Promise<void> {
+  try {
+    const result = await live.handle(request);
+    if (core && request.op === 'load') draw(core); // also while halted
     vscode.postMessage({ type: 'debugResult', id, result });
   } catch (e) {
     vscode.postMessage({ type: 'debugResult', id, error: (e as Error).message });

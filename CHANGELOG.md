@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The MCP server can use the computer in the emulator tab: see what runs there, start programs, type, set breakpoints and step while you watch. The setting `retroEmulator.mcpAccess` turns it off.
+
 ## 0.0.2
 
 - `build` in the `retro.json` can use `$KICKASS` and `$AMIGA_INCLUDE` on Windows too.

@@ -368,7 +368,17 @@ the SYS line; without one, shortly after the start).
 A computer without a window for language models: choose one, start a program, let it run, type, use joystick and mouse, read
 the screen as text or picture, set breakpoints and logpoints, step, read and change memory and
 registers, save and restore the state, run test files. The computer is halted between calls, so results do not depend on
-how fast the model answers. It is separate from the one in the tab.
+how fast the model answers.
+
+It can also use the computer in the emulator tab, so that you watch or play along: ask for it ("look at what is running in my
+emulator tab", "start the demo in the tab"). The tool `tab` attaches to what is running there, `start` with `tab: true` starts a
+program there. All other tools then work on it, with these differences:
+
+- It runs in real time and goes on between calls, until you or the model halt it. The toolbar of the tab shows "MCP".
+- While you debug with F5, the model can look, step and evaluate, but it cannot change your breakpoints.
+- Its own breakpoints are gone when you start another program, or when it disconnects.
+- The model finds the window of VS Code with the folder it was started in, otherwise the one opened last.
+- Only programs of your own user on this computer can connect. The setting `retroEmulator.mcpAccess` turns it off.
 
 `start` also takes a `.bas`, and builds it in memory if the `.prg` next to it is older or missing. Breakpoints are then numbers of lines, `step`
 goes line by line, and the answers have the variables, which `set_variable` changes. More on this [above](#basic).
@@ -386,6 +396,7 @@ absolute path to this repo:
 - `src/headless/` computer without a window, for tests and MCP server
 - `src/test/` test files, test explorer, command line
 - `src/mcp/` MCP server
+- `src/live/` its way into the emulator tab
 - `media/cores/` built WASM cores (not checked in)
 - `wasm/` cores as submodules, build, our own exports
 - `l10n/`, `package.nls.*.json` translations

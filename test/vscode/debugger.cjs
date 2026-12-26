@@ -471,6 +471,61 @@ exports.run = async () => {
       await launch('c64/demo-bas/demo.prg');
     });
 
+    await test('MCP server: attaches to the tab, starts a program there, breakpoint, the user sees it; not over the breakpoints of the user', async () => {
+      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const { spawn } = require('child_process');
+      const child = spawn(process.execPath, [path.join(__dirname, '../../out/mcp/server.js')], { cwd: demo, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+      const waiting = new Map();
+      let id = 0, rest = '';
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        const parts = (rest + d).split('\n');
+        rest = parts.pop();
+        for (const m of parts.map((x) => JSON.parse(x))) { waiting.get(m.id)(m.result); waiting.delete(m.id); }
+      });
+      const call = async (name, args = {}, error = false) => {
+        const r = await new Promise((ok) => { waiting.set(++id, ok); child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })}\n`); });
+        assert.equal(Boolean(r.isError), error, `${name}: ${r.content[0].text}`);
+        return r.content[0].text ?? r.content[0];
+      };
+      const tab = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label === 'Retro Emulator');
+      try {
+        EmulatorPanel.active.boot({ machine: 'c64' });
+        await until('attached to the new computer', async () => /BASIC on a C64/.test(await call('tab', { action: 'attach' }).catch(() => '')));
+        await call('run', { frames: 200 });
+        await call('type', { text: 'print 6*7\n' });
+        assert.match(await call('screen_text'), /\| 42 /);
+        const picture = await call('screenshot', { scale: 1 });
+        assert.ok(picture.data.length > 1000);
+        assert.match(await call('start', { tab: true, program: path.join(demo, 'demo.prg') }), /Symbols: demo\.dbg/);
+        await call('breakpoints', { list: [{ at: `demo.asm:${lineAfter('nextRow') + 1}` }] });
+        assert.match(await call('run', { frames: 500 }), /Stopped at breakpoint[^]*nextRow/);
+        assert.match(await call('step'), /Step done/);
+        // Behind another tab it runs on while somebody waits.
+        await call('breakpoints', { list: [] });
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(demo, 'retro.json')), { viewColumn: tab().group.viewColumn, preview: false });
+        await until('tab hidden', () => !tab().isActive);
+        const from = Date.now();
+        assert.match(await call('run', { frames: 100 }), /No stop after 100 frames/);
+        assert.ok(Date.now() - from < 8000, `${Date.now() - from} ms`);
+        // The user debugs: the model may look, but the breakpoints stay.
+        events.length = 0;
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'C64', program: path.join(demo, 'demo.prg'), stopOnEntry: true }));
+        await event('stopped');
+        assert.match(await call('tab', { action: 'attach' }), /The user is debugging it[^]*PC \$/);
+        assert.match(await call('breakpoints', { list: [] }, true), /user is debugging/);
+        events.length = 0;
+        assert.match(await call('step', { instruction: true }), /Step done/);
+        assert.equal((await event('stopped')).reason, 'step');
+        await stop();
+        await call('tab', { action: 'release' });
+        await call('state', {}, true);
+      } finally {
+        child.kill();
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'retro.json'));
+        if (session()) await stop();
+      }
+    });
+
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;

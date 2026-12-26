@@ -9,6 +9,7 @@ import { EmulatorPanel } from './panel/EmulatorPanel';
 import { installRoms } from './romsCommand';
 import { setBundle, t } from './l10n';
 import { MANIFEST, programFor } from './manifest';
+import { registerLive } from './live/register';
 import { registerTests } from './test/explorer';
 import { registerToolchain } from './toolchainCommand';
 import type { WebviewState } from './panel/messages';
@@ -21,6 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerBuild(context);
   registerDebugger(context);
   registerTests(context);
+  registerLive(context);
   registerToolchain(context);
   registerCppIncludes(context);
   context.subscriptions.push(...registerAmigaHover());

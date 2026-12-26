@@ -151,8 +151,8 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
         env:
           ONLY: F5 on the source file|Interface|Values|Steps|Hidden|without source|Restart|Test explorer|cursor
-      - name: All computers, BASIC, fullscreen
+      - name: All computers, BASIC, MCP server, fullscreen
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
         env:
-          ONLY: Data|C128|VIC-20|BASIC. F5|Amiga|without a program|Fullscreen
+          ONLY: Data|C128|VIC-20|BASIC. F5|Amiga|without a program|MCP|Fullscreen

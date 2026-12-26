@@ -21,5 +21,6 @@
   "command.chooseAutodocFolder": "Choose Folder with Autodocs …",
   "command.settings": "Settings",
   "setting.defaultComputer": "Computer that starts when the emulator is opened without a program.",
-  "setting.sound": "Sound is on when the emulator starts. The button in the tab switches it for the moment."
+  "setting.sound": "Sound is on when the emulator starts. The button in the tab switches it for the moment.",
+  "setting.mcpAccess": "The MCP server of this extension may use the emulator tab: a language model then sees what runs there, starts programs, types and halts it. Only programs of your own user on this computer can connect."
 }

@@ -37,4 +37,4 @@ VS Code.
 - The server reads every program and symbol file the model names, with the rights of the user.
 - It builds only BASIC, in memory and without writing a file. It never runs the `build` command of a `retro.json`; a folder that
   a model opens is not trusted.
-- Follow-up: access to the live tab, if watching turns out to matter; the Amiga.
+- Follow-up: the Amiga is done; access to the live tab came with [ADR-EMU-0015](0015-mcp-server-can-use-the-computer-in-the-tab.md).

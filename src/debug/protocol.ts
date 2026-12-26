@@ -50,10 +50,12 @@ export type DebugRequest =
   /**
    * The operating system decides where the parts of the program are. As soon as the CPU gets to one of them, the event
    * 'section' follows and the computer waits for 'located'. running: look for them in memory, too; answer: the entries
-   * as in the event, or null.
+   * as in the event, or null. hold: false does not wait.
    */
-  | { op: 'sections'; signatures: Signature[]; running?: boolean }
+  | { op: 'sections'; signatures: Signature[]; running?: boolean; hold?: boolean }
   | { op: 'located' }
+  /** Where they are in memory now, without waiting for them. Answer: (Entries | null)[] */
+  | { op: 'find'; signatures: Signature[] }
   /** A program in BASIC from the next one on: breakpoints within its text mean the statement there. */
   | { op: 'basic'; program: BasicProgram | null }
   | { op: 'continue' }

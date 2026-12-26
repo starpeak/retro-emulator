@@ -2,20 +2,19 @@
 // depend on the clock.
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { LibretroCore } from '../core/libretro/LibretroCore';
-import { computerFor, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind } from '../core/libretro/machines';
+import { LibretroCore, type Columns, type Picture } from '../core/libretro/LibretroCore';
+import { computerFor, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { coreOptions } from '../core/libretro/coreOptions';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { entryPoint } from '../debug/DebugSession';
 import { basicProgram, BasicTable, conditionsFromBasic } from '../debug/basicProgram';
-import { BasicVariables } from '../debug/basicVariables';
-import type { LineRange } from '../debug/symbols';
 import type { MemoryAccess } from '../core/EmulatorCore';
-import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugState, DisassembledCode, Entries, StepMode, StopCause } from '../debug/protocol';
-import { evaluateExpression, parseExpression, type Expr, type Scope } from '../debug/expression';
-import { find, isScalar, load, numberOf, show, type Cell } from '../debug/ctypes';
-import type { Level } from '../debug/frames';
+import type { Cpu } from '../debug/cpu';
+import { Inspector, type Breakpoints } from '../debug/Inspector';
+import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugRequest, DebugState, DisassembledCode, Entries, StepMode, StopCause } from '../debug/protocol';
+import { evaluateExpression, parseExpression, type Expr } from '../debug/expression';
+import type { RunResult } from '../live/protocol';
 import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { Keyboard } from '../input/Keyboard';
 import { KEY_FRAMES, parseKeys, unknownCharacter } from '../input/typing';
@@ -30,20 +29,9 @@ const LOAD_LIMIT = 5000; // frames; a big program from a real drive takes a whil
 const START_FRAMES = 25;
 const STEP_LIMIT = 1000;
 
-export interface RunResult {
-  frames: number;
-  /** missing if the requested time passed without a stop */
-  stop?: StopCause;
-  /** reason 'data': the access that stopped it */
-  access?: MemoryAccess;
-  log: string[];
-  /** loudest sample, 0 to 1 */
-  peak: number;
-}
+export type { RunResult };
 
-export interface Breakpoints { list: BreakpointSpec[]; data: DataBreakpointSpec[] }
-
-export class Machine {
+export class Machine extends Inspector {
   private stop: StopCause | undefined;
   private access: MemoryAccess | undefined;
   private log: string[] = [];
@@ -61,13 +49,13 @@ export class Machine {
   private readonly snapshots = new Map<string, { data: Uint8Array; basicSp: number }>();
   /** What to do while the operating system loads the program, see start. */
   private loading: { entry: boolean | 'try'; breakpoints?: () => Breakpoints; error?: Error } | undefined;
-  symbols = new SymbolTable();
   symbolFile: string | undefined;
   program: string | undefined;
   /** the variant of the retro.json that runs */
   configuration: string | undefined;
 
   private constructor(readonly core: LibretroCore) {
+    super();
     this.symbols = new SymbolTable([], [], { cpu: core.cpu });
   }
 
@@ -173,7 +161,8 @@ export class Machine {
   }
 
   step(mode: StepMode, instruction: boolean): RunResult {
-    const basic = this.basicLines()?.[0].line;
+    const place = this.symbols instanceof BasicTable ? this.state().basic?.[0] : undefined;
+    const basic = place && (this.symbols as BasicTable).lineOf(place);
     const line = instruction ? undefined : basic ?? this.symbols.lineAt(this.state().registers.pc);
     this.stop = this.access = undefined;
     this.controller.handle({ op: 'step', mode, range: line && [line.start, line.end], code: line && this.symbols.code(), basic: line !== undefined && line === basic });
@@ -194,69 +183,24 @@ export class Machine {
     return this.controller.handle({ op: 'state' }) as DebugState;
   }
 
-  // --- Programs in BASIC
+  // --- For the tools of the MCP server, which can also use the computer in the tab
 
-  /** undefined: no program in BASIC with its source */
-  get basic(): BasicVariables | undefined {
-    return this.symbols instanceof BasicTable ? new BasicVariables(this.symbols, (r) => this.controller.handle(r)) : undefined;
-  }
+  get cpu(): Cpu { return this.core.cpu; }
+  get fps(): number { return this.core.av.fps; }
+  get canDebug(): boolean { return this.core.canDebug; }
+  get shown(): Columns[] { return this.core.shown; }
+  get chips(): VideoChip[] { return this.core.chips; }
+  /** It only runs within a call. */
+  readonly halted = true;
+  refresh(): void { /* nobody else uses it */ }
 
-  /** The current line and the GOSUBs that led there; undefined: no program in BASIC is running. */
-  basicLines(): { name: string; line?: LineRange }[] | undefined {
-    const { symbols } = this;
-    return symbols instanceof BasicTable ? this.state().basic?.map((p) => ({ name: symbols.nameOf(p), line: symbols.lineOf(p) })) : undefined;
-  }
+  request(r: DebugRequest): unknown { return this.controller.handle(r); }
+  pictures(): Picture[] { return this.core.shown.map((of) => this.core.picture(of)).filter((p) => p !== undefined); }
 
-  // --- Programs in C
-
-  private readonly read = (addr: number, len: number): Promise<Uint8Array> =>
-    Promise.resolve(len <= 0 || addr + len > this.core.cpu.memory ? new Uint8Array(Math.max(0, len)) : this.core.readMemory(addr, len));
-
-  /** The call list as the source has it; undefined: no program in C. */
-  async levels(): Promise<{ addr: number; level?: Level }[] | undefined> {
-    const { program } = this.symbols;
-    if (!program) return undefined;
-    const { registers, calls } = this.state();
-    return (await program.walk(registers, calls, this.read)).flatMap(({ addr, frame }): { addr: number; level?: Level }[] =>
-      (frame ? program.levels(frame, this.symbols.lineAt(addr)).map((level) => ({ addr, level })) : [{ addr }]));
-  }
-
-  locals({ variables, frame }: Level): Promise<{ name: string; type: string; value: string }[]> {
-    return Promise.all(variables.map(async (v) => ({ name: v.name, type: v.type.name, value: await show(await this.symbols.program!.locate(v, frame, this.read), this.read) })));
-  }
-
-  private readonly named = (level: Level | undefined) => async (name: string): Promise<Cell | undefined> => {
-    const { program } = this.symbols;
-    const local = level?.variables.find((v) => v.name === name);
-    const global = program?.globals.get(name);
-    return local ? program!.locate(local, level!.frame, this.read) : global && { type: global.type, at: global.addr };
-  };
-
-  /** A variable or a part of one; undefined: the text is something else. */
-  async cValue(text: string): Promise<{ type: string; value: string } | undefined> {
-    const levels = await this.levels();
-    const cell = levels && !/^\s*\d/.test(text) ? await find(text, this.named(levels[0].level), this.read) : undefined;
-    return cell && { type: cell.type.name, value: await show(cell, this.read) };
-  }
-
-  /** Values of the names of C in an expression. */
-  async cNumbers(text: string): Promise<Map<string, Expr>> {
-    const out = new Map<string, Expr>();
-    const levels = await this.levels();
-    if (!levels) return out;
-    const name = this.named(levels[0].level);
-    for (const [word] of text.matchAll(/(?<![\w$.])[a-z_]\w*/gi)) {
-      const cell = await name(word);
-      const bytes = cell && isScalar(cell.type) && cell.type.kind !== 'float' ? await load(cell, this.read) : undefined;
-      if (bytes) out.set(word, { t: 'num', v: numberOf(cell!.type, bytes) });
-    }
-    return out;
-  }
-
-  /** What an expression can use at an address. */
-  private scopeAt(addr: number): Scope {
-    const { labels, constants, cpu, program } = this.symbols;
-    return { labels, constants, cpu, values: program?.formulas(addr) };
+  moveMouse(dx: number, dy: number, buttons: number, frames: number): RunResult {
+    for (let i = 0; i < frames; i++) { this.mouse(dx / frames, dy / frames, buttons); this.run(1); }
+    this.mouse(0, 0, 0);
+    return this.run(5);
   }
 
   evaluate(text: string, values?: ReadonlyMap<string, Expr>): number {
