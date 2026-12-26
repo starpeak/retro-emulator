@@ -365,10 +365,6 @@ absolute path to this repo:
 
     { "mcpServers": { "retro-emulator": { "command": "node", "args": ["/path/to/retro-emulator/out/mcp/server.js"] } } }
 
-## Open before a release
-
-- The package needs the address of the public repository, because the GPL asks for the source of the cores
-
 ## Development
 
     git submodule update --init --depth 1

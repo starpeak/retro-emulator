@@ -11,7 +11,7 @@ The code of this project is under the GNU General Public License, version 2 or l
 | Codicons (`out/webview/codicon.*`) | CC BY 4.0 | <https://github.com/microsoft/vscode-codicons> |
 
 PUAE contains further libraries under their own free licenses (7-Zip, libchdr, zlib, zstd, libmpeg2, libretro-common), see `deps` in
-its source. The exact versions are the submodules in `wasm/`, our changes are in `wasm/patches/` and `wasm/frontend/`, and
+its source. The source of everything built from this project is at <https://github.com/starpeak/retro-emulator>. The exact versions are the submodules in `wasm/`, our changes are in `wasm/patches/` and `wasm/frontend/`, and
 `wasm/build.sh` builds the cores from them.
 
 The extension contains no ROMs of Commodore. The user installs them from elsewhere; they are under the copyright of Commodore and
