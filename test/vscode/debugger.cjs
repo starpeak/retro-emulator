@@ -283,6 +283,25 @@ exports.run = async () => {
         assert.deepEqual(scopes.map((s) => s.name), ['Registers', 'Symbols', chip].map((s, i) => (vscode.env.language === 'de' ? ['Register', 'Symbole', chip][i] : s)));
         await stop();
       }
+      // Atari BASIC: F5 on the source builds the program.
+      const file = vscode.Uri.file(path.join(examples, 'atari/demo-bas/demo.bas'));
+      fs.rmSync(file.fsPath.replace('.bas', '.sav'), { force: true });
+      const source = await vscode.workspace.openTextDocument(file);
+      await vscode.window.showTextDocument(source, vscode.ViewColumn.One);
+      const row = source.getText().split('\n').findIndex((l) => l.startsWith('610 '));
+      const stop610 = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(row, 0)));
+      events.length = 0;
+      vscode.debug.addBreakpoints([stop610]);
+      try {
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Atari BASIC' }));
+        assert.equal((await event('stopped', 30000)).reason, 'breakpoint');
+        const frames = await top();
+        assert.deepEqual([frames.length, frames[0].line, frames[0].source.path], [2, row + 1, file.fsPath]);
+        assert.equal((await session().customRequest('evaluate', { expression: 't$(1,5)', frameId: 1 })).result, '"ATARI"');
+      } finally {
+        vscode.debug.removeBreakpoints([stop610]);
+        if (session()) await stop();
+      }
       EmulatorPanel.active.boot({ machine: 'c16' });
       await sleep(2500);
       events.length = 0;

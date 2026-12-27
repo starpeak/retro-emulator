@@ -6,7 +6,7 @@ import type { MemoryAccess, Registers } from '../core/EmulatorCore';
 import { sized } from './cpu';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
-import { basicPlaces, isReady, numberIn, statementAt } from './interpreter';
+import { basicPlaces, digits, isReady, located, markOf, NOWHERE, numberIn, statementAt, unlocated } from './interpreter';
 import type { BasicProgram, BreakpointSpec, CallFrame, DataBreakpointSpec, DebugEvent, DebugRequest, DebugState, Entries, Signature, StepMode, StopCause } from './protocol';
 
 /** Single steps per frame before the caller gets control again. */
@@ -58,7 +58,7 @@ export class DebugController {
   private dropped = 0;
   private entry: number | undefined;
   private basic: BasicProgram | null = null;
-  /** The stack pointer at the last statement of BASIC: above it are its GOSUBs and loops. */
+  /** markOf() at the last statement of BASIC. */
   basicSp = 0xff;
   private goal: Goal | null = null;
   private steps: ScriptStep[] | null = null;
@@ -87,7 +87,7 @@ export class DebugController {
       if (core.canDebug) core.setBreakpoint(b.addr);
     }
     if (this.entry !== undefined && core.canDebug) core.setBreakpoint(this.entry);
-    if (this.basic && core.canDebug) core.setBreakpoint(this.basic.interpreter.statement);
+    if (this.basic && core.canDebug) this.setBasic({ ...this.basic, interpreter: unlocated(this.basic.interpreter) });
     this.basicSp = 0xff;
     for (const b of [...this.data, ...this.copper.values()]) b.hits = 0;
     this.copperAt = undefined;
@@ -256,6 +256,7 @@ export class DebugController {
       this.sectionLocated();
       if (this.stopped) return true;
     }
+    if (this.basic?.interpreter.statement === NOWHERE) this.setBasic(this.basic); // the ROM may have appeared
     if (this.script?.isParked) {
       this.script.proceed();
       if (this.stopped) return true;
@@ -372,10 +373,11 @@ export class DebugController {
 
   private setBasic(program: BasicProgram | null): void {
     const old = this.basic?.interpreter.statement;
-    this.basic = program;
+    this.basic = program && this.core?.canDebug ? { ...program, interpreter: located(this.core, program.interpreter) } : program;
     if (!this.core?.canDebug) return;
     if (old !== undefined && !this.wanted(old)) this.core.clearBreakpoint(old);
-    if (program) this.core.setBreakpoint(program.interpreter.statement);
+    const { statement } = this.basic?.interpreter ?? {};
+    if (statement !== undefined && statement !== NOWHERE) this.core.setBreakpoint(statement);
   }
 
   /** The interpreter begins a statement. Outside of the program it is a command that somebody typed. */
@@ -384,7 +386,7 @@ export class DebugController {
     const text = statementAt(core!, basic!);
     if (text === undefined) return false;
     if (this.loading && text === basic!.first) this.dataReady();
-    this.basicSp = core!.readRegisters().sp;
+    this.basicSp = markOf(core!, basic!);
     if (text === this.entry) {
       this.entry = undefined;
       if (!this.pending) { this.stop('entry'); return true; }
@@ -550,7 +552,7 @@ export class DebugController {
     if (!b.log) return true;
     if (this.logged.length >= LOG_LIMIT) this.dropped++;
     else {
-      const show = (v: number) => (this.basic ? String(Number(v.toPrecision(9))) : v < 0 ? String(v) : sized(v, v > 0xff ? 2 : 1));
+      const show = (v: number) => (this.basic ? digits(this.basic.interpreter, v) : v < 0 ? String(v) : sized(v, v > 0xff ? 2 : 1));
       this.logged.push({ addr: access?.pc ?? b.addr, text: b.log.map((p) => (typeof p === 'string' ? p : show(value(p)))).join('') });
     }
     return false;

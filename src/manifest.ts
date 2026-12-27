@@ -1,6 +1,7 @@
 // retro.json in the folder of a program: which computer it needs. Schema: schemas/retro.schema.json.
 import * as fs from 'fs';
 import * as path from 'path';
+import { programOf } from './basic';
 import { canExpand, canZorro3, CHOICE_KEYS } from './core/libretro/choices';
 import { AMIGA_ENTRIES, MACHINES, type Emulation, type MachineKind } from './core/libretro/machines';
 import { romRoles } from './core/libretro/romRoles';
@@ -190,9 +191,10 @@ export function resolveProgram(file: string, configuration?: string): { program:
 
 /** The built program for a source file: from the manifest, otherwise the one with the same name. */
 export function programFor(file: string, configuration?: string): string | undefined {
-  if (/\.(prg|d64|crt|adf|xex|atr)$/i.test(file) || isExecutableFile(file)) return file;
-  const program = readManifest(path.dirname(file), configuration)?.program;
+  if (/\.(prg|d64|crt|adf|xex|atr|sav)$/i.test(file) || isExecutableFile(file)) return file;
+  const { program, machine } = readManifest(path.dirname(file), configuration) ?? {};
   if (program || path.basename(file) === MANIFEST) return program;
+  if (machine === 'atari' && /\.bas$/i.test(file)) return programOf(file, machine);
   const built = ['.prg', '.xex', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
   return built.find((f) => fs.existsSync(f) && (/\.(prg|xex|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
 }

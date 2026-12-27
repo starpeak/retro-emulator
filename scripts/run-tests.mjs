@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const folder = join(dirname(fileURLToPath(import.meta.url)), '..', 'test');
 const LIMIT = 5 * 60_000;
-const HELPERS = ['fake-vscode', 'webview-server'];
+const HELPERS = ['debug-client', 'fake-vscode', 'webview-server'];
 const wanted = process.argv.slice(2);
 const names = readdirSync(folder).filter((f) => f.endsWith('.cjs')).map((f) => f.slice(0, -4)).filter((n) => !HELPERS.includes(n) && (!wanted.length || wanted.includes(n)));
 if (!names.length) { console.error('No such test.'); process.exit(1); }

@@ -2,37 +2,41 @@
 import { t } from '../l10n';
 import { fromBasic, type BasicTable } from './basicProgram';
 import { parseExpression, parseNumber, type Expr } from './expression';
-import { areaOf, elementOf, floatFrom, fromPetscii, indexText, integerFrom, numberBytes, shortName, SIZE, variablesIn, type Variable } from './interpreter';
+import { digits, elementOf, indexText, memoryOf, named, numberBytes, numberFrom, pointersOf, romOf, textFrom, textPlace, variablesIn, withRom, type Interpreter, type Variable } from './interpreter';
 import type { DebugRequest } from './protocol';
 
 const MEMORY = 0x10000;
 
-const asText = (value: number) => String(Number(value.toPrecision(9))); // what the ROM shows at most
-
 export class BasicVariables {
-  constructor(private readonly table: BasicTable, private readonly request: (r: DebugRequest) => unknown) {}
+  interpreter: Interpreter;
 
-  private read = async (addr: number, len: number): Promise<Uint8Array> => (await this.request({ op: 'read', addr, len, bank: this.table.interpreter.bank })) as Uint8Array;
+  constructor(private readonly table: BasicTable, private readonly request: (r: DebugRequest) => unknown) { this.interpreter = table.interpreter; }
+
+  private read = async (addr: number, len: number): Promise<Uint8Array> => (await this.request({ op: 'read', addr, len, bank: this.interpreter.bank })) as Uint8Array;
 
   async all(): Promise<Variable[]> {
-    const { variables } = this.table.interpreter;
-    const area = areaOf((await this.request({ op: 'read', addr: variables, len: 6 })) as Uint8Array);
-    const len = area.end - area.start;
-    return len > 0 && area.end <= MEMORY ? variablesIn(await this.read(area.start, len), area) : [];
+    const pointers = (await this.request({ op: 'read', ...pointersOf(this.interpreter) })) as Uint8Array;
+    const { addr, len } = memoryOf(this.interpreter, pointers);
+    if (len <= 0 || addr + len > MEMORY) return [];
+    const memory = await this.read(addr, len);
+    const found = variablesIn(this.interpreter, memory, pointers);
+    const rom = romOf(this.interpreter, found);
+    if (!rom) return found;
+    this.interpreter = withRom(this.interpreter, (await this.request({ op: 'read', ...rom })) as Uint8Array);
+    return variablesIn(this.interpreter, memory, pointers);
   }
 
-  async value({ kind, at }: Pick<Variable, 'kind' | 'at'>): Promise<string> {
-    const bytes = await this.read(at, SIZE[kind]);
-    if (kind === 'integer') return String(integerFrom(bytes));
-    if (kind === 'number') return asText(floatFrom(bytes));
-    const addr = bytes[1] | (bytes[2] << 8);
-    return `"${fromPetscii(bytes[0] ? await this.read(addr, Math.min(bytes[0], MEMORY - addr)) : new Uint8Array())}"`;
+  async value(v: Variable): Promise<string> {
+    const bytes = await this.read(v.at, v.size);
+    if (v.kind !== 'text') return digits(this.interpreter, numberFrom(this.interpreter, v.kind, bytes));
+    const { at, length } = textPlace(v, bytes);
+    return `"${textFrom(this.interpreter, length ? await this.read(at, Math.min(length, MEMORY - at)) : new Uint8Array())}"`;
   }
 
   /** The elements of an array with their values. */
   elements(v: Variable, start = 0, count = v.array!.count): Promise<{ name: string; value: string }[]> {
     return Promise.all(Array.from({ length: Math.min(count, v.array!.count - start) }, async (_, n) => ({
-      name: v.name + indexText(v.array!.sizes, start + n), value: await this.value({ kind: v.kind, at: v.at + (start + n) * SIZE[v.kind] }),
+      name: v.name + indexText(v.array!, start + n), value: await this.value({ ...v, at: v.at + (start + n) * v.size }),
     })));
   }
 
@@ -40,32 +44,32 @@ export class BasicVariables {
   async find(text: string): Promise<Variable | undefined> {
     const [, name, indices] = /^([a-z][a-z0-9]*[$%]?)\s*(?:\((.*)\))?$/i.exec(text.trim()) ?? [];
     if (!name) return undefined;
-    const found = (await this.all()).find((v) => v.name === shortName(name) && (v.array !== undefined) === (indices !== undefined));
+    const found = named(this.interpreter, await this.all(), name, indices !== undefined);
     if (!found) throw new Error(t('The variable {0} does not exist yet.', name));
     if (indices === undefined) return found;
-    const at = elementOf(found, (await this.compute(indices.split(','))).map(Math.floor));
-    if (at === undefined) throw new Error(t('There is no element {0}.', text.trim()));
-    return { name: text.trim(), kind: found.kind, at };
+    const element = elementOf(found, await this.compute(indices.split(',')));
+    if (!element) throw new Error(t('There is no element {0}.', text.trim()));
+    return { ...element, name: text.trim() };
   }
 
   private async compute(list: string[]): Promise<number[]> {
     const values = new Map<string, Expr>();
     const { labels, constants, cpu } = this.table;
-    return (await this.request({ op: 'evaluate', list: list.map((e) => { const text = fromBasic(e, values); return parseExpression(text, { labels, constants, cpu, values }); }) })) as number[];
+    return (await this.request({ op: 'evaluate', list: list.map((e) => { const text = fromBasic(e, values, this.interpreter); return parseExpression(text, { labels, constants, cpu, values }); }) })) as number[];
   }
 
   async evaluate(text: string): Promise<string> {
     const v = parseNumber(text) === undefined ? await this.find(text) : undefined;
-    return v ? this.value(v) : asText((await this.compute([text]))[0]);
+    return v ? this.value(v) : digits(this.interpreter, (await this.compute([text]))[0]);
   }
 
   async change(v: Variable, text: string): Promise<string> {
     const value = parseNumber(text) ?? (text.trim() ? Number(text) : NaN);
     if (v.kind === 'text' || v.array) throw new Error(t('{0} cannot be changed.', v.name));
     if (Number.isNaN(value)) throw new Error(t('Not a number: {0}', text));
-    const data = numberBytes(v.kind, value);
+    const data = numberBytes(this.interpreter, v.kind, value);
     if (!data) throw new Error(t('{0} does not fit into {1}.', text, v.name));
-    await this.request({ op: 'write', addr: v.at, data, bank: this.table.interpreter.bank });
+    await this.request({ op: 'write', addr: v.at, data, bank: this.interpreter.bank });
     return this.value(v);
   }
 }

@@ -1,7 +1,7 @@
 // Plays the steps of a test on the core, frame by frame. Runs next to the core (webview or headless) as
 // part of the DebugController, so that a test behaves the same in the test run and in the debugger.
 // No dependency on Node, VS Code or the DOM.
-import { assign, basicPlaces, gosub, numberIn, statementAt, textIn } from '../debug/interpreter';
+import { assign, basicPlaces, digits, gosub, markOf, numberIn, statementAt, textIn } from '../debug/interpreter';
 import type { BasicProgram } from '../debug/protocol';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import { MACHINES, machineName } from '../core/libretro/machines';
@@ -43,8 +43,8 @@ interface Wait {
   addrs: ReadonlySet<number>;
   /** only at this stack depth: the return of a call, not a visit of the same address */
   sp?: number;
-  /** addrs are statements of BASIC. depth: only with this many GOSUBs open. begin: at the next statement, whichever it is, start the call. */
-  basic?: { depth?: number; begin?: () => void };
+  /** addrs are statements of BASIC. depth: only with this many GOSUBs open. begin: at the next statement, whichever it is, start the call. at: what the call needs when the CPU is there. */
+  basic?: { depth?: number; begin?: () => void; at?: { addr: number; run: () => void } };
   /** After a frame: true ends the step, an exception fails the test. */
   frame(): boolean;
 }
@@ -130,6 +130,7 @@ export class Script {
 
   /** The CPU is at pc. True if the step ends here. */
   arrives(pc: number, sp: number): boolean {
+    if (this.wait?.basic?.at?.addr === pc) this.wait.basic.at.run();
     return Boolean(this.wait && !this.wait.basic && this.wait.addrs.has(pc) && (this.wait.sp === undefined || this.wait.sp === sp));
   }
 
@@ -258,11 +259,10 @@ export class Script {
     const { core } = this;
     const basic = this.basic!;
     const begin = () => {
-      const { sp } = core.readRegisters();
       const text = statementAt(core, basic)!;
-      const depth = basicPlaces(core, basic, sp)!.length - 1;
-      core.writeRegister('sp', gosub(core, basic, sp, target));
-      this.wait = { addrs: new Set([text]), basic: { depth }, frame };
+      const depth = basicPlaces(core, basic, markOf(core, basic))!.length - 1;
+      const at = gosub(core, basic, target);
+      this.wait = { addrs: new Set(at ? [text, at.addr] : [text]), basic: { depth, at }, frame };
       return this.wait;
     };
     return core.readRegisters().pc === basic.interpreter.statement && statementAt(core, basic) !== undefined ? begin() : { addrs: NONE, basic: { begin }, frame };
@@ -300,7 +300,7 @@ export class Script {
   }
 
   /** Numbers of BASIC have no use for hexadecimal. */
-  private show(v: number): string { return this.basic ? String(Number(v.toPrecision(9))) : show(v); }
+  private show(v: number): string { return this.basic ? digits(this.basic.interpreter, v) : show(v); }
 
   private value(e: Expr): number {
     const regs = this.core.readRegisters();

@@ -1,0 +1,33 @@
+// Tests of demo.bas, in the test explorer or with: node out/test/cli.js examples/atari/demo-bas/demo.c64test
+program demo.sav
+
+test "picture, notes and players are there when the main loop begins"
+  run to 510 within 1500 frames
+  expect screen contains "MOVES THE LARGE BALL"
+  expect t$ == "ATARI BASIC"
+  expect high(0) = 144 and bass(15) = 0
+  expect x = 120 and a = 60
+
+test "the joystick moves the large ball, but not out of the picture"
+  run to 510 within 1500 frames
+  joystick right for 100 frames
+  expect x > 120
+  set x = 189
+  joystick right for 20 frames
+  expect x = 190
+
+test "the colours begin again after the last hue"
+  run to 510 within 1500 frames
+  set h = 15
+  call 700
+  expect h = 0
+  expect [$2c4] == 6
+
+test "the small ball turns round at the border"
+  run to 510 within 1500 frames
+  set a = 196
+  set d = 3
+  call 800
+  expect a = 199 and d = -3
+  call 800
+  expect a = 196

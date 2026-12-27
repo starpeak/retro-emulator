@@ -63,6 +63,7 @@ jobs:
             examples/**/*.prg
             examples/**/*.adf
             examples/**/*.xex
+            examples/**/*.sav
             examples/**/*.dbg
             examples/amiga/demo-c/demo
             examples/amiga/demo-vasm/demo
@@ -86,6 +87,7 @@ jobs:
             examples/**/*.prg
             examples/**/*.adf
             examples/**/*.xex
+            examples/**/*.sav
             examples/**/*.dbg
             examples/amiga/demo-c/demo
             examples/amiga/demo-vasm/demo
@@ -116,7 +118,7 @@ jobs:
         with:
           name: built
       - name: The programs are newer than their sources
-        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.sav' -o -name '*.dbg' -o -name demo \) -exec touch {} +
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -146,7 +148,7 @@ jobs:
         with:
           name: built
       - name: The programs are newer than their sources
-        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.dbg' -o -name demo \) -exec touch {} +
+        run: find examples -type f \( -name '*.prg' -o -name '*.adf' -o -name '*.xex' -o -name '*.sav' -o -name '*.dbg' -o -name demo \) -exec touch {} +
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}

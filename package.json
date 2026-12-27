@@ -131,19 +131,19 @@
       "explorer/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car|sav)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@90"
         },
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf|exe|xex|atr)$/i || resourceFilename == 'retro.json'",
+          "when": "resourceExtname =~ /^\\.(prg|d64|crt|adf|exe|xex|atr|sav)$/i || resourceFilename == 'retro.json'",
           "group": "navigation@91"
         }
       ],
       "editor/title/context": [
         {
           "command": "retroEmulator.run",
-          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car)$/i"
+          "when": "resourceExtname =~ /^\\.(prg|d64|t64|tap|crt|p00|adf|adz|dms|ipf|fdi|hdf|hdz|exe|xex|atr|atx|xfd|dcm|cas|car|sav)$/i"
         }
       ],
       "editor/title/run": [

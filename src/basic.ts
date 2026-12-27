@@ -1,10 +1,12 @@
-// Commodore BASIC from text to a program: keywords become tokens as in the editor of the computer, {names} control codes.
+// Commodore BASIC (that of Atari: atariBasic.ts) from text to a program: keywords become tokens as in the editor of the computer, {names} control codes.
 // Tables and notation come from petcat of VICE (GPL-2.0-or-later). Unlike petcat, but like the ROM: REM and DATA keep their
 // text, "?" is PRINT, and an abbreviation means the first keyword in the table (pO is POKE).
-import type { Computer } from './core/libretro/machines';
+import { ATARI_LOMEM, atariVariablesInLine, tokenizeAtari } from './atariBasic';
+import type { Computer, MachineKind } from './core/libretro/machines';
 import { t } from './l10n';
 
-export type Version = '2' | '3.5' | '4' | '7';
+type Commodore = '2' | '3.5' | '4' | '7';
+export type Version = Commodore | 'atari';
 export interface Dialect { version: Version; address: number }
 export interface Mistake { line: number; message: string }
 
@@ -21,7 +23,7 @@ const CE = ['', '', ...'pot bump pen rsppos rsprite rspcolor xor rwindow pointer
 const FE = ['', '', ...`bank filter play tempo movspr sprite sprcolor rreg envelope sleep catalog dopen append dclose bsave bload
   record concat dverify dclear sprsav collision begin bend window boot width sprdef quit stash`.split(/\s+/), '', 'fetch', '', 'swap', 'off', 'fast', 'slow'];
 const table = (words: string[], ...before: number[]) => words.map((word, i) => ({ word, bytes: before.length ? [...before, i] : [0x80 + i] })).filter((k) => k.word);
-const KEYWORDS: Record<Version, { word: string; bytes: number[] }[]> = {
+const KEYWORDS: Record<Commodore, { word: string; bytes: number[] }[]> = {
   2: table(V2), 4: table([...V2, ...V4]), 3.5: table([...V2, ...V35]),
   7: [...table(FE, 0xfe), ...table(CE, 0xce), ...table([...V2, ...V35.map((w) => (w === 'rlum' ? '' : w))])],
 };
@@ -43,11 +45,13 @@ const TED_CODES: Record<string, number> = { dblu: 0x1f, flon: 0x82, flof: 0x84, 
 const SIGNS: Record<string, number> = { '~': 0xff, π: 0xff, '£': 0x5c, '↑': 0x5e, '←': 0x5f };
 const LONGEST = 250; // the editor of the computer cannot link longer lines
 const HIGHEST = 63999;
+const HIGHEST_ATARI = 32767;
 
 /** Which BASIC the computer has and where its programs begin. */
 export function dialectOf({ machine, model, ramExpansion }: Computer): Dialect | undefined {
   switch (machine) {
-    case 'amiga': case 'atari': return undefined;
+    case 'amiga': return undefined;
+    case 'atari': return { version: 'atari', address: ATARI_LOMEM };
     case 'c128': return { version: '7', address: 0x1c01 };
     case 'c16': case 'c116': case 'plus4': return { version: '3.5', address: 0x1001 };
     case 'pet': return { version: /^(2001|30)/.test(model ?? '') ? '2' : '4', address: 0x0401 };
@@ -57,6 +61,11 @@ export function dialectOf({ machine, model, ramExpansion }: Computer): Dialect |
 }
 
 /** Not a BASIC program that is already in tokens, or something else with this extension. */
+/** What we call the program that is built from demo.bas. */
+export const programOf = (source: string, machine?: MachineKind): string => source.replace(/\.bas$/i, machine === 'atari' ? '.sav' : '.prg');
+/** The other way round; undefined if it cannot be from BASIC. */
+export const sourceOf = (program: string): string | undefined => (/\.(prg|sav)$/i.test(program) ? program.replace(/\.\w+$/, '.bas') : undefined);
+
 export const isText = (data: Uint8Array) => !data.some((b) => b < 0x20 && b !== 9 && b !== 10 && b !== 13);
 
 export function tokenize(source: string, { version, address }: Dialect): { program: Uint8Array; mistakes: Mistake[] } {
@@ -64,6 +73,8 @@ export function tokenize(source: string, { version, address }: Dialect): { progr
   const out = [address & 255, address >> 8];
   // Listings are often in capital letters throughout; otherwise these are the shifted characters.
   const capitals = !/[a-z]/.test(source.replace(/\{[^}]*\}/g, ''));
+  const highest = version === 'atari' ? HIGHEST_ATARI : HIGHEST;
+  const atari: Parameters<typeof tokenizeAtari>[0][number][] = [];
   const seen = new Set<number>();
   let last = -1;
   source.replace(/^\ufeff/, '').split(/\r?\n|\r/).forEach((text, i) => {
@@ -72,22 +83,24 @@ export function tokenize(source: string, { version, address }: Dialect): { progr
     const [, digits, rest] = /^\s*(\d*)\s*(.*)$/.exec(text)!;
     if (!digits) return mistake(t('The line has no number.'));
     const number = Number(digits);
-    if (number > HIGHEST) return mistake(t('The highest line number is {0}.', HIGHEST));
+    if (number > highest) return mistake(t('The highest line number is {0}.', highest));
     if (seen.has(number)) return mistake(t('Line {0} exists twice.', number));
     if (number < last) return mistake(t('Line {0} has to be before line {1}.', number, last));
     seen.add(number);
     last = number;
     if (!rest) return;
+    if (version === 'atari') { atari.push({ row: i + 1, number, text: rest }); return; }
     const line = lineOf(capitals ? rest.replace(/\{[^}]*\}|[A-Z]/g, (s) => (s[0] === '{' ? s : s.toLowerCase())) : rest, version, mistake);
     if (line.length > LONGEST) return mistake(t('The line is too long: {0} bytes, at most {1}.', line.length, LONGEST));
     const next = address + out.length - 2 + line.length + 5;
     out.push(next & 255, next >> 8, number & 255, number >> 8, ...line, 0);
   });
+  if (version === 'atari') return { program: tokenizeAtari(atari, mistakes), mistakes: mistakes.sort((a, b) => a.line - b.line) };
   out.push(0, 0);
   return { program: Uint8Array.from(out), mistakes };
 }
 
-function lineOf(text: string, version: Version, mistake: (message: string) => void): number[] {
+function lineOf(text: string, version: Commodore, mistake: (message: string) => void): number[] {
   const line: number[] = [];
   let quoted = false, data = false;
   for (let i = 0; i < text.length;) {
@@ -125,6 +138,7 @@ function lineOf(text: string, version: Version, mistake: (message: string) => vo
 interface Keyword { bytes: number[]; length: number }
 /** The variables in a line of the source, with their places: for the values behind it and on hover. */
 export function variablesInLine(source: string, version: Version): { name: string; at: number; array: boolean }[] {
+  if (version === 'atari') return atariVariablesInLine(source);
   const text = /[a-z]/.test(source.replace(/"[^"]*"?|\{[^}]*\}/g, '')) ? source : source.toLowerCase();
   const out: { name: string; at: number; array: boolean }[] = [];
   let quoted = false, data = false, fn = false;
@@ -150,7 +164,7 @@ export function variablesInLine(source: string, version: Version): { name: strin
   return out;
 }
 
-function keywordAt(text: string, at: number, version: Version): Keyword | undefined {
+function keywordAt(text: string, at: number, version: Commodore): Keyword | undefined {
   if (text[at] === '?') return { bytes: [PRINT], length: 1 };
   if (!/[a-z+\-*/^>=<↑]/.test(text[at])) return undefined;
   if (text[at] === '↑') return { bytes: [0x80 + V2.indexOf('^')], length: 1 };
@@ -172,7 +186,7 @@ function character(c: string): number | undefined {
 }
 
 /** What is between the braces: a name, $hex or a decimal number; "5 down" and "down*5" repeat it. */
-function controlCode(text: string, version: Version): number[] | undefined {
+function controlCode(text: string, version: Commodore): number[] | undefined {
   if (/^\d+$/.test(text)) return Number(text) < 256 ? [Number(text)] : undefined;
   let [, count, code] = /^(?:(\d+) ?)?(.+)$/.exec(text) ?? [];
   const after = /^(.+)\*(\d+)$/.exec(code ?? '');

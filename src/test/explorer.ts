@@ -12,6 +12,7 @@ import { TEST_EVENT } from '../debug/DebugSession';
 import { kickstartEnvironment } from '../panel/kickstart';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { parseTestFile } from './format';
+import { sourceOf as basicSource } from '../basic';
 import { describeFormatError, type TestEvent } from './runner';
 
 const PATTERN = '**/*.c64test';
@@ -26,8 +27,8 @@ export const onDidFinishRun = finished.event;
 
 /** What to watch for a program: the source if it is in BASIC, because the run builds it, otherwise the program. */
 function sourceOf(program: string | undefined): string | undefined {
-  const source = program?.replace(/\.prg$/i, '.bas');
-  return source !== program && fs.existsSync(source!) ? source : program;
+  const source = program && basicSource(program);
+  return source && fs.existsSync(source) ? source : program;
 }
 
 export function registerTests(context: vscode.ExtensionContext): void {
@@ -137,7 +138,7 @@ export function registerTests(context: vscode.ExtensionContext): void {
         void run(new vscode.TestRunRequest(include, request.exclude, profile, true), token);
       }, 300);
     };
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,bas,prg,d64,t64,tap,crt,p00,adf,xex,atr}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{c64test,bas,prg,d64,t64,tap,crt,p00,adf,xex,atr,sav}');
     watcher.onDidChange(changed);
     watcher.onDidCreate(changed);
     token.onCancellationRequested(() => { clearTimeout(timer); watcher.dispose(); });

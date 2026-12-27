@@ -24,7 +24,7 @@ async function handle(method: string, params: any): Promise<object> {
         protocolVersion: PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: { name: 'retro-emulator', version },
-        instructions: 'Emulator for C64, C128, VIC-20, C16, C116, Plus/4, PET and Amiga without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build. If the user talks about the emulator tab in VS Code, or wants to watch, use tab with action attach or start with tab: true.',
+        instructions: 'Emulator for C64, C128, VIC-20, C16, C116, Plus/4, PET, Amiga and Atari 400/800/XL/XE without a window, with a debugger. Begin with start, then run, screenshot or screen_text; to find bugs use breakpoints, step and evaluate. Call start again after a new build. If the user talks about the emulator tab in VS Code, or wants to watch, use tab with action attach or start with tab: true.',
       };
     case 'ping':
       return {};

@@ -37,6 +37,10 @@ The machine is one kind, `atari`, with the computers as models. The console 5200
 - The operating system for the 800 in that archive differs from the known dump of revision B (CRC-32 3e28a1fe instead of 0e86d61d). BASIC,
   our example and DOS 2.5 run with it. The known one is preferred if a folder has both.
 - Breakpoints, data breakpoints and steps are exact to the instruction and do not change the timing; `test/atari.cjs` compares both ways.
+- Atari BASIC is debugged by its lines like the BASIC of Commodore. The original and Altirra BASIC have the same tables in memory, but not the same code
+  and not the same stack; the debugger finds the loop of the statements in the ROM by its pattern and learns from it which one it is. Our
+  tokens are compared with those of both ROMs in `test/atari-basic.cjs`. The program is written as `SAVE` does it, and the core types `RUN "E:"`.
+  The patch corrects that for Altirra: its table of devices is searched, because the addresses in Atari800 belong to an older version.
 - A state saved while halted in the middle of a picture goes on with the start of one: the format of the core knows no place within it.
 - With a new version of the core, `antic.c` needs a look: a new call of the CPU has to get a number.
 - The chips are described from what was written last, because the CPU cannot read those registers.

@@ -1,12 +1,13 @@
 // The lines of a BASIC program for the debugger: which part of the text in memory belongs to which line of the source.
 import * as fs from 'fs';
 import * as path from 'path';
-import { isText } from '../basic';
+import { atariLines } from '../atariBasic';
+import { isText, sourceOf } from '../basic';
 import { isBasicStart, type Computer } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { parseConditions, type ConditionInput } from './conditions';
 import type { Expr } from './expression';
-import { floatBytes, floatFrom, interpreterOf, type Interpreter } from './interpreter';
+import { interpreterOf, rounded, type Interpreter } from './interpreter';
 import type { BasicProgram } from './protocol';
 import { SymbolTable, type LineRange } from './symbols';
 
@@ -47,48 +48,51 @@ export class BasicTable extends SymbolTable {
   }
 }
 
-/** The source next to a program: demo.bas for demo.prg. undefined if this is no program in BASIC with its source. */
+/** The source next to a program: demo.bas for demo.prg or demo.sav. undefined if this is no program in BASIC with its source. */
 export function basicProgram(program: string, data: Uint8Array, computer: Computer): BasicTable | undefined {
   const interpreter = interpreterOf(computer);
-  const file = program.replace(/\.prg$/i, '.bas');
-  if (!interpreter || file === program || data.length < 6 || !fs.existsSync(file)) return undefined;
-  const start = data[0] | (data[1] << 8);
+  const file = sourceOf(program);
+  if (!interpreter || !file || !fs.existsSync(file)) return undefined;
   const source = fs.readFileSync(file);
-  if (!isBasicStart(start) || !isText(source)) return undefined;
+  const found = interpreter.atari ? atariLines(data) : linesOf(data);
+  if (!found?.lines.length || !isText(source)) return undefined;
   const rows = new Map<number, number>();
   source.toString('utf8').split(/\r?\n|\r/).forEach((text, i) => {
     const number = /^\ufeff?\s*(\d+)/.exec(text)?.[1];
     if (number) rows.set(Number(number), i + 1);
   });
-  const ranges: LineRange[] = [];
-  const numbers: number[] = [];
-  const last = start + data.length - 3;
+  const { lines, first, last } = found;
+  const known = lines.filter(({ number }) => rows.has(number));
+  const ranges = known.map(({ number, start, end }): LineRange => ({ file: path.resolve(file), line: rows.get(number)!, start, end }));
+  return ranges.length ? new BasicTable(ranges, known.map((l) => l.number), { interpreter, first, last }) : undefined;
+}
+
+/** Lines of a program for Commodore: number, addresses of the text and of the 0 behind it. */
+function linesOf(data: Uint8Array): ReturnType<typeof atariLines> {
+  const start = data[0] | (data[1] << 8);
+  if (data.length < 6 || !isBasicStart(start)) return undefined;
+  const lines = [];
   for (let at = 2; at + 4 < data.length && (data[at] || data[at + 1]);) {
-    const number = data[at + 2] | (data[at + 3] << 8);
     const end = data.indexOf(0, at + 4);
     if (end < 0) break;
-    const line = rows.get(number);
-    if (line) {
-      ranges.push({ file: path.resolve(file), line, start: start + at + 2, end: start + end - 2 });
-      numbers.push(number);
-    }
+    lines.push({ number: data[at + 2] | (data[at + 3] << 8), start: start + at + 2, end: start + end - 2 });
     at = end + 1;
   }
-  return ranges.length ? new BasicTable(ranges, numbers, { interpreter, first: start + 4, last }) : undefined;
+  return { lines, first: start + 4, last: start + data.length - 3 };
 }
 
 const WORDS: Record<string, string> = { and: '&&', or: '||', not: '!', '=': '==', '<>': '!=', '><': '!=' };
 
 /** From an expression as in BASIC, i=5 and a%<>3, to the one of the debugger; values gets the variables in it. keep: names that are no variables. */
-export function fromBasic(text: string, values: Map<string, Expr>, keep: readonly string[] = []): string {
+export function fromBasic(text: string, values: Map<string, Expr>, interpreter: Interpreter, keep: readonly string[] = []): string {
   return text.replace(/\$[0-9a-f]+(?![a-z])|\d*\.\d+|\d+|w\[|[a-z][a-z0-9]*[$%]?|==|!=|<>|><|<=|>=|=|"[^"]*"/gi, (token) => {
     if (keep.includes(token)) return token;
     const word = WORDS[token.toLowerCase()];
     if (word) return word;
     if (/^"|\$$/.test(token)) throw new Error(t('Only numbers can be compared here: {0}', token));
-    if (/^\d*\./.test(token)) { // with the precision of BASIC, otherwise 0.1 is not 0.1
+    if (/^\d*\./.test(token)) {
       const name = `basic_n${token.replace('.', '_')}`;
-      values.set(name, { t: 'num', v: floatFrom(floatBytes(Number(token))!) });
+      values.set(name, { t: 'num', v: rounded(interpreter, Number(token)) });
       return name;
     }
     if (!/^[a-z]/i.test(token) || token.endsWith('[')) return token;
@@ -99,11 +103,11 @@ export function fromBasic(text: string, values: Map<string, Expr>, keep: readonl
 }
 
 /** Conditions of a breakpoint as BASIC writes them. */
-export function conditionsFromBasic(b: ConditionInput, { labels, cpu }: SymbolTable): ReturnType<typeof parseConditions> {
+export function conditionsFromBasic(b: ConditionInput, { labels, cpu, interpreter }: BasicTable): ReturnType<typeof parseConditions> {
   const values = new Map<string, Expr>();
   const input = {
-    condition: b.condition && fromBasic(b.condition, values), hitCondition: b.hitCondition,
-    logMessage: b.logMessage?.replace(/\{([^}]*)\}/g, (_, e: string) => `{${fromBasic(e, values)}}`),
+    condition: b.condition && fromBasic(b.condition, values, interpreter), hitCondition: b.hitCondition,
+    logMessage: b.logMessage?.replace(/\{([^}]*)\}/g, (_, e: string) => `{${fromBasic(e, values, interpreter)}}`),
   };
   return parseConditions(input, { labels, cpu, values });
 }

@@ -103,7 +103,7 @@ export const COMPUTERS: Computer[] = [
 /** File extensions of programs, by the kind of computer. */
 export const VICE_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
 export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz'];
-export const ATARI_FILES = ['xex', 'atr', 'atx', 'xfd', 'dcm', 'cas', 'car'];
+export const ATARI_FILES = ['xex', 'atr', 'atx', 'xfd', 'dcm', 'cas', 'car', 'sav'];
 
 /** Computers that can exchange programs. */
 export const familyOf = (machine: MachineKind): 'amiga' | 'atari' | 'commodore' => (machine === 'amiga' || machine === 'atari' ? machine : 'commodore');

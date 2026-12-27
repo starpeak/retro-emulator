@@ -10,6 +10,7 @@ wasm/build/
 examples/**/*.prg
 examples/**/*.adf
 examples/**/*.xex
+examples/**/*.sav
 examples/**/*.dbg
 examples/amiga/demo-c/demo
 examples/amiga/demo-vasm/demo

@@ -2,7 +2,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { dialectOf, isText, tokenize, type Dialect } from './basic';
+import { dialectOf, isText, programOf, sourceOf, tokenize, type Dialect } from './basic';
 import { computerFor, type Emulation } from './core/libretro/machines';
 import { MANIFEST, readManifest, resolveProgram } from './manifest';
 import { KICKASS } from './toolchain';
@@ -45,8 +45,9 @@ export function planFor(file: string, configuration?: string, /** beats the retr
     if (!manifest.program || path.relative(manifest.program, program) !== '') return undefined;
     return { folder, program, command, key: command, sources: () => sourcesIn(folder), run: (bin, signal, write) => runBuild(command, folder, bin, signal, write) };
   }
-  const source = program.replace(/\.prg$/i, '.bas');
-  const dialect = source !== program && fs.existsSync(source) ? dialectOf(computerFor(path.basename(program), undefined, { ...manifest, ...emulation })) : undefined;
+  const source = sourceOf(program);
+  if (!source || !fs.existsSync(source)) return undefined;
+  const dialect = dialectOf(computerFor(path.basename(program), undefined, { ...manifest, ...emulation }));
   if (!dialect || !isText(fs.readFileSync(source))) return undefined;
   return {
     folder: path.dirname(program), program, dialect, key: `basic ${dialect.version} ${dialect.address}`, sources: () => [source],
@@ -76,7 +77,7 @@ export function basicInMemory(program: string, configuration: string | undefined
 /** Which BASIC a source file is written in. */
 export function dialectFor(file: string): Dialect | undefined {
   try {
-    return dialectOf(computerFor(path.basename(file).replace(/\.bas$/i, '.prg'), undefined, readManifest(path.dirname(file))));
+    return dialectOf(computerFor(programOf(path.basename(file)), undefined, readManifest(path.dirname(file))));
   } catch { // a mistake in the retro.json is reported when the program starts
     return undefined;
   }

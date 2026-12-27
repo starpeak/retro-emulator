@@ -57,7 +57,7 @@ function forBasic(symbols: BasicTable): (s: Step) => ScriptStep {
   const parse = (text: string): Expr => {
     const values = new Map<string, Expr>();
     const { labels, cpu } = symbols;
-    return parseExpression(fromBasic(text, values, ['cycles']), { labels, cpu, values }, ['cycles']);
+    return parseExpression(fromBasic(text, values, symbols.interpreter, ['cycles']), { labels, cpu, values }, ['cycles']);
   };
   const lines = (text: string): number[] | undefined => {
     const line = symbols.addressOf(text);

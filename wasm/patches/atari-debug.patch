@@ -436,6 +436,37 @@ index 362f25e..551cf06 100644
  #define CPU_GenerateIRQ() (CPU_IRQ = 1)
  
  extern UWORD CPU_regPC;
+diff --git a/atari800/src/devices.c b/atari800/src/devices.c
+index c2ba5e6..9530ad0 100644
+--- a/atari800/src/devices.c
++++ b/atari800/src/devices.c
+@@ -2208,7 +2208,8 @@ static const UBYTE *basic_command_ptr = NULL;
+ 
+ static void Devices_IgnoreReady(void)
+ {
+-	if (ready_ptr != NULL && CPU_regA == *ready_ptr) {
++	/* Altirra BASIC writes "Ready" */
++	if (ready_ptr != NULL && (CPU_regA == *ready_ptr || CPU_regA == (*ready_ptr | 0x20))) {
+ 		ready_ptr++;
+ 		if (*ready_ptr == '\0') {
+ 			ready_ptr = NULL;
+@@ -2449,10 +2450,13 @@ int Devices_PatchOS(void)
+ 		break;
+ #if EMUOS_ALTIRRA
+ 	case SYSROM_ALTIRRA_800:
+-		addr = 0xefd4; /* labeled InitHandlerTable in OS sources */
+-		break;
+ 	case SYSROM_ALTIRRA_XL:
+-		addr = 0xee90; /* labeled InitHandlerTable in OS sources */
++		/* labeled InitHandlerTable in OS sources; it moves with every version */
++		for (addr = 0xe000; addr < 0xff00; addr++)
++			if (MEMORY_dGetByte(addr) == 'P' && MEMORY_dGetWord(addr + 1) == 0xe430 && MEMORY_dGetByte(addr + 3) == 'C')
++				break;
++		if (addr == 0xff00)
++			return FALSE;
+ 		break;
+ #endif /* EMUOS_ALTIRRA */
+ 	default:
 diff --git a/atari800/src/memory.c b/atari800/src/memory.c
 index 3f9dae4..e4d839e 100644
 --- a/atari800/src/memory.c

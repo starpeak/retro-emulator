@@ -724,7 +724,7 @@ export class DebugSession {
     const all = (await variables?.all()) ?? [];
     const values: Record<string, string> = {};
     for (const name of names) {
-      const v = all.find((x) => !x.array && x.name === shortName(name));
+      const v = all.find((x) => !x.array && x.name === shortName(variables!.interpreter, name));
       if (v) values[name] = await variables!.value(v);
     }
     return values;

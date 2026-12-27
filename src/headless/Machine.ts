@@ -5,6 +5,7 @@ import * as path from 'path';
 import { LibretroCore, type Columns, type Picture } from '../core/libretro/LibretroCore';
 import { computerFor, familyOf, machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { coreOptions } from '../core/libretro/coreOptions';
+import { isSaved } from '../atariBasic';
 import { DebugController } from '../debug/DebugController';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { programEntry } from '../debug/DebugSession';
@@ -104,7 +105,7 @@ export class Machine extends Inspector {
     let started = false;
     let ready = 0;
     const boot = BOOT_FRAMES[computer.machine] ?? OTHER_BOOT_FRAMES;
-    const autostart = data !== undefined && (familyOf(computer.machine) === 'commodore' || /\.xex$/i.test(name!)); // the others start disks by themselves
+    const autostart = data !== undefined && (familyOf(computer.machine) === 'commodore' || /\.xex$/i.test(name!) || isSaved(data)); // the others start disks by themselves
     const result = m.advance(autostart || parts.length ? LOAD_LIMIT : boot, (frame) => {
       if (parts.length) {
         if (m.loading?.error) throw m.loading.error;

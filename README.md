@@ -34,7 +34,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ
-  or a plain executable, for the Atari XEX, ATR, ATX, XFD, DCM, CAS and CAR.
+  or a plain executable, for the Atari XEX, ATR, ATX, XFD, DCM, CAS, CAR and SAV, a program from `SAVE` of Atari BASIC.
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
@@ -145,6 +145,7 @@ that in memory.
 (BASIC 2, 3.5, 4 or 7). It is text with line numbers in small letters, or in capitals throughout; `{clr}`, `{5 down}` and
 `{$93}` are control codes, with the names that `petcat` uses. Capital letters among small ones are shifted ones, so abbreviations
 such as `pO` work. Lines that start with `;` are left out. Mistakes in numbers and control codes appear in the source.
+For the Atari, `demo.bas` becomes `demo.sav`: see [there](#atari).
 
 **Several configurations**, to support more than one computer or to compare them:
 
@@ -261,14 +262,14 @@ given with `symbols`:
 
 ### BASIC
 
-F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, VIC-20, C16, C116, Plus/4, C128 and PET.
+F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, VIC-20, C16, C116, Plus/4, C128, PET and Atari.
 
 - Breakpoints on lines, steps over, into and out of `GOSUB`, and the call list shows the open ones. A loop within one line is one step.
 - The variables view has the variables of the program with their arrays; numbers can be changed, texts not. Their values are also at
-  the end of the lines and on hover. As in the ROM, only the first two letters of a name count.
+  the end of the lines and on hover. As in the ROM of Commodore, only the first two letters of a name count.
 - Watch, conditions and logpoints take numbers and elements as BASIC writes them: `i=5 and a(i,2)<>0`, `x is {x*2}`. Texts can be
   shown, but only tests can compare them.
-- It needs the `.bas` next to the `.prg`, and no symbol file. `"request": "attach"` does not know the lines; [tests](#testing-programs) and the
+- It needs the `.bas` next to the `.prg` or `.sav`, and no symbol file. `"request": "attach"` does not know the lines; [tests](#testing-programs) and the
   [MCP server](#mcp-server) do.
 
 ### Amiga
@@ -338,10 +339,15 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   MCP server they are `{OPTION}`, `{SELECT}`, `{START}`, `{F5}`, `{HELP}` and `{BREAK}`.
 - **Programs:** a XEX starts at its run address, disks and cassettes boot by themselves. BASIC is off then, as with OPTION held while
   switching on; without a program there is the BASIC prompt.
+- **Atari BASIC:** with `"machine": "atari"` in the `retro.json`, F5 on `demo.bas` builds `demo.sav`, starts and debugs it as in [BASIC](#basic), with
+  the original BASIC and Altirra. The text is as `LIST` shows it. Lower case is allowed, `;` in front leaves a line out, and characters without a key are
+  written as `{clear}`, `{up}`, `{3 down}`, `{esc}`, `{ctrl-a}`, `{heart}` or `{$7d}`; `{inv}` and `{norm}` go around inverse ones. What the ROM would
+  answer with an error when typing appears as a mistake in the source: a missing comma, a text in place of a number, `READ A(1)`. Watch and tests also
+  know parts of texts, `t$(2,3)`. `set` in a test changes only variables that the program has.
 - **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows display list,
   modes, colours, players and voices as they were last written, which the CPU itself cannot read. How to write a XEX with KickAssembler: see the
   [example](examples/atari/demo-asm/demo.asm).
-- **Not there:** the console 5200, `.bas` files for Atari BASIC, more memory for 400 and 800, a second to fourth drive.
+- **Not there:** the console 5200, more memory for 400 and 800, a second to fourth drive.
 
 ## Examples
 
@@ -359,6 +365,7 @@ To try one, open its source file and press F5; the first time that builds the pr
 | [examples/pet/demo-asm](examples/pet/demo-asm/demo.asm) | CBM 8032: plasma in 80 columns, melody on the CB2 line; with tests |
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
 | [examples/atari/demo-asm](examples/atari/demo-asm/demo.asm) | plasma in the 16 hues of the GTIA, four players, a title with a colour per line, fine scroller, three voices; runs on a 400 with 16 KB, too; with tests |
+| [examples/atari/demo-bas](examples/atari/demo-bas/demo.bas) | Atari BASIC: a fan whose colours wander, two players, melody and bass, joystick; with tests |
 | [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
 | [examples/amiga/demo-vasm](examples/amiga/demo-vasm/demo.asm) | program for the shell, by vasm: 14 balls by the blitter, sky and moving reflection by the copper, three voices |
 | [examples/amiga/demo-c](examples/amiga/demo-c/demo.c) | the same in C, by gcc: 180 points turn and change from torus to sphere to cube, copper bars, music in an interrupt |
@@ -413,7 +420,7 @@ the SYS line; without one, shortly after the start).
 - Amiga: a test starts at the first instruction of the last `section`; registers are `d0` to `d7`, `a0` to `a7`, `pc`,
   `sr`, `usp` and `ssp`: `call add d0=5`. There is no text screen to compare. While the program has not taken over the
   computer yet, `cycles` includes the interrupts of the system.
-- <a id="tests-of-a-basic-program"></a>**Tests of a BASIC program** name the `.prg` as usual; without it, or if the `.bas` next to it is newer, that is built in memory.
+- <a id="tests-of-a-basic-program"></a>**Tests of a BASIC program** name the `.prg` as usual, on the Atari the `.sav`; without it, or if the `.bas` next to it is newer, that is built in memory.
   Places are numbers of lines: `run to 100`, and `call 200` is a `GOSUB 200`, at the next statement of the program.
   `set score = 3` and `set n%(2) = 3` change variables and add missing ones, so that a subroutine can be tested alone; arrays
   must have been dimensioned. Conditions are written as in BASIC (`x=3 and a(i,2)>0`), and texts can be compared with a

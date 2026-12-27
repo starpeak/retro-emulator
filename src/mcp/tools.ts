@@ -71,7 +71,7 @@ test "name"
   type "run\\n" | joystick 2 up fire for 10 frames
   expect ([addr] & 15) == 1 | expect cycles < 200 | expect bytes addr == 1 2 $ff | expect screen contains "text" | expect screen lacks "text"
 Every test starts with the program loaded, before its first instruction.
-A BASIC program with its .bas next to it (program game.prg; the .prg need not exist): call 200 does GOSUB 200, run to 100 goes to line 100, set score = 3 | set n%(2) = 3 sets variables, expect score == 3 | expect a(i,2) > 0 | expect t$ == "hello". All names are variables, there are no registers.`;
+A BASIC program with its .bas next to it (program game.prg, on the Atari game.sav; the file need not exist): call 200 does GOSUB 200, run to 100 goes to line 100, set score = 3 | set n%(2) = 3 sets variables, expect score == 3 | expect a(i,2) > 0 | expect t$ == "hello". All names are variables, there are no registers.`;
 
 export function createTools(cores: Cores): Record<string, Tool> {
   let machine: Machine | TabMachine | undefined;
@@ -260,7 +260,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     start: {
       description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET, Amiga or Atari 400/800/XL/XE without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer; for Atari BASIC the retro.json next to it says "machine": "atari"), XEX, ATR, SAV (Atari BASIC, from SAVE), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program. A BASIC program without one is debugged by its lines if its .bas is next to it: breakpoints at line numbers, step per line, variables in evaluate.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },

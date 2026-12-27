@@ -1,0 +1,7 @@
+{
+  "machine": "atari",
+  "model": "800XL",
+  "program": "demo.sav",
+  "video": "pal",
+  "joystick": 1
+}
