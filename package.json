@@ -115,6 +115,12 @@
         "icon": "$(list-selection)"
       },
       {
+        "command": "retroEmulator.displayList",
+        "title": "%command.displayList%",
+        "category": "Retro Emulator",
+        "icon": "$(list-selection)"
+      },
+      {
         "command": "retroEmulator.blits",
         "title": "%command.blits%",
         "category": "Retro Emulator",
@@ -170,6 +176,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "retroEmulator.displayList",
+          "when": "activeWebviewPanelId == 'retroEmulator' && retroEmulator.atari",
+          "group": "navigation@1"
+        },
+        {
           "command": "retroEmulator.fullscreen",
           "when": "activeWebviewPanelId == 'retroEmulator'",
           "group": "navigation"
@@ -185,6 +196,16 @@
         "filenames": [
           "Copper list",
           "Copperliste"
+        ]
+      },
+      {
+        "id": "displaylist",
+        "aliases": [
+          "Display List"
+        ],
+        "filenames": [
+          "Display list",
+          "Display-List"
         ]
       },
       {
@@ -233,6 +254,9 @@
     "breakpoints": [
       {
         "language": "copperlist"
+      },
+      {
+        "language": "displaylist"
       },
       {
         "language": "blitlist"

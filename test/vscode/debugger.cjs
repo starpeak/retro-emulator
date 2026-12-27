@@ -272,6 +272,33 @@ exports.run = async () => {
 
     await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
       const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      /** The display list of the running demo: a document that follows the debugger, with a breakpoint in it. */
+      const displayList = async () => {
+        await session().customRequest('continue', { threadId: 1 });
+        await sleep(1000); // until the demo shows its own list
+        events.length = 0;
+        await session().customRequest('pause', { threadId: 1 });
+        await event('stopped');
+        await vscode.commands.executeCommand('retroEmulator.displayList');
+        const list = vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'retro-display-list').document;
+        await until('display list', () => shownText(list) && /\$2C02 .*BLANK DLI[^]*  JVB \$2C00/.test(list.getText()));
+        assert.equal(list.languageId, 'displaylist');
+        const row = list.getText().split('\n').findIndex((l) => l.includes('$2C02 '));
+        const inList = new vscode.SourceBreakpoint(new vscode.Location(list.uri, new vscode.Position(row, 0)));
+        const answered = () => replies.filter((m) => m.command === 'setBreakpoints').at(-1)?.body.breakpoints;
+        replies.length = 0;
+        vscode.debug.addBreakpoints([inList]);
+        try {
+          await until('breakpoint in the display list', () => answered()?.[0]?.verified);
+          events.length = 0;
+          await session().customRequest('continue', { threadId: 1 });
+          assert.match((await event('stopped', 15000)).text, /\$2C02  .*BLANK DLI/);
+          await until('mark at the breakpoint', () => shownText(list) && list.getText().split('\n')[row].startsWith('>'));
+        } finally {
+          vscode.debug.removeBreakpoints([inList]);
+        }
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      };
       for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC'], ['atari', 'ANTIC/GTIA']]) {
         events.length = 0;
         const folder = path.join(examples, machine, 'demo-asm');
@@ -281,6 +308,7 @@ exports.run = async () => {
         assert.equal(frame.source.path, path.join(folder, 'demo.asm'));
         const { scopes } = await session().customRequest('scopes', { frameId: frame.id });
         assert.deepEqual(scopes.map((s) => s.name), ['Registers', 'Symbols', chip].map((s, i) => (vscode.env.language === 'de' ? ['Register', 'Symbole', chip][i] : s)));
+        if (machine === 'atari') await displayList();
         await stop();
       }
       // Atari BASIC: F5 on the source builds the program.

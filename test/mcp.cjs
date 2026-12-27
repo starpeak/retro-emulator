@@ -187,6 +187,8 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.match(await call('screen_text', {}), /\|\*{4} CBM BASIC V2 \*{4}\|/); // 22 columns
     await fails('copper', {}, /Only the Amiga/);
     await fails('blitter', {}, /Only the Amiga/);
+    await fails('display_list', {}, /Only the Atari/);
+    await fails('breakpoints', { list: [{ at: '$1000', on: 'antic' }] }, /only the Atari has ANTIC/);
     await fails('breakpoints', { list: [{ at: '$1000', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
     await call('joystick', { press: ['fire'] });
@@ -196,6 +198,13 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('joystick', { press: ['fire'] }, /The PET 4032 has no joystick port/);
     assert.match(await call('start', { program: path.join(root, 'examples', 'plus4', 'demo-asm', 'retro.json') }), /demo\.prg started on a Plus\/4/);
     assert.match(await call('video', {}), /^TED\n/);
+    await call('start', { program: path.join(root, 'examples', 'atari', 'demo-asm', 'retro.json') });
+    assert.match(await call('display_list', { count: 5 }), /^Display list \$2C00:\n[^]*\$2C02  F0 +24  BLANK DLI +; 8 lines, interrupt in line 31\n.*MODE 7 LMS \$28C0[^]*Lines 0 to 4 of 153/);
+    await fails('display_list', { from: 5000 }, /the list has 153 lines/);
+    await fails('breakpoints', { list: [{ at: '$2C02', on: 'copper' }] }, /only the Amiga has a copper/);
+    assert.equal(await call('breakpoints', { list: [{ at: '$2C02', on: 'antic' }] }), 'Set:\n  display list at $2C02');
+    assert.match(await call('run', { frames: 5 }), /^Stopped in the display list after \d frames[^]*\nANTIC begins with \$2C02  line 24: BLANK DLI/);
+    assert.match(await call('display_list', { count: 4 }), /\n> \$2C02 /);
     await fails('start', { machine: 'spectrum' }, /must be one of c64, scpu64, c128, vic20/);
     await fails('start', { machine: 'c64', model: 'A1200' }, /the C64 has C64, C64C, SX-64/);
     assert.match(await call('start', { model: 'A1200' }), /Kickstart started on an Amiga 1200\. No symbol file/);

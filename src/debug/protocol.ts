@@ -44,7 +44,7 @@ export type DebugRequest =
   | { op: 'detach' }
   /**
    * entry: one-time stop at the program start; null clears it, omitted keeps it.
-   * copper: instructions of the copper of the Amiga. data, copper: omitted keeps them. start: they take effect once a newly loaded program gets there, because
+   * copper: instructions of the copper of the Amiga, or of the display list of ANTIC. data, copper: omitted keeps them. start: they take effect once a newly loaded program gets there, because
    * the memory test of the KERNAL writes everywhere; null: a while after loading.
    */
   | { op: 'breakpoints'; list: BreakpointSpec[]; entry?: number | null; data?: DataBreakpointSpec[]; start?: number | null; copper?: BreakpointSpec[] }

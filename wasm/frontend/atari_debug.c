@@ -18,7 +18,7 @@
 #include "pia.h"
 #include "pokey.h"
 
-enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH };
+enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH, STOP_LIST = 6 }; /* 5: parts of a program, only on the Amiga */
 
 int frontend_debug_active = 0;
 int frontend_debug_halted = STOP_NONE;
@@ -39,9 +39,42 @@ typedef struct { int32_t addr, kind, value, old, pc; } access_t;
 static access_t accesses[MAX_ACCESSES]; /* since the last frontend_debug_take_accesses() */
 static int access_count = 0;
 
+/* Breakpoints for ANTIC in the display list, with the exports that the copper of the Amiga has. */
+static uint8_t list_breakpoints[0x10000];
+static int list_count = 0;
+static unsigned int list_reached = NOWHERE;
+static UWORD list_at = 0; /* the instruction that is shown */
+
 static void update_active(void)
 {
-   frontend_debug_active = stepping || frontend_debug_watching || breakpoint_count;
+   frontend_debug_active = stepping || frontend_debug_watching || breakpoint_count || list_count;
+}
+
+/* Called by antic.c when it reads an instruction, at the beginning of its first line. The CPU halts before its next one. */
+void frontend_debug_display_list(UWORD addr)
+{
+   list_at = addr;
+   if (list_breakpoints[addr] && list_reached == NOWHERE)
+      list_reached = addr;
+}
+
+void frontend_debug_copper_breakpoint(unsigned int addr, int on)
+{
+   addr &= 0xffff;
+   on = on != 0;
+   list_count += on - list_breakpoints[addr];
+   list_breakpoints[addr] = (uint8_t)on;
+   if (!list_count)
+      list_reached = NOWHERE;
+   update_active();
+}
+
+/* Which breakpoint ANTIC has reached, ~0: none. The CPU does not run on until this was asked. */
+unsigned int frontend_debug_copper_reached(void)
+{
+   const unsigned int addr = list_reached;
+   list_reached = NOWHERE;
+   return addr == NOWHERE ? ~0u : addr;
 }
 
 /* Called from the CPU loop. Returns 1 to halt before the instruction at pc. */
@@ -49,6 +82,8 @@ int frontend_debug_hook(UWORD pc)
 {
    if (access_count)
       frontend_debug_halted = STOP_WATCH;
+   else if (list_reached != NOWHERE)
+      frontend_debug_halted = STOP_LIST;
    else if (pc == stop_pc)
       ;
    else if (breakpoints[pc])
@@ -176,7 +211,7 @@ double frontend_debug_clock(void) { return (double)ANTIC_CPU_CLOCK; }
 UWORD frontend_display_list = 0;
 
 /* What was last written to the chips; most of it the CPU cannot read. In the order of the registers: from 0 GTIA ($d000), from
-   32 POKEY ($d200), from 48 PIA ($d300), from 64 ANTIC ($d400). */
+   32 POKEY ($d200), from 48 PIA ($d300), from 64 ANTIC ($d400); then the address in the display list that is shown. */
 static void chip_registers(uint8_t *r)
 {
    const uint8_t gtia[] = {
@@ -185,7 +220,7 @@ static void chip_registers(uint8_t *r)
       GTIA_GRAFM, GTIA_COLPM0, GTIA_COLPM1, GTIA_COLPM2, GTIA_COLPM3, GTIA_COLPF0, GTIA_COLPF1, GTIA_COLPF2, GTIA_COLPF3,
       GTIA_COLBK, GTIA_PRIOR, GTIA_VDELAY, GTIA_GRACTL };
    int i;
-   memset(r, 0, 80);
+   memset(r, 0, 82);
    memcpy(r, gtia, sizeof(gtia));
    for (i = 0; i < 4; i++) {
       r[32 + 2 * i] = POKEY_AUDF[i];
@@ -205,6 +240,8 @@ static void chip_registers(uint8_t *r)
    r[71] = ANTIC_PMBASE;
    r[73] = ANTIC_CHBASE;
    r[78] = ANTIC_NMIEN;
+   r[80] = list_at & 0xff;
+   r[81] = list_at >> 8;
 }
 
 /* The RAM below BASIC and the operating system of the XL and XE. */
@@ -225,7 +262,7 @@ static uint8_t ram_byte(uint16_t addr)
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
-   uint8_t regs[80];
+   uint8_t regs[82];
    if (bank == 6)
       chip_registers(regs);
    for (i = 0; i < len; i++) {

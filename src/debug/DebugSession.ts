@@ -24,6 +24,7 @@ import type { AttachedTo, Blits, BreakpointSpec, DataBreakpointSpec, DebugEvent,
 import type { HardwareValue } from './vic';
 import { blitLines } from './blitter';
 import { copperAt } from './copper';
+import { displayListAt } from './displayList';
 import { isListing, type ShownLine } from './listing';
 import { banksOf, CHIP_NAMES, describeVideo } from './video';
 import { findSymbolFile, loadSymbols, SymbolTable } from './symbols';
@@ -113,7 +114,7 @@ export class DebugSession {
     private readonly readFile: (file: string) => Promise<Uint8Array>,
     /** Stopped at a place without source. */
     private readonly onNoSource: () => void = () => {},
-    /** What is in a line of a document with the copper list or the blits. */
+    /** What is in a line of a document with the copper list, the display list or the blits. */
     private readonly listedAt: (path: string, line: number) => ShownLine | undefined = () => undefined
   ) {
     target.onEvent((e) => this.onEvent(e));
@@ -190,9 +191,11 @@ export class DebugSession {
   }
 
   private async copperStopped(addr: number): Promise<void> {
-    const text = await copperAt((r) => this.target.request(r) as Promise<Uint8Array>, addr).catch(() => `$${hex(addr, 6)}`);
-    this.log(`${reasonText('copper')}: ${text}`);
-    this.event('stopped', { reason: 'breakpoint', description: `${reasonText('copper')}: ${text}`, text, threadId: THREAD, allThreadsStopped: true });
+    const amiga = this.cpu.bigEndian;
+    const name = amiga ? reasonText('copper') : t('Display list');
+    const text = await (amiga ? copperAt : displayListAt)((r) => this.target.request(r) as Promise<Uint8Array>, addr).catch(() => `$${hex(addr, amiga ? 6 : 4)}`);
+    this.log(`${name}: ${text}`);
+    this.event('stopped', { reason: 'breakpoint', description: `${name}: ${text}`, text, threadId: THREAD, allThreadsStopped: true });
   }
 
   private result(e: TestEvent): void {
@@ -503,7 +506,7 @@ export class DebugSession {
     return result;
   }
 
-  /** In a document that shows the copper list or the blits. The address counts, also when the document changes. */
+  /** In a document that shows the copper list, the display list or the blits. The address counts, also when the document changes. */
   private async setListedBreakpoints(file: string, list: DAP.SourceBreakpoint[]): Promise<DAP.Breakpoint[]> {
     const [cpu, copper]: BreakpointSpec[][] = [[], []];
     this.sourceBreakpoints.set(file, cpu);

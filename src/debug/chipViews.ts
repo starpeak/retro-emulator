@@ -1,11 +1,12 @@
-// What copper and blitter of the Amiga do, as documents beside the emulator tab. Up to date after every stop.
+// What copper and blitter of the Amiga and ANTIC of the Atari do, as documents beside the emulator tab. Up to date after every stop.
 import * as vscode from 'vscode';
 import { t } from '../l10n';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { blitLines } from './blitter';
 import { copperLines, readCopper } from './copper';
 import { M68000 } from './cpu';
-import { BLITTER_SCHEME, COPPER_SCHEME, type ShownLine } from './listing';
+import { displayListLines, readDisplayList } from './displayList';
+import { BLITTER_SCHEME, COPPER_SCHEME, DISPLAY_SCHEME, type ShownLine } from './listing';
 import type { Blits } from './protocol';
 import { SymbolTable } from './symbols';
 
@@ -20,13 +21,17 @@ async function copper(panel: EmulatorPanel): Promise<ShownLine[]> {
   return copperLines(await readCopper((r) => panel.debug(r) as Promise<Uint8Array>));
 }
 
+async function display(panel: EmulatorPanel): Promise<ShownLine[]> {
+  return displayListLines(await readDisplayList((r) => panel.debug(r) as Promise<Uint8Array>));
+}
+
 async function blits(panel: EmulatorPanel): Promise<ShownLine[]> {
   const session = vscode.debug.activeDebugSession;
   if (panel.debugging && session?.type === TYPE) return (await session.customRequest('blits')).lines; // knows the names
   return blitLines((await panel.debug({ op: 'blits' })) as Blits, new SymbolTable([], [], { cpu: M68000 }));
 }
 
-function register(scheme: string, command: string, title: string, read: (panel: EmulatorPanel) => Promise<ShownLine[]>): vscode.Disposable[] {
+function register(scheme: string, command: string, title: string, machine: 'amiga' | 'atari', read: (panel: EmulatorPanel) => Promise<ShownLine[]>): vscode.Disposable[] {
   const uri = vscode.Uri.from({ scheme, path: `/${title}` });
   const changed = new vscode.EventEmitter<vscode.Uri>();
   const here = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.stackFrameHighlightBackground') });
@@ -53,7 +58,7 @@ function register(scheme: string, command: string, title: string, read: (panel: 
         shown.delete(scheme);
         const panel = EmulatorPanel.active;
         try {
-          if ((await panel?.info())?.computer?.machine !== 'amiga') return t('No Amiga is running in the emulator tab.');
+          if ((await panel?.info())?.computer?.machine !== machine) return machine === 'amiga' ? t('No Amiga is running in the emulator tab.') : t('No Atari is running in the emulator tab.');
           shown.set(scheme, await read(panel!));
           return lines().map((l) => l.text).join('\n');
         } catch (e) { return (e as Error).message; }
@@ -73,8 +78,9 @@ function register(scheme: string, command: string, title: string, read: (panel: 
 
 export function registerChipViews(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    ...register(COPPER_SCHEME, 'retroEmulator.copperList', t('Copper list'), copper),
-    ...register(BLITTER_SCHEME, 'retroEmulator.blits', t('Blits'), blits),
+    ...register(COPPER_SCHEME, 'retroEmulator.copperList', t('Copper list'), 'amiga', copper),
+    ...register(BLITTER_SCHEME, 'retroEmulator.blits', t('Blits'), 'amiga', blits),
+    ...register(DISPLAY_SCHEME, 'retroEmulator.displayList', t('Display list'), 'atari', display),
     // Colours as in CSS files.
     vscode.languages.registerColorProvider({ scheme: COPPER_SCHEME }, {
       provideDocumentColors: () => (shown.get(COPPER_SCHEME) ?? []).flatMap(({ text, colour }, i) => {

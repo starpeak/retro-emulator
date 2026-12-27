@@ -4,6 +4,8 @@ import * as path from 'path';
 import type { MemoryBank } from '../core/EmulatorCore';
 import { blitLines } from '../debug/blitter';
 import { copperAt, copperLines, readCopper } from '../debug/copper';
+import type { ShownLine } from '../debug/listing';
+import { displayListAt, displayListLines, readDisplayList } from '../debug/displayList';
 import { machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
 import { M68000, MOS6502, sized } from '../debug/cpu';
@@ -51,7 +53,7 @@ const BREAKPOINTS: Property = {
     required: ['at'],
     properties: {
       at: { type: 'string', description: AT_BREAKPOINT },
-      on: { type: 'string', enum: ['execute', 'write', 'read', 'access', 'copper'], description: 'Default execute. copper: Amiga, stops once the copper has executed its instruction at this address (see the tool copper), a WAIT when it is over. Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. On the Amiga, write also sees the blitter (with whoever has started it) and the disk. Not active while the program is loading.' },
+      on: { type: 'string', enum: ['execute', 'write', 'read', 'access', 'copper', 'antic'], description: 'Default execute. copper: Amiga, stops once the copper has executed its instruction at this address (see the tool copper), a WAIT when it is over. antic: Atari, stops when ANTIC reads its instruction at this address from the display list, at the first line of the picture that it is for (see the tool display_list). Otherwise a data breakpoint: stops after an instruction that writes or reads the byte at this address (access: both), and says which one it was. On the Amiga, write also sees the blitter (with whoever has started it) and the disk. Not active while the program is loading.' },
       length: { type: 'integer', minimum: 1, maximum: 65536, description: 'data breakpoint: number of bytes, default 1' },
       condition: { type: 'string', description: 'e.g. a == $05 && [counter] > 3. [x] reads a byte, w[x] a word, l[x] a longword; a label alone is its address. Amiga: d0.w == 3 && w[frame(a5)] > 100, values are unsigned. BASIC: i=5 and a(i,2)<>0. Data breakpoints also know new and old: new != old.' },
       hit: { type: 'string', description: '5 = from the fifth hit on, % 50 = every fiftieth' },
@@ -81,17 +83,19 @@ export function createTools(cores: Cores): Record<string, Tool> {
   };
 
   const ACCESS: Record<string, DataAccess> = { write: 'write', read: 'read', access: 'readWrite' };
+  /** Chips that work through a list, and in which computers they are. */
+  const LISTS: Record<string, { chip: VideoChip; missing: string }> = { copper: { chip: 'custom', missing: 'on: only the Amiga has a copper.' }, antic: { chip: 'antic', missing: 'on: only the Atari has ANTIC.' } };
   /** The arguments of a breakpoint; length: of a data breakpoint. */
   const parse = (b: Args) => {
     if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
     const kind = b.on ?? 'execute';
-    if (kind !== 'execute' && kind !== 'copper' && !Object.hasOwn(ACCESS, kind)) throw new Error(`on: only execute, ${Object.keys(ACCESS).join(', ')}, copper.`);
+    if (kind !== 'execute' && !Object.hasOwn(LISTS, kind) && !Object.hasOwn(ACCESS, kind)) throw new Error(`on: only execute, ${[...Object.keys(ACCESS), ...Object.keys(LISTS)].join(', ')}.`);
     const length = b.length ?? 1;
     if (!Number.isInteger(length) || length < 1) throw new Error('length: only integers from 1 on.');
-    return { at: b.at, access: Object.hasOwn(ACCESS, kind) ? ACCESS[kind] : undefined, copper: kind === 'copper', length, conditions: { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log } };
+    return { at: b.at, access: Object.hasOwn(ACCESS, kind) ? ACCESS[kind] : undefined, copper: Object.hasOwn(LISTS, kind) ? kind : undefined, length, conditions: { condition: b.condition, hitCondition: b.hit === undefined ? undefined : String(b.hit), logMessage: b.log } };
   };
-  const forCopper = <T>(on: Machine | TabMachine, list: T): T => {
-    if (!on.chips.includes('custom')) throw new Error('on: only the Amiga has a copper.');
+  const forChip = <T>(on: Machine | TabMachine, name: string, list: T): T => {
+    if (!on.chips.includes(LISTS[name].chip)) throw new Error(LISTS[name].missing);
     return list;
   };
   /** At once, because the start asks for them while the computer waits. */
@@ -100,14 +104,14 @@ export function createTools(cores: Cores): Record<string, Tool> {
     return {
       list: all.flatMap((b) => (b.access || b.copper ? [] : on.breakpoint(b.at, b.conditions))),
       data: all.flatMap((b) => (b.access ? [on.dataBreakpoint(b.at, b.access, b.length, b.conditions)] : [])),
-      copper: all.flatMap((b) => (b.copper ? forCopper(on, on.breakpoint(b.at, b.conditions)) : [])),
+      copper: all.flatMap((b) => (b.copper ? forChip(on, b.copper, on.breakpoint(b.at, b.conditions)) : [])),
     };
   };
   const breakpointsInTab = async (list: Args[], on: TabMachine): Promise<Breakpoints> => {
     const out: Breakpoints = { list: [], data: [], copper: [] };
     for (const b of list.map(parse)) {
       if (b.access) out.data.push(await on.dataBreakpoint(b.at, b.access, b.length, b.conditions));
-      else if (b.copper) out.copper.push(...forCopper(on, await on.breakpoint(b.at, b.conditions)));
+      else if (b.copper) out.copper.push(...forChip(on, b.copper, await on.breakpoint(b.at, b.conditions)));
       else out.list.push(...await on.breakpoint(b.at, b.conditions));
     }
     return out;
@@ -178,17 +182,27 @@ export function createTools(cores: Cores): Record<string, Tool> {
   }
 
   const STOPS = { entry: 'Stopped at program start', breakpoint: 'Stopped at breakpoint', step: 'Step done', pause: 'Paused', test: 'Test failed', data: 'Stopped at data breakpoint', copper: 'Stopped by the copper' };
+  const atari = () => m().chips.includes('antic');
   const readBytes = async (r: DebugRequest) => (await m().request(r)) as Uint8Array;
   async function report(r: RunResult): Promise<string> {
     await m().refresh(); // the user may have halted it, or gone on
     const log = r.log.slice(-50);
     return [
-      `${r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
+      `${r.stop === 'copper' && atari() ? 'Stopped in the display list' : r.stop ? STOPS[r.stop] : 'No stop'} after ${r.frames} frames (${(r.frames / m().fps).toFixed(1)} s). Peak volume ${Math.round(r.peak * 100)} %.`,
       ...(r.access ? [describeAccess(r.access, m().symbols)] : []),
-      ...(r.copper !== undefined ? [`It has executed ${await copperAt(readBytes, r.copper)}`] : []),
+      ...(r.copper !== undefined ? [atari() ? `ANTIC begins with ${await displayListAt(readBytes, r.copper)}` : `It has executed ${await copperAt(readBytes, r.copper)}`] : []),
       ...(log.length ? [`Log${log.length < r.log.length ? ` (last ${log.length} of ${r.log.length})` : ''}:`, ...log.map((l) => `  ${l}`)] : []),
       ...(m().canDebug ? ['', await state()] : []),
     ].join('\n');
+  }
+
+  /** Lines of a list from from on, count of them. */
+  function part(all: ShownLine[], { from = 0, count = 100 }: Args, chip: string): string {
+    if (from >= all.length) throw new Error(`from: the list has ${all.length} lines.`);
+    const current = all.findIndex((l) => l.current);
+    const lines = all.slice(from, from + count).map((l) => l.text);
+    if (from || all.length > lines.length) lines.push('', `Lines ${from} to ${from + lines.length - 1} of ${all.length}${current >= 0 ? `; ${chip} is at line ${current}` : ''}.`);
+    return lines.join('\n');
   }
 
   /** For the shape of the picture and the text: as of now, also while the computer runs. */
@@ -323,7 +337,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const lines = [
           ...all.list.map((b) => `  ${place(b.addr)}`),
           ...all.data.map((b) => `  ${{ write: 'write to', read: 'read from', readWrite: 'access to' }[b.access]} ${place(b.addr)}${b.len > 1 ? `, ${b.len} bytes` : ''}`),
-          ...all.copper.map((b) => `  copper at ${place(b.addr)}`),
+          ...all.copper.map((b) => `  ${atari() ? 'display list' : 'copper'} at ${place(b.addr)}`),
         ];
         return lines.length ? `Set:\n${lines.join('\n')}` : 'No breakpoints left.';
       },
@@ -461,14 +475,20 @@ export function createTools(cores: Cores): Record<string, Tool> {
         if (!m().chips.includes('custom')) throw new Error('Only the Amiga has a copper.');
         const at = a.at?.trim() ?? '1';
         const start = at === '1' ? 1 : at === '2' ? 2 : { addr: (await m().address(at))[0] };
-        const all = copperLines(await readCopper(readBytes, start));
-        const [from, count] = [a.from ?? 0, a.count ?? 100];
-        if (from >= all.length) throw new Error(`from: the list has ${all.length} lines.`);
-        const current = all.findIndex((l) => l.current);
-        const lines = all.slice(from, from + count).map((l) => l.text);
-        const rest = all.length - from - lines.length;
-        if (rest || from) lines.push('', `Lines ${from} to ${from + lines.length - 1} of ${all.length}${current >= 0 ? `; the copper is at line ${current}` : ''}.`);
-        return lines.join('\n');
+        return part(copperLines(await readCopper(readBytes, start)), a, 'the copper');
+      },
+    },
+    display_list: {
+      description: 'Atari: the display list of ANTIC in readable form, one line per instruction: address, bytes, first line of the picture, mode, address of the screen, height, interrupts (DLI), jumps; > what is shown now. The state right now; a program may change the list for every picture.',
+      properties: {
+        at: { type: 'string', description: 'address or label of another list; default: the one of the current picture' },
+        from: { type: 'integer', minimum: 0, description: 'skip so many lines, default 0' },
+        count: { type: 'integer', minimum: 1, maximum: 1000, description: 'lines, default 100' },
+      },
+      readOnly: true,
+      async run(a) {
+        if (!atari()) throw new Error('Only the Atari has a display list.');
+        return part(displayListLines(await readDisplayList(readBytes, a.at === undefined ? undefined : (await m().address(a.at))[0])), a, 'ANTIC');
       },
     },
     blitter: {

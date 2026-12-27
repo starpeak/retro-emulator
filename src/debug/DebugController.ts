@@ -32,7 +32,7 @@ const inside = (pc: number, r: [number, number]) => pc >= r[0] && pc <= r[1];
 
 export class DebugController {
   private core: LibretroCore | null = null;
-  /** Breakpoints of the copper, which of them the core knows, and the one that is to stop the computer. */
+  /** Breakpoints of the copper or in the display list of ANTIC, which of them the core knows, and the one that is to stop the computer. */
   private copper = new Map<number, BreakpointSpec & { hits: number }>();
   private copperSet: number[] = [];
   private copperAt: number | undefined;

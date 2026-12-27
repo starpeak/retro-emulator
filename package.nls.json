@@ -6,6 +6,7 @@
   "command.reset": "Reset",
   "command.debug": "Debug Program",
   "command.copperList": "Show Copper List (Amiga)",
+  "command.displayList": "Show Display List (Atari)",
   "command.blits": "Show Blits (Amiga)",
   "command.fullscreen": "Toggle Fullscreen",
   "command.installKickAssembler": "Install KickAssembler …",

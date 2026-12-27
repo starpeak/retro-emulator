@@ -352,7 +352,7 @@ export class LibretroCore implements EmulatorCore {
     this.watched = next;
   }
 
-  /** Amiga: halts the CPU, reason 'copper', once the copper has executed the instruction there. */
+  /** Halts the CPU, reason 'copper': Amiga once the copper has executed the instruction there, Atari when ANTIC reads it from the display list. */
   setCopperBreakpoint(addr: number, on: boolean): void {
     this.M._frontend_debug_copper_breakpoint?.(addr, on ? 1 : 0);
   }
@@ -370,7 +370,7 @@ export class LibretroCore implements EmulatorCore {
     }
   }
 
-  /** The breakpoint that the copper has reached since the last call. */
+  /** The breakpoint that the copper or ANTIC has reached since the last call. */
   takeCopper(): number | undefined {
     const at = (this.M._frontend_debug_copper_reached?.() ?? NOWHERE) >>> 0;
     return at === NOWHERE ? undefined : at;

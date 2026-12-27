@@ -345,8 +345,12 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   answer with an error when typing appears as a mistake in the source: a missing comma, a text in place of a number, `READ A(1)`. Watch and tests also
   know parts of texts, `t$(2,3)`. `set` in a test changes only variables that the program has.
 - **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows display list,
-  modes, colours, players and voices as they were last written, which the CPU itself cannot read. How to write a XEX with KickAssembler: see the
-  [example](examples/atari/demo-asm/demo.asm).
+  modes, colours, players and voices as they were last written, which the CPU itself cannot read.
+- **Display list:** "Show Display List" (button of the emulator tab) opens it as a document: line of the picture, mode, height, address of the screen,
+  scrolling, interrupts and jumps. It marks what ANTIC shows now and is read again at every stop. A click beside a line sets a breakpoint: the
+  computer halts when ANTIC begins with that instruction, once per picture; conditions, hit counts and log messages work, too. The MCP server
+  has the tool `display_list`, and breakpoints with `on: "antic"`.
+- **Example:** [demo.asm](examples/atari/demo-asm/demo.asm) shows how to write a XEX with KickAssembler.
 - **Not there:** the console 5200, more memory for 400 and 800, a second to fourth drive.
 
 ## Examples

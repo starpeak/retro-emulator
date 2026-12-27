@@ -1,5 +1,5 @@
 diff --git a/atari800/src/antic.c b/atari800/src/antic.c
-index cb749a8..25c8668 100644
+index cb749a8..357e86a 100644
 --- a/atari800/src/antic.c
 +++ b/atari800/src/antic.c
 @@ -429,14 +429,29 @@ unsigned int ANTIC_screenline_cpu_clock = 0;
@@ -106,7 +106,15 @@ index cb749a8..25c8668 100644
  	do {
  		if ((INPUT_mouse_mode == INPUT_MOUSE_PEN || INPUT_mouse_mode == INPUT_MOUSE_GUN) && (ANTIC_ypos >> 1 == ANTIC_PENV_input)) {
  			PENH = ANTIC_PENH_input;
-@@ -2949,7 +2995,7 @@ void ANTIC_Frame(int draw_display)
+@@ -2897,6 +2943,7 @@ void ANTIC_Frame(int draw_display)
+ 		need_load = FALSE;
+ 		if (need_dl) {
+ 			if (ANTIC_DMACTL & 0x20) {
++				frontend_debug_display_list(ANTIC_dlist);
+ 				IR = ANTIC_GetDLByte(&ANTIC_dlist);
+ 				anticmode = IR & 0xf;
+ 				ANTIC_xpos++;
+@@ -2949,7 +2996,7 @@ void ANTIC_Frame(int draw_display)
  				lastline = normal_lastline[anticmode];
  				if (IR & 0x20) {
  					if (!vscrol_flag) {
@@ -115,7 +123,7 @@ index cb749a8..25c8668 100644
  						dctr = ANTIC_VSCROL;
  						vscrol_flag = TRUE;
  					}
-@@ -3014,16 +3060,16 @@ void ANTIC_Frame(int draw_display)
+@@ -3014,16 +3061,16 @@ void ANTIC_Frame(int draw_display)
  			ANTIC_cur_screen_pos = LBORDER_START;
  			ANTIC_xpos = ANTIC_antic2cpu_ptr[ANTIC_xpos]; /* convert antic to cpu(need for WSYNC) */
  			if (vscrol_off && (IR & 0x80))
@@ -136,7 +144,7 @@ index cb749a8..25c8668 100644
  					}
  				}
  			}
-@@ -3032,16 +3078,16 @@ void ANTIC_Frame(int draw_display)
+@@ -3032,16 +3079,16 @@ void ANTIC_Frame(int draw_display)
  #endif /* NEW_CYCLE_EXACT */
  		{
  			if (vscrol_off && (IR & 0x80))
@@ -157,7 +165,7 @@ index cb749a8..25c8668 100644
  					}
  				}
  			}
-@@ -3049,7 +3095,7 @@ void ANTIC_Frame(int draw_display)
+@@ -3049,7 +3096,7 @@ void ANTIC_Frame(int draw_display)
  		if (!draw_display) {
  			ANTIC_xpos += ANTIC_DMAR;
  			if (anticmode < 2 || (ANTIC_DMACTL & 3) == 0) {
@@ -166,7 +174,7 @@ index cb749a8..25c8668 100644
  				if (no_jvb) {
  					dctr++;
  					dctr &= 0xf;
-@@ -3063,7 +3109,7 @@ void ANTIC_Frame(int draw_display)
+@@ -3063,7 +3110,7 @@ void ANTIC_Frame(int draw_display)
  			}
  			if (anticmode < 8)
  				ANTIC_xpos += font_cycles[md];
@@ -175,7 +183,7 @@ index cb749a8..25c8668 100644
  			dctr++;
  			dctr &= 0xf;
  			continue;
-@@ -3083,7 +3129,7 @@ void ANTIC_Frame(int draw_display)
+@@ -3083,7 +3130,7 @@ void ANTIC_Frame(int draw_display)
  #ifdef NEW_CYCLE_EXACT
  		GTIA_NewPmScanline();
  		if (anticmode < 2 || (ANTIC_DMACTL & 3) == 0) {
@@ -184,7 +192,7 @@ index cb749a8..25c8668 100644
  			draw_partial_scanline(ANTIC_cur_screen_pos, RBORDER_END);
  			UPDATE_DMACTL;
  			UPDATE_GTIA_BUG;
-@@ -3097,7 +3143,7 @@ void ANTIC_Frame(int draw_display)
+@@ -3097,7 +3144,7 @@ void ANTIC_Frame(int draw_display)
  			continue;
  		}
  
@@ -193,7 +201,7 @@ index cb749a8..25c8668 100644
  		draw_partial_scanline(ANTIC_cur_screen_pos, RBORDER_END);
  		UPDATE_DMACTL;
  		UPDATE_GTIA_BUG;
-@@ -3107,14 +3153,14 @@ void ANTIC_Frame(int draw_display)
+@@ -3107,14 +3154,14 @@ void ANTIC_Frame(int draw_display)
  		if (need_load && anticmode <= 5 && ANTIC_DMACTL & 3)
  			ANTIC_xpos += before_cycles[md];
  
@@ -210,7 +218,7 @@ index cb749a8..25c8668 100644
  			YPOS_BREAK_FLICKER;
  			scrn_ptr += Screen_WIDTH / 2;
  			if (no_jvb) {
-@@ -3145,7 +3191,7 @@ void ANTIC_Frame(int draw_display)
+@@ -3145,7 +3192,7 @@ void ANTIC_Frame(int draw_display)
  			scrn_ptr + x_min[md],
  			(ULONG *) &GTIA_pm_scanline[x_min[md]]);
  
@@ -219,7 +227,7 @@ index cb749a8..25c8668 100644
  #endif /* NEW_CYCLE_EXACT */
  		YPOS_BREAK_FLICKER;
  		scrn_ptr += Screen_WIDTH / 2;
-@@ -3186,20 +3232,21 @@ void ANTIC_Frame(int draw_display)
+@@ -3186,20 +3233,21 @@ void ANTIC_Frame(int draw_display)
  
  /* TODO: cycle-exact overscreen lines */
  	POKEY_Scanline();		/* check and generate IRQ */
@@ -246,7 +254,7 @@ index cb749a8..25c8668 100644
  }
  
  #ifdef NEW_CYCLE_EXACT
-@@ -4180,6 +4227,8 @@ void Retro_ANTIC_StateSave(void)
+@@ -4180,6 +4228,8 @@ void Retro_ANTIC_StateSave(void)
  
  void Retro_ANTIC_StateRead(void)
  {
@@ -417,10 +425,10 @@ index f38babe..bf54718 100644
  		int old_xpos = ANTIC_xpos;
  		UWORD old_PC = GET_PC();
 diff --git a/atari800/src/cpu.h b/atari800/src/cpu.h
-index 362f25e..551cf06 100644
+index 362f25e..0e1c5ed 100644
 --- a/atari800/src/cpu.h
 +++ b/atari800/src/cpu.h
-@@ -47,6 +47,15 @@ void CPU_StateSave(UBYTE SaveVerbose);
+@@ -47,6 +47,16 @@ void CPU_StateSave(UBYTE SaveVerbose);
  void CPU_StateRead(UBYTE SaveVerbose, UBYTE StateVersion);
  void CPU_NMI(void);
  void CPU_GO(int limit);
@@ -432,6 +440,7 @@ index 362f25e..551cf06 100644
 +extern UWORD frontend_display_list;	/* where ANTIC began with this picture */
 +extern int frontend_frame_resume;	/* where ANTIC_Frame() goes on, 0: at the start */
 +int frontend_debug_hook(UWORD pc);
++void frontend_debug_display_list(UWORD addr);
 +void frontend_debug_access(UWORD addr, int kind, UBYTE value, UBYTE old);
  #define CPU_GenerateIRQ() (CPU_IRQ = 1)
  

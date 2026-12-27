@@ -13,44 +13,70 @@ const MODES: Record<number, { text: boolean; bytes: number; lines: number }> = {
   8: { text: false, bytes: 10, lines: 8 }, 9: { text: false, bytes: 10, lines: 4 }, 10: { text: false, bytes: 20, lines: 4 }, 11: { text: false, bytes: 20, lines: 2 },
   12: { text: false, bytes: 20, lines: 1 }, 13: { text: false, bytes: 40, lines: 2 }, 14: { text: false, bytes: 40, lines: 1 }, 15: { text: false, bytes: 40, lines: 1 },
 };
-const VISIBLE = 240;
+/** Lines of the picture that the display list describes, as the raster line counts them. */
+const [FIRST, END] = [8, 248];
 
-export interface DisplayLine { /** of the instruction */ at: number; mode: number; screen: number; bytes: number; lines: number; text: boolean }
+/** An instruction of the display list. */
+export interface DisplayInstruction {
+  at: number;
+  code: number[];
+  /** the first line of the picture, and how many */
+  line: number;
+  lines: number;
+  /** 0 empty lines, 1 jump, otherwise what ANTIC shows */
+  mode: number;
+  /** of a jump. waits: until the next picture, which begins there */
+  target?: number;
+  waits?: boolean;
+  /** what a mode shows: where it is, how many bytes in each line; load: the instruction itself has the address */
+  screen: number;
+  bytes: number;
+  text: boolean;
+  load: boolean;
+}
 
-/** The lines that show something. width: DMACTL, 1 narrow, 2 normal, 3 wide. */
-export function displayLines(mem: Uint8Array, start: number, width: number): DisplayLine[] {
-  const word = (a: number) => mem[a & 0xffff] | (mem[(a + 1) & 0xffff] << 8);
-  const out: DisplayLine[] = [];
+/** The list as ANTIC runs it in one picture. width: DMACTL, 1 narrow, 2 normal, 3 wide. vscroll: the register, which also changes heights. */
+export function displayList(mem: Uint8Array, start: number, width: number, vscroll = 0): DisplayInstruction[] {
+  const out: DisplayInstruction[] = [];
   let pc = start;
   let screen = 0;
-  for (let y = 0; y < VISIBLE;) {
+  let scrolling = false; // the lines above scroll vertically
+  for (let line = FIRST; line < END;) {
     const at = pc;
-    const op = mem[pc];
+    const code: number[] = [];
     // The counter for the display list stays within 1 KB, the one for the screen within 4 KB.
-    const next = () => { const a = pc; pc = (pc & 0xfc00) | ((pc + 1) & 0x3ff); return a; };
-    next();
+    const next = () => { const b = mem[pc]; pc = (pc & 0xfc00) | ((pc + 1) & 0x3ff); code.push(b); return b; };
+    const word = () => next() | (next() << 8);
+    const op = next();
     const mode = op & 15;
-    if (mode === 0) { y += ((op >> 4) & 7) + 1; continue; }
-    if (mode === 1 || op & 0x40) {
-      const target = word(pc);
-      next(); next();
-      if (mode === 1) {
-        if (op & 0x40) break; // waits for the next picture
-        pc = target;
-        y++;
-        continue;
-      }
-      screen = target;
-    }
-    const m = MODES[mode];
-    const scrolled = op & 0x10 && width < 3 ? width + 1 : width; // with fine scrolling ANTIC reads more
-    const bytes = (m.bytes * [0, 4, 5, 6][scrolled]) / 5;
-    out.push({ at, mode, screen, bytes, lines: m.lines, text: m.text });
+    const m = mode > 1 ? MODES[mode] : undefined;
+    const load = m !== undefined && (op & 0x40) !== 0;
+    const waits = mode === 1 && (op & 0x40) !== 0;
+    const target = mode === 1 ? word() : undefined;
+    if (load) screen = word();
+    const vertical = m !== undefined && (op & 0x20) !== 0;
+    const last = m ? m.lines - 1 : mode ? 0 : (op >> 4) & 7;
+    // The first line of a part that scrolls begins further down, and the one behind it is cut.
+    let lines = last + 1;
+    if (vertical && !scrolling) lines = ((last - vscroll) & 15) + 1;
+    else if (!vertical && scrolling) lines = (vscroll & 15) + 1;
+    scrolling = vertical;
+    const scrolled = op & 0x10 && width && width < 3 ? width + 1 : width; // with fine scrolling ANTIC reads more
+    const bytes = m ? (m.bytes * [0, 4, 5, 6][scrolled]) / 5 : 0;
+    out.push({ at, code, line, lines: waits ? END - line : Math.min(lines, END - line), mode, target, waits, screen, bytes, text: m?.text ?? false, load });
+    if (waits) break;
+    if (target !== undefined) pc = target;
     screen = (screen & 0xf000) | ((screen + bytes) & 0xfff);
-    y += m.lines;
+    line += lines;
   }
   return out;
 }
+
+/** The instructions that show something. */
+export const displayLines = (mem: Uint8Array, start: number, width: number, vscroll?: number): DisplayInstruction[] => displayList(mem, start, width, vscroll).filter((i) => i.mode > 1);
+
+/** Places in the bank chipregs: what is needed to read the list. */
+export const LIST_REGISTERS = { width: ANTIC, start: ANTIC + 2, vscroll: ANTIC + 5, now: ANTIC + 16, len: ANTIC + 18 };
 
 const color = (v: number) => `$${hex(v, 2)}, ${t('hue')} ${v >> 4}, ${t('brightness')} ${v & 14}`;
 
@@ -62,7 +88,7 @@ export function describeAntic(regs: Uint8Array, mem: Uint8Array, clock = 1773447
   const width = dmactl & 3;
   const list = a(2) | (a(3) << 8);
   const on = Boolean(dmactl & 0x20) && width > 0;
-  const shown = on ? displayLines(mem, list, width) : [];
+  const shown = on ? displayLines(mem, list, width, a(5) & 15) : [];
   const texts = shown.filter((l) => l.text);
   const chars = (a(9) & 0xfe) << 8;
   const at = (name: string, value: string, addr: number): HardwareValue => ({ name, value, addr });

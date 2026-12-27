@@ -94,7 +94,7 @@ puae() {
   EXTRA="$PUAE_EXPORTS" link puae "$BUILD/puae_debug.o" "$BUILD/puae.a" "$BUILD/puae-common.a"
 }
 
-ATARI_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy"'
+ATARI_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_autostart_busy"'
 
 atari() { # Atari 400, 800, XL and XE
   patch_core atari libretro-atari800

@@ -268,6 +268,7 @@ export class EmulatorPanel {
   /** For the buttons that only some computers have. */
   private tellMachine({ machine }: Computer): void {
     void vscode.commands.executeCommand('setContext', 'retroEmulator.amiga', machine === 'amiga');
+    void vscode.commands.executeCommand('setContext', 'retroEmulator.atari', machine === 'atari');
   }
 
   private startComputer(computer: Computer, restore: boolean): void {
