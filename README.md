@@ -310,6 +310,7 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   (185 KB): the operating systems of the 800 (revision B) and the 800XL, and Atari BASIC (revision C). Or it takes them, also in other
   revisions, from a folder, by content. They come to `~/.retro-emulator/roms/ATARI` and are used from the next start on, by tests and the MCP server,
   too; what is missing still comes from Altirra. "Remove" in the same dialog brings back the free ones.
+  The gear in the toolbar shows which are in use, and has a button for the dialog.
 - **Keys:** F2 is OPTION, F3 SELECT, F4 START, F5 RESET, F6 HELP, End BREAK, Page Down the key for inverse characters. In tests and for the
   MCP server they are `{OPTION}`, `{SELECT}`, `{START}`, `{F5}`, `{HELP}` and `{BREAK}`.
 - **Programs:** a XEX starts at its run address, disks and cassettes boot by themselves. BASIC is off then, as with OPTION held while

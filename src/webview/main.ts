@@ -133,7 +133,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     configurationSelect.replaceChildren(...configurations.map((c) => new Option(c, c, false, c === content?.configuration)));
     currentConfiguration = content?.configuration;
     trial = content?.unsaved ? content.emulation : undefined;
-    settings.update(computer, { program: content?.file?.startsWith('file:') ?? false, manifest: content?.manifest ?? false, unsaved: content?.unsaved, kickstart });
+    settings.update(computer, { program: content?.file?.startsWith('file:') ?? false, manifest: content?.manifest ?? false, unsaved: content?.unsaved, kickstart, system });
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
     const { ports } = MACHINES[machine];

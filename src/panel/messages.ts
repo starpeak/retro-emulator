@@ -31,6 +31,7 @@ export type WebviewMessage =
   /** From the settings: start with them, or write them into the retro.json first; as: into a new variant. */
   | { type: 'emulate'; emulation: Computer; save?: 'here' | 'as' }
   | { type: 'installRoms' }
+  | { type: 'installAtariRoms' }
   | { type: 'kickstarts'; use: 'folder' | 'aros' }
   | { type: 'open'; what: 'settings' | 'manifest' }
   /** In fullscreen: does the tab fill the width of the window? */

@@ -27,7 +27,8 @@ const fake = {
     createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }), registerWebviewPanelSerializer: () => ({ dispose() {} }),
     createWebviewPanel: () => panel, setStatusBarMessage: () => {},
-    showWarningMessage: (m) => said.warnings.push(m), showInformationMessage: (m) => said.infos.push(m), showErrorMessage: (m) => said.errors.push(m),
+    withProgress: (_o, f) => f({ report() {} }, { onCancellationRequested() {} }),
+    showWarningMessage: (m) => said.warnings.push(m), showInformationMessage: (m) => { said.infos.push(m); return said.answer; }, showErrorMessage: (m) => said.errors.push(m),
     showInputBox: async ({ validateInput }) => (validateInput(said.input ?? '') ? undefined : said.input),
     showOpenDialog: async () => (said.folder ? [Uri.file(said.folder)] : undefined),
   },
@@ -177,5 +178,28 @@ const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) retu
     assert.deepEqual(sent.at(-1).kickstart, { name: undefined, folder: at('roms') });
     receive({ type: 'kickstarts', use: 'aros' });
     await until(() => sent.at(-1).kickstart.folder === undefined);
+  });
+
+  await test('Atari ROMs: removing them starts the computer again, closing the dialog does not', async () => {
+    const { EmulatorPanel } = require('../out/panel/EmulatorPanel');
+    const before = process.env.RETRO_EMULATOR_ROMS;
+    process.env.RETRO_EMULATOR_ROMS = at('atari');
+    fs.mkdirSync(at('atari', 'ATARI'), { recursive: true });
+    fs.writeFileSync(at('atari', 'ATARI', 'basic-c.rom'), new Uint8Array(8192));
+    EmulatorPanel.active.boot({ machine: 'atari', model: '800' });
+    assert.deepEqual(Object.keys(sent.at(-1).system), ['basic-c.rom']);
+    const n = sent.length;
+    said.infos.length = 0;
+    receive({ type: 'installAtariRoms' });
+    await until(() => said.infos.length);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(sent.length, n);
+    said.answer = 'Remove';
+    receive({ type: 'installAtariRoms' });
+    await until(() => sent.length > n);
+    assert.deepEqual([sent.at(-1).type, sent.at(-1).computer.model, sent.at(-1).system], ['boot', '800', {}]);
+    if (before === undefined) delete process.env.RETRO_EMULATOR_ROMS; else process.env.RETRO_EMULATOR_ROMS = before;
+    // A row has a display of its own, which must not win over hidden.
+    assert.match(panel.webview.html, /#settings \[hidden\] \{ display: none !important; \}/);
   });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(root, { recursive: true }); process.exit(code); });

@@ -47,8 +47,8 @@ async function fromFolder(): Promise<void> {
   else if (missing.length) void vscode.window.showWarningMessage(t('Retro Emulator: {0} of {1} ROMs are installed. Missing: {2}', total - missing.length, total, missing.join(', ')));
 }
 
-/** The Atari starts without them, so nothing asks for them by itself. */
-export async function installAtariRoms(): Promise<void> {
+/** The Atari starts without them, so nothing asks for them by itself. Returns whether something changed. */
+export async function installAtariRoms(): Promise<boolean> {
   const [download, choose, remove] = [t('Download'), t('Choose Folder …'), t('Remove')];
   const installed = Object.keys(atariRoms());
   const answer = await vscode.window.showInformationMessage(t('Install the original ROMs of the Atari computers?'), {
@@ -59,18 +59,19 @@ export async function installAtariRoms(): Promise<void> {
     ].join('\n\n'),
   }, download, choose, ...(installed.length ? [remove] : []));
   if (answer === download) {
-    if (!await fetching(t('Installing the Atari ROMs'), downloadAtariRoms)) return;
+    if (!await fetching(t('Installing the Atari ROMs'), downloadAtariRoms)) return false;
   } else if (answer === choose) {
     const picked = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, title: t('Folder with the Atari ROMs'), openLabel: t('Use this folder') });
-    if (!picked) return;
+    if (!picked) return false;
     if (!(await copyAtariRoms(picked[0].fsPath)).length) {
       void vscode.window.showWarningMessage(t('Retro Emulator: there are no known Atari ROMs in this folder.'));
-      return;
+      return false;
     }
   } else if (answer === remove) await removeAtariRoms();
-  else return;
+  else return false;
   const names = Object.keys(atariRoms());
   void vscode.window.showInformationMessage(names.length
     ? t('Retro Emulator: Atari ROMs installed: {0}. They are used from the next start of the computer on.', names.join(', '))
     : t('Retro Emulator: the Atari starts with AltirraOS and Altirra BASIC again.'));
+  return true;
 }

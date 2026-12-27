@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import { computerFor, machineName, type Computer, type Emulation } from '../core/libretro/machines';
 import { missingMessage, romsFor } from '../roms';
-import { installRoms } from '../romsCommand';
+import { installAtariRoms, installRoms } from '../romsCommand';
 import type { LiveInfo, LiveRequest, LiveState } from '../live/protocol';
 import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
@@ -139,6 +139,9 @@ export class EmulatorPanel {
         case 'installRoms':
           void this.report(this.installRoms());
           break;
+        case 'installAtariRoms':
+          void this.report(installAtariRoms().then((changed) => { if (changed) this.restart(); }));
+          break;
         case 'kickstarts':
           void this.report(this.changeKickstarts(msg.use));
           break;
@@ -263,9 +266,7 @@ export class EmulatorPanel {
 
   /** From the tab, which cannot start its computer. */
   private async installRoms(): Promise<void> {
-    if (!await installRoms(this.computer?.machine)) return;
-    if (this.file) this.again(this.file);
-    else if (this.computer) this.boot(this.computer);
+    if (await installRoms(this.computer?.machine)) this.restart();
   }
 
   private async report(action: Promise<void>): Promise<void> {
@@ -297,6 +298,10 @@ export class EmulatorPanel {
   private async changeKickstarts(use: 'folder' | 'aros'): Promise<void> {
     if (use === 'aros') await setFolder(undefined);
     else if (!(await chooseKickstarts())) return;
+    this.restart();
+  }
+
+  private restart(): void {
     if (this.file) this.again(this.file);
     else if (this.computer) this.boot(this.computer);
   }
@@ -415,7 +420,7 @@ export class EmulatorPanel {
   }
   #bar button:focus-visible, #bar select:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
   #settings { max-height: 60%; overflow: auto; padding: 8px 12px; font: 13px var(--vscode-font-family); color: var(--vscode-foreground); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border-top: 1px solid var(--vscode-panel-border, transparent); }
-  #settings[hidden], #settings [hidden] { display: none; }
+  #settings[hidden], #settings [hidden] { display: none !important; }
   #settings .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
   #settings label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   #settings label span { color: var(--vscode-descriptionForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -451,6 +456,8 @@ export class EmulatorPanel {
   <div class="row" id="kickstart"><span id="rom"></span>
     <button type="button" id="romFolder">${text(t('Choose folder with ROMs …'))}</button>
     <button type="button" id="romNone">${text(t('Use AROS'))}</button></div>
+  <div class="row" id="atariRoms" hidden><span id="atariRomNames"></span>
+    <button type="button" id="installAtariRoms">${text(t('Atari ROMs …'))}</button></div>
   <div class="row">
     <button type="submit" title="${text(t('Starts the computer again with these settings, without writing them down.'))}">${text(t('Start'))}</button>
     <button type="button" id="save">${text(t('Save in retro.json'))}</button>
@@ -476,7 +483,7 @@ export class EmulatorPanel {
   </select></label>
   <span id="drive" role="img" title="${text(t('Drive idle'))}" aria-label="${text(t('Drive idle'))}"><i class="codicon codicon-save"></i><i class="led"></i></span>
   <span id="status">${text(t('Loading core …'))}</span>
-  ${button('settingsButton', 'settings-gear', t('Settings: computer, memory, Kickstart'))}
+  ${button('settingsButton', 'settings-gear', t('Settings: computer, memory, ROMs'))}
   ${button('fullscreen', 'screen-full', t('Fullscreen'))}
 </div>
 <script nonce="${nonce}" src="${uri('out', 'webview', 'main.js')}"></script>

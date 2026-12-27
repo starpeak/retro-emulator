@@ -1,6 +1,6 @@
-// Settings in the emulator tab: the hardware of the computer and the Kickstart. The host writes files and starts again.
+// Settings in the emulator tab: the hardware of the computer and its ROMs. The host writes files and starts again.
 import { choicesFor, fitting, type ChoiceKey } from '../core/libretro/choices';
-import { MACHINES, type Computer, type MachineKind } from '../core/libretro/machines';
+import { ATARI_XL, MACHINES, modelOf, type Computer, type MachineKind } from '../core/libretro/machines';
 import { t } from '../l10n';
 import type { KickstartInfo, WebviewMessage } from '../panel/messages';
 
@@ -46,13 +46,14 @@ export class Settings {
     byId('saveAs').addEventListener('click', () => this.finish('as'));
     byId('romFolder').addEventListener('click', () => send({ type: 'kickstarts', use: 'folder' }));
     byId('romNone').addEventListener('click', () => send({ type: 'kickstarts', use: 'aros' }));
+    byId('installAtariRoms').addEventListener('click', () => send({ type: 'installAtariRoms' }));
     byId('openManifest').addEventListener('click', () => send({ type: 'open', what: 'manifest' }));
     byId('openSettings').addEventListener('click', () => send({ type: 'open', what: 'settings' }));
     form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.toggle(); } });
   }
 
   /** Another computer runs. */
-  update(computer: Computer, { program, manifest, unsaved = false, kickstart }: { program: boolean; manifest: boolean; unsaved?: boolean; kickstart?: KickstartInfo }): void {
+  update(computer: Computer, { program, manifest, unsaved = false, kickstart, system = {} }: { program: boolean; manifest: boolean; unsaved?: boolean; kickstart?: KickstartInfo; system?: Record<string, Uint8Array> }): void {
     this.running = this.draft = computer;
     this.withProgram = program;
     for (const id of ['save', 'saveAs']) byId(id).hidden = !program;
@@ -62,6 +63,11 @@ export class Settings {
     byId('romNone').hidden = !kickstart?.folder;
     byId('rom').textContent = kickstart?.name ? t('Kickstart {0}', kickstart.name) : kickstart?.folder ? t('AROS, because the folder has no ROM for this model') : t('AROS, the free replacement for the Kickstart');
     byId('rom').title = kickstart?.folder ?? '';
+    byId('atariRoms').hidden = computer.machine !== 'atari';
+    if (computer.machine === 'atari') {
+      const has = (name: RegExp) => Object.keys(system).some((n) => name.test(n));
+      byId('atariRomNames').textContent = `${has(ATARI_XL.test(modelOf(computer)!) ? /^xl-/ : /^(atari)?os/) ? 'Atari OS' : 'AltirraOS'}, ${has(/^basic-/) ? 'Atari BASIC' : 'Altirra BASIC'}`;
+    }
     this.draw();
   }
 
