@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Atari 400, 800, 800XL and 130XE, with free replacements of operating system and BASIC, debugger, tests and an example. "Install Atari ROMs" fetches the original ones on request or takes them from a folder.
+- Your own ROMs for every computer and the drives: `roms` in the `retro.json`, or "Own ROMs …" in the settings of the tab.
+- C16 and Plus/4: disks (D64) load; they have a 1541 now, because the 1551 of VICE does not find its tracks.
+- Settings in the tab: the line about the Kickstart only appears for the Amiga; Commodore and Atari computers have one for their ROMs.
 - The MCP server can use the computer in the emulator tab: see what runs there, start programs, type, set breakpoints and step while you watch. The setting `retroEmulator.mcpAccess` turns it off.
 - Amiga: the copper list as a document with register names, lines, addresses and colours; also for the MCP server (tool `copper`).
 - Amiga: the operations of the blitter as a document and for the MCP server (tool `blitter`); data breakpoints also see what blitter and disk write.

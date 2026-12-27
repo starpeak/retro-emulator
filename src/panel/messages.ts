@@ -32,6 +32,9 @@ export type WebviewMessage =
   | { type: 'emulate'; emulation: Computer; save?: 'here' | 'as' }
   | { type: 'installRoms' }
   | { type: 'installAtariRoms' }
+  | { type: 'installCommodoreRoms' }
+  /** The user wants to use a ROM of their own for this program. */
+  | { type: 'ownRoms' }
   | { type: 'kickstarts'; use: 'folder' | 'aros' }
   | { type: 'open'; what: 'settings' | 'manifest' }
   /** In fullscreen: does the tab fill the width of the window? */

@@ -1,6 +1,6 @@
 // Settings in the emulator tab: the hardware of the computer and its ROMs. The host writes files and starts again.
 import { choicesFor, fitting, type ChoiceKey } from '../core/libretro/choices';
-import { ATARI_XL, MACHINES, modelOf, type Computer, type MachineKind } from '../core/libretro/machines';
+import { ATARI_XL, familyOf, MACHINES, modelOf, type Computer, type MachineKind } from '../core/libretro/machines';
 import { t } from '../l10n';
 import type { KickstartInfo, WebviewMessage } from '../panel/messages';
 
@@ -47,6 +47,8 @@ export class Settings {
     byId('romFolder').addEventListener('click', () => send({ type: 'kickstarts', use: 'folder' }));
     byId('romNone').addEventListener('click', () => send({ type: 'kickstarts', use: 'aros' }));
     byId('installAtariRoms').addEventListener('click', () => send({ type: 'installAtariRoms' }));
+    byId('installCommodoreRoms').addEventListener('click', () => send({ type: 'installCommodoreRoms' }));
+    byId('chooseOwnRom').addEventListener('click', () => send({ type: 'ownRoms' }));
     byId('openManifest').addEventListener('click', () => send({ type: 'open', what: 'manifest' }));
     byId('openSettings').addEventListener('click', () => send({ type: 'open', what: 'settings' }));
     form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); this.toggle(); } });
@@ -63,10 +65,15 @@ export class Settings {
     byId('romNone').hidden = !kickstart?.folder;
     byId('rom').textContent = kickstart?.name ? t('Kickstart {0}', kickstart.name) : kickstart?.folder ? t('AROS, because the folder has no ROM for this model') : t('AROS, the free replacement for the Kickstart');
     byId('rom').title = kickstart?.folder ?? '';
+    byId('commodoreRoms').hidden = familyOf(computer.machine) !== 'commodore';
+    byId('ownRoms').hidden = !program;
+    const own = Object.entries(computer.roms ?? {}).map(([role, file]) => `${role}: ${file.split(/[\\/]/).at(-1)}`);
+    byId('ownRomNames').textContent = own.join(', ') || t('No ROMs of your own');
     byId('atariRoms').hidden = computer.machine !== 'atari';
     if (computer.machine === 'atari') {
       const has = (name: RegExp) => Object.keys(system).some((n) => name.test(n));
-      byId('atariRomNames').textContent = `${has(ATARI_XL.test(modelOf(computer)!) ? /^xl-/ : /^(atari)?os/) ? 'Atari OS' : 'AltirraOS'}, ${has(/^basic-/) ? 'Atari BASIC' : 'Altirra BASIC'}`;
+      const { os, basic } = computer.roms ?? {};
+      byId('atariRomNames').textContent = `${os ? t('own OS') : has(ATARI_XL.test(modelOf(computer)!) ? /^xl-/ : /^(atari)?os/) ? 'Atari OS' : 'AltirraOS'}, ${basic ? t('own BASIC') : has(/^basic-/) ? 'Atari BASIC' : 'Altirra BASIC'}`;
     }
     this.draw();
   }

@@ -4,15 +4,20 @@ import { configurationsOf, MANIFEST, readManifest, resolveProgram, saveManifest 
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import { computerFor, machineName, type Computer, type Emulation } from '../core/libretro/machines';
-import { missingMessage, romsFor } from '../roms';
-import { installAtariRoms, installRoms } from '../romsCommand';
+import { customRoms } from '../customRoms';
+import { chooseOwnRom } from './ownRoms';
+import { missingMessage, romFolder, romsFor } from '../roms';
+import { changeRoms, installAtariRoms, installRoms } from '../romsCommand';
 import type { LiveInfo, LiveRequest, LiveState } from '../live/protocol';
 import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
 import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 
 /** ROMs for the core. undefined: it cannot start without them; the Amiga always can. */
-const systemFor = (computer: Computer): Record<string, Uint8Array> | undefined => (computer.machine === 'amiga' ? kickstartFor(computer) ?? {} : romsFor(computer.machine));
-const kickstartInfo = (computer: Computer, system: Record<string, Uint8Array>) => describeKickstart(computer.machine === 'amiga' && Object.keys(system).length ? system : undefined);
+function systemFor(computer: Computer): Record<string, Uint8Array> | undefined {
+  const installed = computer.machine !== 'amiga' ? romsFor(computer.machine) : computer.roms?.kickstart ? {} : kickstartFor(computer) ?? {};
+  return installed && { ...installed, ...customRoms(computer) };
+}
+const kickstartInfo = (computer: Computer, system: Record<string, Uint8Array>) => computer.roms?.kickstart ? { ...describeKickstart(undefined), name: path.basename(computer.roms.kickstart) } : describeKickstart(computer.machine === 'amiga' && Object.keys(system).length ? system : undefined);
 
 /** Emulator tab. The core runs in the webview (ADR-EMU-0006), this only controls it. */
 export class EmulatorPanel {
@@ -43,6 +48,8 @@ export class EmulatorPanel {
   get debugging(): boolean { return this.sessions.size > 0; }
   /** what runs, if there is no program */
   private computer: Computer | undefined;
+  /** the one for the program */
+  private running: Computer | undefined;
 
   static show(extensionUri: vscode.Uri, preserveFocus = false): EmulatorPanel {
     if (EmulatorPanel.current) {
@@ -142,6 +149,12 @@ export class EmulatorPanel {
         case 'installAtariRoms':
           void this.report(installAtariRoms().then((changed) => { if (changed) this.restart(); }));
           break;
+        case 'installCommodoreRoms':
+          void this.report(changeRoms().then((changed) => { if (changed) this.restart(); }));
+          break;
+        case 'ownRoms':
+          void this.report(this.ownRoms());
+          break;
         case 'kickstarts':
           void this.report(this.changeKickstarts(msg.use));
           break;
@@ -233,6 +246,7 @@ export class EmulatorPanel {
     const data = new Uint8Array(await vscode.workspace.fs.readFile(file));
     const name = path.basename(file.path);
     const computer = computerFor(name, data, emulation);
+    this.running = computer;
     this.tellMachine(computer);
     let system = systemFor(computer);
     if (!system && !restore && await installRoms(computer.machine)) system = systemFor(computer);
@@ -299,6 +313,11 @@ export class EmulatorPanel {
     if (use === 'aros') await setFolder(undefined);
     else if (!(await chooseKickstarts())) return;
     this.restart();
+  }
+
+  private async ownRoms(): Promise<void> {
+    const { file, running } = this;
+    if (file && running && await chooseOwnRom(file, running, EmulatorPanel.choiceFor(file) ?? configurationsOf(path.dirname(file))[0])) this.again(file);
   }
 
   private restart(): void {
@@ -458,6 +477,10 @@ export class EmulatorPanel {
     <button type="button" id="romNone">${text(t('Use AROS'))}</button></div>
   <div class="row" id="atariRoms" hidden><span id="atariRomNames"></span>
     <button type="button" id="installAtariRoms">${text(t('Atari ROMs …'))}</button></div>
+  <div class="row" id="commodoreRoms" hidden><span>${text(t('Original ROMs by Commodore'))}</span>
+    <button type="button" id="installCommodoreRoms" title="${text(romFolder())}">${text(t('Commodore ROMs …'))}</button></div>
+  <div class="row" id="ownRoms" hidden><span id="ownRomNames"></span>
+    <button type="button" id="chooseOwnRom" title="${text(t('Another kernal, character set, drive ROM … for this program, written into the retro.json.'))}">${text(t('Own ROMs …'))}</button></div>
   <div class="row">
     <button type="submit" title="${text(t('Starts the computer again with these settings, without writing them down.'))}">${text(t('Start'))}</button>
     <button type="button" id="save">${text(t('Save in retro.json'))}</button>

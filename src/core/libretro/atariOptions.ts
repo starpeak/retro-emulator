@@ -17,8 +17,8 @@ export function atariOptions(computer: Computer, content?: { name: string; data:
     options: {
       atari800_system: (ATARI_XL.test(model) && EXPANDED[ramExpansion ?? 0]) || MODELS[model],
       atari800_ntscpal: (video ?? 'pal').toUpperCase(),
-      // Programs expect the memory below BASIC, as if OPTION were held while switching on.
-      atari800_internalbasic: content ? 'auto' : 'enabled',
+      // Programs expect the memory below BASIC, as if OPTION were held while switching on. With a BASIC of their own they want it.
+      atari800_internalbasic: content && !computer.roms?.basic ? 'auto' : 'enabled',
       atari800_os_800: 'auto',
       atari800_os_xl: 'auto',
       atari800_basic_version: 'auto',

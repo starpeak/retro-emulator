@@ -39,7 +39,7 @@ interface Tool {
 const MAX_FRAMES = 15000; // five minutes of emulated time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
 const AT_BREAKPOINT = `${AT}. In a BASIC program the number of a line: 100`;
-const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga"|"atari", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
+const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga"|"atari", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "roms": {"kernal": "own.bin", "drive1541": …} (instead of the original ones), "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
 const WITH_MODELS = Object.entries(MACHINES).filter(([, { models }]) => models);
 const MODELS = [...new Set(WITH_MODELS.flatMap(([, { models }]) => models!))];
 const pick = (a: Args, ...names: string[]) => Object.fromEntries(names.filter((n) => a[n] !== undefined).map((n) => [n, a[n]]));

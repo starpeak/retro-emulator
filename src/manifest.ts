@@ -2,7 +2,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { canExpand, canZorro3, CHOICE_KEYS } from './core/libretro/choices';
-import { AMIGA_ENTRIES, MACHINES, type Emulation } from './core/libretro/machines';
+import { AMIGA_ENTRIES, MACHINES, type Emulation, type MachineKind } from './core/libretro/machines';
+import { romRoles } from './core/libretro/romRoles';
 import { isExecutableFile } from './debug/symbols';
 import { t } from './l10n';
 
@@ -21,7 +22,7 @@ export interface Manifest extends Emulation {
 }
 type Entries = Omit<Manifest, 'configuration' | 'configurations'> & { configurations?: Record<string, Entries> };
 
-interface Property { type?: string; enum?: (string | number)[] }
+interface Property { type?: string; enum?: (string | number)[]; properties?: object }
 let known: Record<string, Property> | undefined;
 /** The schema that VS Code uses for suggestions is also the one that decides here. */
 const properties = () => (known ??= (JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'schemas', 'retro.schema.json'), 'utf8')) as { properties: Record<string, Property> }).properties);
@@ -56,6 +57,7 @@ function parseManifest(file: string, text: string, configuration?: string): Mani
   const { program, symbols, ...emulation } = { ...common, ...variants?.[chosen] };
   delete (emulation as { $schema?: string }).$schema;
   const near = (f?: string) => f && path.resolve(folder, f);
+  if (emulation.roms) emulation.roms = Object.fromEntries(Object.entries(emulation.roms).map(([role, f]) => [role, near(f)!]));
   return { ...emulation, program: near(program), symbols: near(symbols), configuration: chosen, configurations: names };
 }
 
@@ -86,9 +88,10 @@ export function changeManifest(text: string | undefined, emulation: Emulation, {
     }
   }
   if (text === undefined && program !== undefined) common.program = program;
-  const indent = /^([ \t]+)"/m.exec(text ?? '')?.[1] ?? '  ';
-  return `${JSON.stringify({ ...common, ...(variants && { configurations: variants }) }, null, indent)}\n`;
+  return `${JSON.stringify({ ...common, ...(variants && { configurations: variants }) }, null, indentOf(text))}\n`;
 }
+
+const indentOf = (text?: string): string => /^([ \t]+)"/m.exec(text ?? '')?.[1] ?? '  ';
 
 /** Writes settings into the manifest next to a program. A mistake is noticed before the file is touched. */
 export function saveManifest(folder: string, emulation: Emulation, options: Parameters<typeof changeManifest>[2]): string {
@@ -97,6 +100,28 @@ export function saveManifest(folder: string, emulation: Emulation, options: Para
   parseManifest(file, text, options?.configuration);
   fs.writeFileSync(file, text);
   return file;
+}
+
+/**
+ * Sets a ROM of the user for a program in the manifest next to it, or removes it. A variant names all of its ROMs, because
+ * its list replaces the one above.
+ */
+export function saveRom(folder: string, role: string, rom: string | undefined, { configuration, machine, program }: { configuration?: string; machine: MachineKind; program: string }): void {
+  const file = path.join(folder, MANIFEST);
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+  const data = (text === undefined ? { machine, program } : JSON.parse(text)) as Entries;
+  const own = configuration === undefined ? data : data.configurations![configuration];
+  const roms = { ...(own.roms ?? data.roms) };
+  delete roms[role];
+  if (rom !== undefined) {
+    const relative = path.relative(folder, rom);
+    roms[role] = path.sep === '\\' ? relative.replace(/\\/g, '/') : relative;
+  }
+  if (Object.keys(roms).length || (own !== data && data.roms)) own.roms = roms; else delete own.roms;
+  const { configurations, ...common } = data;
+  const changed = `${JSON.stringify({ ...common, ...(configurations && { configurations }) }, null, indentOf(text))}\n`;
+  parseManifest(file, changed, configuration);
+  fs.writeFileSync(file, changed);
 }
 
 /** C is everywhere; only next to a retro.json for the Amiga it is about its system. */
@@ -119,6 +144,13 @@ function checkEntries(data: unknown, fail: (why: string) => Error, allowed: stri
     if (name !== 'model' && p.enum && !p.enum.includes(value as string)) throw fail(t('"{0}" can be: {1}', name, p.enum.join(', ')));
     if ((p.type === 'string' || name === 'model') && typeof value !== 'string') throw fail(t('"{0}" has to be text.', name));
     if (p.type === 'object' && !isObject(value)) throw fail(t('An object is expected.'));
+    if (name === 'roms') {
+      const roles = Object.keys(p.properties!);
+      for (const [role, rom] of Object.entries(value as object)) {
+        if (!roles.includes(role)) throw fail(t('Unknown entry "{0}". Possible: {1}', `roms: ${role}`, roles.join(', ')));
+        if (typeof rom !== 'string' || !rom) throw fail(t('"{0}" has to be text.', `roms: ${role}`));
+      }
+    }
   }
 }
 
@@ -139,6 +171,8 @@ function checkMachine(entries: Emulation, fail: (why: string) => Error): void {
   if (video && info.fixedVideo) throw wrong('video');
   if (amiga && machine !== 'amiga') throw wrong(amiga);
   if (entries.zorro3Ram && !canZorro3({ ...entries, machine })) throw fail(t('"{0}" needs a CPU from 68020 on.', 'zorro3Ram'));
+  const strange = Object.keys(entries.roms ?? {}).find((role) => !(role in romRoles({ ...entries, machine })));
+  if (strange) throw wrong(`roms: ${strange}`);
   if (joystick && !info.ports.includes(joystick)) throw wrong(`joystick: ${joystick}`);
   if (ramExpansion && !(info.ram?.includes(ramExpansion) && canExpand({ ...entries, machine }))) throw wrong(`ramExpansion: ${ramExpansion}`);
 }

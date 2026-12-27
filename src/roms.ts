@@ -121,6 +121,12 @@ const FOLDERS: Partial<Record<MachineKind, [folder: string, files: RegExp]>> = {
 /** Tests can name another folder. */
 export const romFolder = (): string => process.env.RETRO_EMULATOR_ROMS || path.join(STORAGE, 'roms');
 
+/** Where the core of a machine looks for a file of ROMS or ATARI_ROMS. */
+export function systemPath(machine: MachineKind, name: string): string {
+  const needs = FOLDERS[machine];
+  return needs ? `vice/${name.startsWith('DRIVES/') ? 'DRIVES' : needs[0]}/${path.posix.basename(name)}` : name;
+}
+
 /** For LibretroOptions.system; undefined: they are not installed. {}: the machine can do without. */
 export function romsFor(machine: MachineKind, folder = romFolder()): Record<string, Uint8Array> | undefined {
   if (machine === 'atari') return atariRoms(folder);
@@ -128,12 +134,11 @@ export function romsFor(machine: MachineKind, folder = romFolder()): Record<stri
   if (!needs) return {};
   const roms: Record<string, Uint8Array> = {};
   for (const [name, [size]] of Object.entries(ROMS)) {
-    const drive = name.startsWith('DRIVES/');
-    if (!drive && !needs[1].test(name)) continue;
+    if (!name.startsWith('DRIVES/') && !needs[1].test(name)) continue;
     let data: Uint8Array;
     try { data = new Uint8Array(fs.readFileSync(path.join(folder, name))); } catch { return undefined; }
     if (data.length !== size) return undefined;
-    roms[`vice/${drive ? 'DRIVES' : needs[0]}/${path.posix.basename(name)}`] = data;
+    roms[systemPath(machine, name)] = data;
   }
   return roms;
 }

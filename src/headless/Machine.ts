@@ -19,6 +19,7 @@ import { findSymbolFile, loadSymbols, SymbolTable } from '../debug/symbols';
 import { Keyboard } from '../input/Keyboard';
 import { KEY_FRAMES, parseKeys, unknownCharacter } from '../input/typing';
 import { t } from '../l10n';
+import { customRoms } from '../customRoms';
 import { findKickstart } from '../kickstart';
 import { resolveProgram } from '../manifest';
 import type { ScriptFailure, ScriptStep } from '../test/script';
@@ -73,7 +74,9 @@ export class Machine extends Inspector {
     const name = program && path.basename(program);
     const data = opts.data ?? (program ? new Uint8Array(await fs.readFile(program)) : undefined);
     const computer = computerFor(name, data, { ...emulation, ...opts.emulation });
-    const core = await LibretroCore.create(await cores(computer.machine), coreOptions(computer, name && data ? { name, data } : undefined, findKickstart(process.env.RETRO_EMULATOR_KICKSTARTS, computer)));
+    if (computer.machine !== (manifest?.machine ?? computer.machine)) delete computer.roms; // they are for the one in the retro.json
+    const system = { ...(!computer.roms?.kickstart && findKickstart(process.env.RETRO_EMULATOR_KICKSTARTS, computer)), ...customRoms(computer) };
+    const core = await LibretroCore.create(await cores(computer.machine), coreOptions(computer, name && data ? { name, data } : undefined, system));
     const m = new Machine(core);
     if (computer.columns) core.show(computer.columns);
     m.program = program;

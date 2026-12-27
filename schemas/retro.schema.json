@@ -173,6 +173,103 @@
       ],
       "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.* and on the VIC-20, which has only one."
     },
+    "roms": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Your own ROMs instead of the original ones, relative to this file, for example { \"kernal\": \"jiffydos.bin\", \"drive1541\": \"jiffydos-1541.bin\" }. Which there are depends on the computer.",
+      "properties": {
+        "kernal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "8 KB, C128, C16, C116 and Plus/4 16 KB, PET 4 KB."
+        },
+        "basic": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C64, VIC-20 and Atari 8 KB, C16, C116 and Plus/4 16 KB, PET 12 KB (8 KB up to the 3032)."
+        },
+        "chargen": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Character set. C64 and VIC-20 4 KB, C128 8 KB, PET 2 KB."
+        },
+        "basicLo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C128: first half of BASIC 7, 16 KB."
+        },
+        "basicHi": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C128: second half of BASIC 7 with the monitor, 16 KB."
+        },
+        "kernal64": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C128 in C64 mode: kernal, 8 KB."
+        },
+        "basic64": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C128 in C64 mode: BASIC, 8 KB."
+        },
+        "editor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "PET: screen editor, 2 KB."
+        },
+        "functionLo": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plus/4: first half of the built-in software, 16 KB."
+        },
+        "functionHi": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Plus/4: second half of the built-in software, 16 KB."
+        },
+        "supercpu": {
+          "type": "string",
+          "minLength": 1,
+          "description": "C64 with SuperCPU: its ROM, 64 or 128 KB; it replaces kernal and BASIC."
+        },
+        "drive1541": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Drive for D64: 1541, 1541-II and the 1540 of the VIC-20, 16 or 32 KB. The C128 has a 1571, the PET a 2031."
+        },
+        "drive1571": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Drive for D71, on the C128 also for D64, 32 KB."
+        },
+        "drive1581": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Drive for D81, 32 KB."
+        },
+        "drive2031": {
+          "type": "string",
+          "minLength": 1,
+          "description": "PET: drive for D64, 16 KB."
+        },
+        "drive8050": {
+          "type": "string",
+          "minLength": 1,
+          "description": "PET: drive for D80 and D82, 16 KB."
+        },
+        "kickstart": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Amiga: Kickstart, 256 or 512 KB."
+        },
+        "os": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Atari: operating system, 16 KB for 800XL and 130XE, 10 KB for 400 and 800."
+        }
+      }
+    },
     "configurations": {
       "type": "object",
       "minProperties": 1,
@@ -228,6 +325,9 @@
           },
           "joystick": {
             "$ref": "#/properties/joystick"
+          },
+          "roms": {
+            "$ref": "#/properties/roms"
           }
         }
       }

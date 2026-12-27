@@ -63,6 +63,8 @@ export interface Emulation {
   slowRam?: number;
   zorro3Ram?: number;
   columns?: 40 | 80 | 'both';
+  /** ROMs of the user by their role (romRoles.ts): files, absolute once read */
+  roms?: Record<string, string>;
   /** 0: the cursor keys stay cursor keys */
   joystick?: 0 | 1 | 2;
 }

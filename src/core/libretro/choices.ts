@@ -1,4 +1,5 @@
 // What can be set for a computer; for the settings in the emulator tab. The names are those of the retro.json.
+import { romRoles } from './romRoles';
 import { ATARI_XL, familyOf, MACHINES, modelOf, type Computer, type Emulation, type MachineKind } from './machines';
 
 export type ChoiceKey = 'machine' | 'model' | 'video' | 'sid' | 'cpu' | 'fpu' | 'cpuClock' | 'chipRam' | 'slowRam' | 'ramExpansion' | 'zorro3Ram';
@@ -50,5 +51,10 @@ export function fitting(computer: Computer, withProgram: boolean): Computer {
   }
   if (out.machine !== 'c128') delete out.columns;
   if (out.joystick && !MACHINES[out.machine!].ports.includes(out.joystick)) delete out.joystick;
+  if (out.roms) {
+    const roles = romRoles(out as Computer);
+    out.roms = Object.fromEntries(Object.entries(out.roms).filter(([role]) => role in roles));
+    if (!Object.keys(out.roms).length || out.machine !== computer.machine) delete out.roms;
+  }
   return out as Computer;
 }

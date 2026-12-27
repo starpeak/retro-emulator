@@ -1,0 +1,13 @@
+diff --git a/vice/src/plus4/plus4drive.c b/vice/src/plus4/plus4drive.c
+index 21de897..2de909c 100644
+--- a/vice/src/plus4/plus4drive.c
++++ b/vice/src/plus4/plus4drive.c
+@@ -43,7 +43,7 @@ int machine_drive_resources_init(void)
+     return iec_drive_resources_init() |
+            iec_plus4exp_resources_init() |
+            tcbm_drive_resources_init() |
+-           drive_resources_type_init(DRIVE_TYPE_1551);
++           drive_resources_type_init(DRIVE_TYPE_1541II); /* the 1551 moves its head to wrong tracks */
+ }
+ 
+ void machine_drive_resources_shutdown(void)

@@ -87,6 +87,7 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 | `sid` | C64, C128: `"6581"` or `"8580"` |
 | `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
 | `columns` | C128: picture at the start, 40 (VIC-II), 80 (VDC) or `"both"` at the same time; `expect screen` and the MCP server then use both, too |
+| `roms` | your own ROMs instead of the original ones, see [below](#your-own-roms) |
 | `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
 | `cpu`, `fpu`, `cpuClock`, `chipRam`, `slowRam`, `zorro3Ram` | [Amiga](#amiga) only |
 | `configurations` | several variants, see below |
@@ -105,6 +106,28 @@ It applies to every program in the folder.
 CPU, memory and the folder with Kickstart ROMs. "Start" only tries them, also with F5, until the `retro.json` changes or
 another configuration is chosen; "Save in retro.json" writes them down, "Save as new configuration …" next to the ones that
 are there.
+
+<a id="your-own-roms"></a>**Your own ROMs:** put JiffyDOS, another character set or a system of your own next to the program and name it in `roms`:
+
+    { "machine": "c64", "program": "game.prg", "roms": { "kernal": "jiffydos.bin", "drive1541": "jiffydos-1541.bin" } }
+
+Or choose the file with "Own ROMs …" behind the gear. It counts for this program in the tab, the debugger, the tests and the MCP server; a
+configuration with `roms` replaces the whole list, so one variant can run with the original and another one with yours.
+
+| Computer | Entries in `roms` |
+|---|---|
+| C64 | `kernal`, `basic`, `chargen` |
+| C64 with SuperCPU | `supercpu`, `chargen` |
+| C128 | `kernal`, `basicLo`, `basicHi`, `chargen`, for the C64 mode `kernal64`, `basic64` |
+| VIC-20 | `kernal`, `basic`, `chargen` |
+| C16, C116, Plus/4 | `kernal`, `basic`, Plus/4 also `functionLo`, `functionHi` |
+| PET | `kernal`, `basic`, `editor`, `chargen`, drives `drive2031` (D64), `drive8050` (D80, D82) |
+| Drives of all others | `drive1541` (D64), `drive1571` (D71, on the C128 also D64), `drive1581` (D81) |
+| Amiga | `kickstart` |
+| Atari | `os`, `basic` (is then switched on for programs, too) |
+
+The size has to be that of the original; a load address in front is left out. The drives check the sum of their ROM when they are switched
+on and do nothing if it is wrong. The BASIC debugger needs the original BASIC.
 
 **Building before the start:** with `build`, F5, the bug button and the play button first build the program if a source in the
 folder is newer, the program is missing or the command has changed. The test explorer does so, too:

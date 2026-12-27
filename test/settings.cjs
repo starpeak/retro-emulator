@@ -202,4 +202,32 @@ const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) retu
     // A row has a display of its own, which must not win over hidden.
     assert.match(panel.webview.html, /#settings \[hidden\] \{ display: none !important; \}/);
   });
+
+  await test('Own ROMs: chosen for a program, wrong size, back to the original', async () => {
+    const { EmulatorPanel } = require('../out/panel/EmulatorPanel');
+    fs.mkdirSync(at('own'));
+    fs.writeFileSync(at('own', 'game.prg'), Buffer.from([1, 8, 0]));
+    fs.writeFileSync(at('own', 'jiffy.bin'), Buffer.alloc(8192, 7));
+    fs.writeFileSync(at('own', 'short.bin'), Buffer.alloc(100));
+    const manifest = () => JSON.parse(fs.readFileSync(at('own', 'retro.json'), 'utf8'));
+    const picks = [];
+    fake.window.showQuickPick = async (items) => { const want = picks.shift(); return items.find((i) => i === want || i.role === want); };
+    fake.window.showOpenDialog = async () => [Uri.file(said.folder)];
+    await EmulatorPanel.active.load(Uri.file(at('own', 'game.prg')));
+    const choose = async (...wanted) => { const n = sent.length; picks.push(...wanted); receive({ type: 'ownRoms' }); await until(() => sent.length > n); return sent.at(-1); };
+    said.folder = at('own', 'short.bin');
+    said.errors.length = 0;
+    picks.push('kernal');
+    receive({ type: 'ownRoms' });
+    await until(() => said.errors.length);
+    assert.match(said.errors[0], /short\.bin has 100 bytes/);
+    assert.ok(!fs.existsSync(at('own', 'retro.json')));
+    said.folder = at('own', 'jiffy.bin');
+    let m = await choose('kernal');
+    assert.deepEqual(manifest(), { machine: 'c64', program: 'game.prg', roms: { kernal: 'jiffy.bin' } });
+    assert.deepEqual([m.type, m.emulation.roms.kernal, m.system['vice/C64/kernal-901227-03.bin'][0]], ['load', at('own', 'jiffy.bin'), 7]);
+    m = await choose('kernal', 'Use the original again');
+    assert.equal(manifest().roms, undefined);
+    assert.notEqual(m.system['vice/C64/kernal-901227-03.bin'][0], 7);
+  });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(root, { recursive: true }); process.exit(code); });

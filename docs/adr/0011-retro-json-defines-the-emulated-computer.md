@@ -36,6 +36,11 @@ start, because a misspelled entry that is ignored would look like a bug of the e
 first one is the default. They are in the same file and not in several (`retro.ntsc.json`), so that the common part is
 written once and every reader finds all of them. Tests run in every configuration.
 
+`roms` names files of the user that replace single ROMs, by their role and not by the names of the originals
+([`romRoles.ts`](../../src/core/libretro/romRoles.ts)). They belong to the program and not to a folder for all, because a demo that needs
+another kernal should not change every other program. The core gets them under the names of all originals of that role, so it needs no option and
+no patch. The list of a configuration replaces the common one as a whole; otherwise a variant could not go back to the original.
+
 `build` is a command line that F5 and the play button run if a source is newer ([`build.ts`](../../src/build.ts)). Tasks of VS Code
 could do the same with `preLaunchTask`, but need two more files, know nothing about the variant and always run. The command is
 one line for the shell and not a build system; for more than that it calls `make`. Because opening a program must not run
