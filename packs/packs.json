@@ -1,0 +1,31 @@
+{
+  "commodore": {
+    "what": "C64, C64 with SuperCPU, C128, VIC-20, C16, C116, Plus/4 and PET",
+    "emulator": "VICE",
+    "roms": "The ROMs are under copyright and not included; Retro Emulator offers to install them.",
+    "license": "GPL-2.0-or-later",
+    "keywords": ["c64", "c128", "vic20", "plus4", "pet"]
+  },
+  "amiga": {
+    "what": "Amiga 500 to 4000 (OCS, ECS and AGA)",
+    "emulator": "PUAE",
+    "roms": "It starts with the free Kickstart replacement AROS, or with your own Kickstart.",
+    "license": "GPL-2.0-only",
+    "keywords": ["amiga", "68000"]
+  },
+  "atari": {
+    "what": "Atari 400, 800, XL and XE",
+    "emulator": "Atari800",
+    "roms": "They start with the free AltirraOS and Altirra BASIC, or with the original ROMs.",
+    "license": "GPL-2.0-or-later",
+    "keywords": ["atari", "6502"]
+  },
+  "sinclair": {
+    "what": "ZX Spectrum 16K, 48K, 128K, +2, +2A and +3",
+    "emulator": "Fuse",
+    "roms": "The ROMs are included. They are copyright Amstrad, who allow their distribution with emulators.",
+    "license": "GPL-3.0-only",
+    "licenseFile": "packs/GPL-3.0.txt",
+    "keywords": ["zx spectrum", "sinclair", "z80"]
+  }
+}

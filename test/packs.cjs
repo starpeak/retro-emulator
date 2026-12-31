@@ -1,6 +1,6 @@
 // Cores from extensions of their own: which folder is taken, and that the packages have what is needed. Run: node test/packs.cjs
 const assert = require('node:assert'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { INTERFACE, coresFor, missingPack, packId } = require('../out/packs.js');
+const { INTERFACE, coresFor, coresOf, missingPack, packId } = require('../out/packs.js');
 const { MACHINES, familyOf } = require('../out/core/libretro/machines.js');
 
 const extensions = fs.mkdtempSync(path.join(os.tmpdir(), 're-packs-'));
@@ -37,12 +37,8 @@ try {
   assert.equal(found(), own);
   console.log('ok  Only for its own family; a core built here goes first');
 
-  const packs = path.join(__dirname, '..', 'packs');
-  for (const machine of Object.keys(MACHINES)) {
-    const { retroEmulator, name } = JSON.parse(fs.readFileSync(path.join(packs, familyOf(machine), 'package.json'), 'utf8'));
-    assert.ok(packId(familyOf(machine)).endsWith(`.${name}`), name);
-    assert.equal(retroEmulator.interface, INTERFACE, name);
-    assert.ok(retroEmulator.cores.includes(MACHINES[machine].core), `${name}: ${MACHINES[machine].core}`);
-  }
-  console.log('ok  Every computer has its core in the pack of its family');
+  const packs = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'packs', 'packs.json'), 'utf8'));
+  assert.deepEqual(Object.keys(packs).sort(), [...new Set(Object.keys(MACHINES).map(familyOf))].sort());
+  assert.deepEqual([coresOf('amiga'), coresOf('commodore').length], [['puae'], 6]);
+  console.log('ok  There is a pack for every family of computers');
 } finally { fs.rmSync(extensions, { recursive: true, force: true }); }

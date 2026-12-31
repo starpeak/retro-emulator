@@ -20,6 +20,9 @@ export const packName = (pack: Pack): string => `Retro Emulator: ${NAMES[pack]}`
 const json = (file: string): Record<string, unknown> | undefined => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return undefined; } };
 const byVersion = (a: number[], b: number[]) => a.map((n, i) => b[i] - n).find((d) => d) ?? 0;
 
+/** The files that belong into it. */
+export const coresOf = (pack: Pack): string[] => [...new Set((Object.keys(MACHINES) as MachineKind[]).filter((m) => familyOf(m) === pack).map((m) => MACHINES[m].core))];
+
 /** Newest first. extensions: where VS Code has them; removed ones may stay there until the next start. */
 function installed(pack: Pack, extensions: string): string[] {
   const start = `${packId(pack)}-`.toLowerCase();

@@ -31,7 +31,8 @@ Option 4. The base stays `retro-emulator`; `retro-emulator-commodore`, `-amiga`,
   `RETRO_EMULATOR_PACKS` names another folder. Cores in `media/cores/`, built from this repository, go first.
 - If a pack is missing, the tab shows a button that installs it, starting a program asks, and tests and MCP server name it.
 - The base brings no pack along, not even as `extensionPack`: every family is installed on request. There are no users yet who would lose a computer.
-- All have the same version and are built by `scripts/package.mjs`.
+- All have the same version. `scripts/package.mjs` builds them from the `package.json` of the base, the table of computers in the code and
+  `packs/packs.json`, which only has what differs.
 
 ## Consequences
 
