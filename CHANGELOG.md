@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.3
 
 - Atari 400, 800, 800XL and 130XE, with free replacements of operating system and BASIC, debugger, tests and an example. "Install Atari ROMs" fetches the original ones on request or takes them from a folder.
 - Atari BASIC: programs as text (`demo.bas`), debugger with breakpoints in lines, steps over `GOSUB` and variables, tests and an example.

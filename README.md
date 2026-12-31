@@ -5,11 +5,11 @@
 VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
 Plus/4, PET and Amiga, and the Atari 400, 800, XL and XE. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
-| C64 | Amiga |
-|---|---|
-| ![Demo on the C64: logo, raster bars and scrolling text](docs/images/c64.png) | ![Demo on the Amiga: balls above their reflection](docs/images/amiga.png) |
+| C64 | Amiga | Atari |
+|---|---|---|
+| ![Demo on the C64: logo, raster bars and scrolling text](docs/images/c64.png) | ![Demo on the Amiga: balls above their reflection](docs/images/amiga.png) | ![Demo on the Atari: four balls in front of a plasma](docs/images/atari.png) |
 
-Both are [examples](#examples) in this repository.
+All three are [examples](#examples) in this repository.
 
 ## Installation
 
@@ -264,6 +264,8 @@ given with `symbols`:
 
 "Show Sprites" (button of the emulator tab on C64, C128, Amiga and Atari) shows all sprites on the screen as pictures, with position, colours and
 the address of their data. It follows the computer while it runs, and every stop.
+
+![The eight sprites of the C64 demo with their colours and addresses](docs/images/sprites.png)
 
 - One that the program uses several times in a picture, by a multiplexer or the copper, appears as often. The core writes down each sprite when the chip begins it.
 - When stopped in the middle of the picture, those below the beam are still from the picture before.

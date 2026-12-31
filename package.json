@@ -2,7 +2,7 @@
   "name": "retro-emulator",
   "displayName": "Retro Emulator",
   "description": "%description%",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "starpeak",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -20,6 +20,7 @@
     "commodore",
     "c64",
     "amiga",
+    "atari",
     "6502",
     "68000",
     "assembler",
