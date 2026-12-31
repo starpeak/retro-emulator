@@ -26,4 +26,4 @@ Option 3, in `.github/workflows/release.yml`. It only starts by hand and only on
 - The owner of the publisher sets up the policy on the Marketplace once: this repository, `release.yml`, environment `marketplace`.
 - After a failure the workflow can run again; what is published already is skipped.
 - Whoever can write to `main` and start workflows can publish.
-- The documentation does not say if new extensions can be created this way. If not, the first version of each pack is uploaded by hand.
+- New extensions can be created this way too; the documentation does not say so, but the four packs of 0.0.4 were.
