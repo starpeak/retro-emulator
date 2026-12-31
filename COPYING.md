@@ -1,13 +1,14 @@
 # License and components of others
 
 The code of this project is under the GNU General Public License, version 2 or later (SPDX: GPL-2.0-or-later), see
-[LICENSE](LICENSE). It comes without any warranty. The built extension also contains:
+[LICENSE](LICENSE). It comes without any warranty. The built extension and the extensions with the emulators
+(Retro Emulator: Commodore, Amiga, Atari) also contain:
 
 | Component | License | Source |
 |---|---|---|
-| VICE, as vice-libretro (`media/cores/vice_*`) | GPL-2.0-or-later | <https://github.com/libretro/vice-libretro> |
-| PUAE, as libretro-uae (`media/cores/puae.*`) | GPL-2.0, some files without "or later" | <https://github.com/libretro/libretro-uae> |
-| Atari800, as libretro-atari800 (`media/cores/atari800.*`) | GPL-2.0-or-later | <https://github.com/libretro/libretro-atari800> |
+| VICE, as vice-libretro (`cores/vice_*`) | GPL-2.0-or-later | <https://github.com/libretro/vice-libretro> |
+| PUAE, as libretro-uae (`cores/puae.*`) | GPL-2.0, some files without "or later" | <https://github.com/libretro/libretro-uae> |
+| Atari800, as libretro-atari800 (`cores/atari800.*`) | GPL-2.0-or-later | <https://github.com/libretro/libretro-atari800> |
 | AltirraOS and Altirra BASIC by Avery Lee, the replacements of the Atari ROMs inside `atari800.wasm` | all-permissive: copying and distribution with or without modification, if the notice is kept | <https://www.virtualdub.org/altirra.html> |
 | AROS, the replacement of the Kickstart inside `puae.wasm` | AROS Public License 1.1 | <https://github.com/aros-development-team/AROS> |
 | Codicons (`out/webview/codicon.*`) | CC BY 4.0 | <https://github.com/microsoft/vscode-codicons> |
@@ -20,5 +21,5 @@ The notice of the Altirra ROMs: Copyright (C) 2008-2018 Avery Lee. Copying and d
 permitted in any medium without royalty provided the copyright notice and this notice are preserved. This file is offered as-is, without
 any warranty.
 
-The extension contains no ROMs of Commodore or Atari. The user installs them from elsewhere; they are under the copyright of Commodore and Atari and
+The extensions contain no ROMs of Commodore or Atari. The user installs them from elsewhere; they are under the copyright of Commodore and Atari and
 their successors and not covered by the GPL ([ADR-EMU-0014](docs/adr/0014-no-commodore-roms-in-the-published-extension.md)).

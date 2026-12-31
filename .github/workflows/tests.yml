@@ -165,3 +165,21 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
         env:
           ONLY: Data|C128|VIC-20|BASIC. F5|Amiga|without a program|MCP|Fullscreen
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() }}
+        with:
+          name: extension
+          path: packages
+      - name: The packages as VS Code installs them, with a pack that comes later
+        if: ${{ !cancelled() }}
+        run: |
+          for file in packages/*.vsix; do
+            name=$(basename "$file" .vsix)
+            unzip -q "$file" 'extension/*' -d "packages/$name"
+            mkdir -p packages/installed
+            mv "packages/$name/extension" "packages/installed/starpeak.$name"
+          done
+          export EXTENSION=$(node -p 'const [name] = require("fs").readdirSync("packages/installed").filter((n) => /\.retro-emulator-\d/.test(n)); require("path").resolve("packages/installed", name)')
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
+        env:
+          ONLY: ^Pack|VIC-20|Amiga in C

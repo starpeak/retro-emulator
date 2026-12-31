@@ -30,8 +30,8 @@ CPU and `retro_run()` with it; the next call goes on there. 117 halts within 200
 
 - The Spectrum starts without installing ROMs.
 - Licenses: Stella and some files of PUAE are GPL-2.0 only, the libretro part of Fuse (`src/`) is GPL-3.0. Every core is a program of its own, a
-  WebAssembly module that only knows the libretro interface, so they may be seen as separate works in one package. To be on the safe side,
-  open until the user has decided: replace `src/` by an interface of our own, because Fuse itself is GPL-2.0-or-later.
+  WebAssembly module that only knows the libretro interface. They also come in separate extensions
+  ([ADR-EMU-0018](0018-one-extension-per-family-of-computers.md)), so `src/` can stay.
 - Neither core needs its CPU calls made resumable as in Atari800 ([ADR-EMU-0016](0016-use-atari800-for-the-atari-8-bit-computers.md)).
 - Both cores read the program from memory, not from a file; the adapter passes it when a core asks for that.
 - The debugger gets a third CPU. Disassembler and registers of the Z80 can serve the C128 later, whose Z80 is in VICE.

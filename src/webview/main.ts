@@ -24,7 +24,9 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const vscode = acquireVsCodeApi();
 const root = byId('app');
 setBundle(JSON.parse(root.dataset.l10n!));
-const coresBase = root.dataset.cores!;
+/** where the core of the computer is */
+let coresBase = '';
+let missingPack = false;
 const canvas = byId<HTMLCanvasElement>('screen');
 const status = byId('status');
 const pauseButton = byId<HTMLButtonElement>('pause');
@@ -98,9 +100,10 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
   if (awaited) showLoading(content!.name, computer);
   else loadingScreen.hidden = true;
   try {
+    const from = coresBase;
     const next = await LibretroCore.create(await loadCore(machine), {
       ...coreOptions(computer, content, system),
-      locateFile: (p) => coresBase + p,
+      locateFile: (p) => from + p,
       log: (line) => { if (/\[(WARN|ERROR)\]/.test(line)) console.warn(line); },
       onLed: (led, state) => { if (gen === generation && led === LED.DRIVE) setDriveLed(state !== 0); },
     });
@@ -166,7 +169,7 @@ const loadingScreen = byId('loading');
 const progress = byId('progress');
 /** Instead of the picture if the ROMs are not there. */
 const missing = byId('missing');
-byId('installRoms').addEventListener('click', () => vscode.postMessage({ type: 'installRoms' }));
+byId('installRoms').addEventListener('click', () => vscode.postMessage({ type: missingPack ? 'installPack' : 'installRoms' }));
 /** Frames that AmigaDOS took the last time, by program and computer; the first time an estimate. */
 const loadingTimes = new Map<string, number>();
 const usualFrames = ({ model }: Computer): number => (model === 'A1200' || model === 'A4000' ? 400 : 1100);
@@ -592,9 +595,11 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
+      coresBase = msg.cores;
       void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation, configuration: msg.configuration, configurations: msg.configurations, system: msg.system, unsaved: msg.unsaved, manifest: msg.manifest, kickstart: msg.kickstart }, msg.restore ? restored : undefined);
       break;
     case 'boot':
+      coresBase = msg.cores;
       void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system, msg.kickstart);
       break;
     case 'missing':
@@ -603,7 +608,9 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
       audio.reset();
       loadingScreen.hidden = true;
       missing.hidden = false;
-      status.textContent = byId('missingText').textContent = t('The ROMs of the {0} are missing.', msg.name);
+      status.textContent = byId('missingText').textContent = msg.pack ?? t('The ROMs of the {0} are missing.', msg.name);
+      missingPack = msg.pack !== undefined;
+      byId('installRoms').textContent = missingPack ? t('Install Extension') : t('Install ROMs …');
       break;
     case 'reset':
       reset();

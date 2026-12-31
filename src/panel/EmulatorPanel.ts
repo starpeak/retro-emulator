@@ -8,6 +8,8 @@ import { computerFor, machineName, MACHINES, type Computer, type Emulation } fro
 import { customRoms } from '../customRoms';
 import { chooseOwnRom } from './ownRoms';
 import { missingMessage, romFolder, romsFor } from '../roms';
+import { coreFolders, coresFor, missingPack } from '../packs';
+import { installPack } from '../packsCommand';
 import { changeRoms, installAtariRoms, installRoms } from '../romsCommand';
 import type { LiveInfo, LiveRequest, LiveState } from '../live/protocol';
 import { chooseKickstarts, describeKickstart, kickstartFor, setFolder } from './kickstart';
@@ -96,6 +98,7 @@ export class EmulatorPanel {
       localResourceRoots: [
         vscode.Uri.joinPath(extensionUri, 'media'),
         vscode.Uri.joinPath(extensionUri, 'out', 'webview'),
+        ...coreFolders().map((f) => vscode.Uri.file(f)),
       ],
     };
   }
@@ -120,7 +123,7 @@ export class EmulatorPanel {
     return EmulatorPanel.current;
   }
 
-  private constructor(private readonly panel: vscode.WebviewPanel, extensionUri: vscode.Uri) {
+  private constructor(private readonly panel: vscode.WebviewPanel, private readonly extensionUri: vscode.Uri) {
     panel.webview.html = this.html(extensionUri);
     panel.webview.onDidReceiveMessage((msg: WebviewMessage) => {
       switch (msg.type) {
@@ -143,6 +146,9 @@ export class EmulatorPanel {
           break;
         case 'emulate':
           void this.report(this.emulate(msg.emulation, msg.save));
+          break;
+        case 'installPack':
+          void this.report(this.installPack());
           break;
         case 'installRoms':
           void this.report(this.installRoms());
@@ -249,6 +255,12 @@ export class EmulatorPanel {
     const computer = computerFor(name, data, emulation);
     this.running = computer;
     this.tellMachine(computer);
+    if (!coresFor(computer.machine) && (restore || !await installPack(computer.machine))) {
+      this.post({ type: 'missing', name: machineName(computer), pack: missingPack(computer.machine) });
+      if (restore) return;
+      throw new Error(missingPack(computer.machine));
+    }
+    const cores = this.coresUri(computer);
     let system = systemFor(computer);
     if (!system && !restore && await installRoms(computer.machine)) system = systemFor(computer);
     if (!system) {
@@ -256,7 +268,7 @@ export class EmulatorPanel {
       if (restore) return;
       throw new Error(missingMessage(computer.machine));
     }
-    this.post({ type: 'load', name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, kickstart: kickstartInfo(computer, system), unsaved, manifest: found?.manifest !== undefined, restore });
+    this.post({ type: 'load', cores, name, file: file.toString(), data, emulation, configuration: chosen, configurations, system, kickstart: kickstartInfo(computer, system), unsaved, manifest: found?.manifest !== undefined, restore });
     this.loaded.fire();
   }
 
@@ -277,8 +289,28 @@ export class EmulatorPanel {
     this.file = this.configuration = undefined;
     this.computer = computer;
     this.tellMachine(computer);
+    if (!coresFor(computer.machine)) {
+      this.post({ type: 'missing', name: machineName(computer), pack: missingPack(computer.machine) });
+      return;
+    }
+    const cores = this.coresUri(computer);
     const system = systemFor(computer);
-    this.post(system ? { type: 'boot', computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
+    this.post(system ? { type: 'boot', cores, computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
+  }
+
+  /** Where the tab finds the core. An extension that was installed only now is new to it: the page begins again and reports ready. */
+  private coresUri({ machine }: Computer): string {
+    const folder = vscode.Uri.file(coresFor(machine)!);
+    const { webview } = this.panel;
+    if (!webview.options.localResourceRoots?.some((r) => r.fsPath === folder.fsPath)) {
+      this.ready = false;
+      webview.options = EmulatorPanel.webviewOptions(this.extensionUri);
+    }
+    return `${webview.asWebviewUri(folder)}/`;
+  }
+
+  private async installPack(): Promise<void> {
+    if (this.computer && await installPack(this.computer.machine, true)) this.restart();
   }
 
   /** From the tab, which cannot start its computer. */
@@ -470,7 +502,7 @@ export class EmulatorPanel {
 </style>
 </head>
 <body>
-<div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-cores="${uri('media', 'cores')}/" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div>
+<div id="app" data-sound="${vscode.workspace.getConfiguration('retroEmulator').get<boolean>('sound', true)}" data-l10n="${text(JSON.stringify(vscode.l10n?.bundle ?? {}))}" data-worklet="${uri('out', 'webview', 'audio-worklet.js')}"><div id="screens"><canvas id="screen" tabindex="0"></canvas><canvas id="screen2" hidden></canvas></div>
   <div id="missing" hidden><div id="missingText" role="status"></div><button id="installRoms">${text(t('Install ROMs …'))}</button></div>
   <div id="loading" hidden><div id="loadingName" role="status"></div><div id="loadingComputer"></div><div id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${text(t('Loading the program'))}"><div></div></div></div></div>
 <form id="settings" aria-label="${text(t('Settings'))}" hidden>

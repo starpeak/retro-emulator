@@ -26,7 +26,7 @@ const fake = {
     ...require('./fake-vscode.cjs').window,
     createOutputChannel: () => ({ dispose() {} }),
     visibleTextEditors: [], onDidChangeActiveTextEditor: () => ({ dispose() {} }), registerWebviewPanelSerializer: () => ({ dispose() {} }),
-    createWebviewPanel: () => panel, setStatusBarMessage: () => {},
+    createWebviewPanel: (_type, _title, _column, options) => { panel.webview.options = options; return panel; }, setStatusBarMessage: () => {},
     withProgress: (_o, f) => f({ report() {} }, { onCancellationRequested() {} }),
     showWarningMessage: (m) => said.warnings.push(m), showInformationMessage: (m) => { said.infos.push(m); return said.answer; }, showErrorMessage: (m) => said.errors.push(m),
     showInputBox: async ({ validateInput }) => (validateInput(said.input ?? '') ? undefined : said.input),

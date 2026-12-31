@@ -18,8 +18,9 @@ It needs VS Code 1.102 or later.
 
 1. Install [Retro Emulator](https://marketplace.visualstudio.com/items?itemName=starpeak.retro-emulator) from the Marketplace:
    in VS Code under Extensions, or in a terminal with `code --install-extension starpeak.retro-emulator`.
-   Without the Marketplace: download the `.vsix` file from the [latest release](https://github.com/starpeak/retro-emulator/releases)
-   and choose "Install from VSIX…" in the menu `…` of the Extensions.
+   This also installs the emulators, one extension each for Commodore, Amiga and Atari; remove those you do not need.
+   Without the Marketplace: download the `.vsix` files of Retro Emulator and of the computers you want from the [latest release](https://github.com/starpeak/retro-emulator/releases)
+   and choose "Install from VSIX…" for each in the menu `…` of the Extensions.
 2. Run "Retro Emulator: Open". For the 8-bit computers of Commodore it asks for the ROMs, because they are under copyright and not
    included: a download from the VICE project or a folder of yours. The Amiga starts with the free AROS, or with your own Kickstart,
    the Atari with the free AltirraOS or, if you install them, the original ROMs.
@@ -481,6 +482,7 @@ absolute path to this repo:
 - `src/mcp/` MCP server
 - `src/live/` its way into the emulator tab
 - `media/cores/` built WASM cores (not checked in)
+- `packs/` the extensions that bring the cores to the user, one per family of computers
 - `wasm/` cores as submodules, build, our own exports
 - `l10n/`, `package.nls.*.json` translations
 
@@ -496,6 +498,7 @@ Decisions: [docs/adr](docs/adr/README.md).
     npm test
     npm run build:examples   # what is missing or old in examples/, also part of npm test; needs the tools of both "Install …" commands and Java
     npm run build:fixtures   # programs in test/fixtures for the tests of C; needs m68k-amigaos-gcc in the PATH
+    npm run package        # all extensions as .vsix
     npm run test:vscode    # debugger in the real VS Code, briefly opens a window
 
 Then F5 in VS Code (launch configuration "Develop extension"). New interface texts go through `t()`

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The emulators come in extensions of their own, one each for Commodore, Amiga and Atari. They are installed together with this one; those you do not need can be removed. If one is missing, the emulator tab offers to install it.
+
 ## 0.0.3
 
 - Atari 400, 800, 800XL and 130XE, with free replacements of operating system and BASIC, debugger, tests and an example. "Install Atari ROMs" fetches the original ones on request or takes them from a folder.

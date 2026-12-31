@@ -5,6 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
+// The one that is tested: this folder, or an unpacked package.
+const extension = vscode.extensions.all.find((e) => /\.retro-emulator$/.test(e.id)).extensionPath;
+const built = (name) => require(path.join(extension, 'out', name));
+
 const examples = process.env.RETRO_EXAMPLES; // a copy, see run.mjs
 const demo = path.join(examples, 'c64/demo-asm');
 const asm = vscode.Uri.file(path.join(demo, 'demo.asm'));
@@ -76,7 +80,7 @@ exports.run = async () => {
     });
 
     await test(`Interface in the display language (${vscode.env.language})`, async () => {
-      const { html } = require('../../out/panel/EmulatorPanel').EmulatorPanel.active.panel.webview;
+      const { html } = built('panel/EmulatorPanel').EmulatorPanel.active.panel.webview;
       const { title } = vscode.extensions.all.find((e) => e.packageJSON.name === 'retro-emulator').packageJSON.contributes.commands.find((c) => c.command === 'retroEmulator.fullscreen');
       const german = vscode.env.language === 'de';
       assert.ok(html.includes(german ? 'Zurücksetzen' : 'Reset'));
@@ -145,7 +149,7 @@ exports.run = async () => {
     });
 
     await test('Test explorer: runs the tests of the demo, new file, single test, unsaved change, continuous run', async () => {
-      const { onDidFinishRun } = require('../../out/test/explorer');
+      const { onDidFinishRun } = built('test/explorer');
       // Without the focus of the system, VS Code would go on naming this one as the active editor.
       await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'cover.txt'));
       const run = async (command) => {
@@ -185,7 +189,7 @@ exports.run = async () => {
 
     console.log(`  window focused: ${vscode.window.state.focused}`);
     await test('Debug a test at the cursor: breakpoints in the test and in the program, failure, pass', async () => {
-      const { onDidFinishRun } = require('../../out/test/explorer');
+      const { onDidFinishRun } = built('test/explorer');
       // Not the file of the step before: VS Code may reload its old text late, which moves breakpoints.
       const file = vscode.Uri.file(path.join(demo, 'breakpoints.c64test'));
       vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
@@ -270,8 +274,40 @@ exports.run = async () => {
       }
     });
 
+    await test('Pack: missing at first, its computer starts once it is there, without a new window', async () => {
+      const folder = path.dirname(extension);
+      const pack = fs.readdirSync(folder).find((n) => /\.retro-emulator-amiga-/.test(n));
+      if (!pack || fs.existsSync(path.join(extension, 'media', 'cores'))) { console.log('  skipped: only with EXTENSION, and with the packs next to it'); return; }
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
+      EmulatorPanel.active?.panel.dispose();
+      const away = path.join(folder, 'away');
+      fs.renameSync(path.join(folder, pack), away);
+      const sent = [], errors = [];
+      try {
+        const tab = EmulatorPanel.show(vscode.Uri.file(extension));
+        const { webview } = tab.panel;
+        const post = webview.postMessage.bind(webview);
+        webview.postMessage = (m) => { sent.push(m); return post(m); };
+        webview.onDidReceiveMessage((m) => { if (m.type === 'error') errors.push(m); });
+        tab.boot({ machine: 'amiga', model: 'A500' });
+        await until('message about the pack', () => sent.some((m) => m.type === 'missing' && /retro-emulator-amiga/.test(m.pack)));
+      } finally { fs.renameSync(away, path.join(folder, pack)); }
+      const tab = EmulatorPanel.active;
+      tab.restart();
+      await until('the Amiga is sent to the page', () => sent.some((m) => m.type === 'boot'));
+      // Only a page that was allowed to load the core can answer with pictures that have run.
+      const info = () => Promise.race([tab.info(), sleep(1000)]);
+      for (let end = Date.now() + 20000; !(await info())?.computer;) {
+        if (Date.now() > end) assert.fail(`does not start: ${JSON.stringify([sent.map((m) => m.type), errors])}`);
+        await sleep(100);
+      }
+      assert.equal((await tab.info()).computer.machine, 'amiga');
+      await tab.live({ op: 'run', frames: 50 });
+      assert.deepEqual(errors, []);
+    });
+
     await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
-      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
       /** The display list of the running demo: a document that follows the debugger, with a breakpoint in it. */
       const displayList = async () => {
         await session().customRequest('continue', { threadId: 1 });
@@ -348,7 +384,7 @@ exports.run = async () => {
     });
 
     await test('Amiga: F5 on the source debugs it once it is loaded; configurations, also during a debug session', async () => {
-      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
       const posted = [];
       const { panel } = EmulatorPanel.active;
       const post = panel.webview.postMessage.bind(panel.webview);
@@ -523,7 +559,7 @@ exports.run = async () => {
     });
 
     await test('BASIC in the test explorer: run at the cursor, debug with a breakpoint in a line', async () => {
-      const { onDidFinishRun } = require('../../out/test/explorer');
+      const { onDidFinishRun } = built('test/explorer');
       const folder = path.join(examples, 'c64/demo-bas');
       const [file, source] = ['demo.c64test', 'demo.bas'].map((f) => vscode.Uri.file(path.join(folder, f)));
       const editor = await show(file);
@@ -555,7 +591,7 @@ exports.run = async () => {
     });
 
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {
-      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
       const launch = async (expected) => {
         received.length = 0;
         // As in launch.json: neither program nor stopOnEntry
@@ -578,9 +614,9 @@ exports.run = async () => {
     });
 
     await test('MCP server: attaches to the tab, starts a program there, breakpoint, the user sees it; not over the breakpoints of the user', async () => {
-      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel');
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
       const { spawn } = require('child_process');
-      const child = spawn(process.execPath, [path.join(__dirname, '../../out/mcp/server.js')], { cwd: demo, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+      const child = spawn(process.execPath, [path.join(extension, 'out', 'mcp', 'server.js')], { cwd: demo, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
       const waiting = new Map();
       let id = 0, rest = '';
       child.stdout.setEncoding('utf8').on('data', (d) => {
@@ -633,7 +669,7 @@ exports.run = async () => {
     });
 
     await test('Fullscreen: tab fills the window, afterwards the layout is as before', async () => {
-      const { EmulatorPanel } = require('../../out/panel/EmulatorPanel'); // the same instance as in the extension
+      const { EmulatorPanel } = built('panel/EmulatorPanel'); // the same instance as in the extension
       const panel = EmulatorPanel.active;
       const sizes = [];
       const sub = panel.panel.webview.onDidReceiveMessage((m) => { if (m.type === 'fullscreenSize') sizes.push(m.fills); });

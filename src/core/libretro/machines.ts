@@ -9,7 +9,7 @@ export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'a
 
 interface MachineInfo {
   name: string;
-  /** file in media/cores, without extension */
+  /** file in media/cores or in the extension with the cores (packs.ts), without extension */
   core: string;
   chips: VideoChip[];
   /** joystick ports as labelled on the machine; the first one is the usual one */

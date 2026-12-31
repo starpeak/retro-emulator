@@ -23,7 +23,7 @@ const fake = {
   l10n,
   env: { language },
   ViewColumn: { Beside: -2 },
-  Uri: { joinPath: (_b, ...p) => p.join('/') },
+  Uri: { joinPath: (_b, ...p) => p.join('/'), file: (f) => f },
   window: {
     createWebviewPanel: () => ({
       webview: { cspSource: RES, asWebviewUri: (p) => `${RES}/${p}`, set html(v) { html = v; }, onDidReceiveMessage() {}, postMessage() {} },
@@ -37,7 +37,7 @@ require('../out/panel/EmulatorPanel').EmulatorPanel.show('');
 
 const nonce = /nonce="([^"]+)"/.exec(html)[1];
 html = html.replace('<div id="app"', `<script nonce="${nonce}">window.hostMessages=[];window.acquireVsCodeApi=()=>({postMessage:(m)=>hostMessages.push(m),setState:(s)=>sessionStorage.setItem('state',JSON.stringify(s)),getState:()=>JSON.parse(sessionStorage.getItem('state'))??undefined});
-window.boot=async(computer)=>{const files=await(await fetch('${RES}/roms/'+computer.machine)).json();const system=Object.fromEntries(Object.entries(files).map(([n,d])=>[n,Uint8Array.from(atob(d),(c)=>c.charCodeAt(0))]));window.postMessage({type:'boot',computer,system},'*');};
+window.boot=async(computer)=>{const files=await(await fetch('${RES}/roms/'+computer.machine)).json();const system=Object.fromEntries(Object.entries(files).map(([n,d])=>[n,Uint8Array.from(atob(d),(c)=>c.charCodeAt(0))]));window.postMessage({type:'boot',cores:'${RES}/media/cores/',computer,system},'*');};
 addEventListener('load',()=>location.search==='?missing'?window.postMessage({type:'missing',name:'C64'},'*'):boot({machine:'c64'}));</script><div id="app"`);
 
 http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html; charset=utf-8'); r.end(html); }).listen(8641, '127.0.0.1');

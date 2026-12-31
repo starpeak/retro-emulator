@@ -23,3 +23,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0015](0015-mcp-server-can-use-the-computer-in-the-tab.md) | The MCP server can use the computer in the tab | Proposed | 2026-12-26 |
 | [ADR-EMU-0016](0016-use-atari800-for-the-atari-8-bit-computers.md) | Use Atari800 for the Atari 8-bit computers | Proposed | 2026-12-26 |
 | [ADR-EMU-0017](0017-use-fuse-for-the-zx-spectrum-and-stella-for-the-atari-2600.md) | Use Fuse for the ZX Spectrum and Stella for the Atari 2600 | Proposed | 2026-12-31 |
+| [ADR-EMU-0018](0018-one-extension-per-family-of-computers.md) | One extension per family of computers, and a base for all | Proposed | 2026-12-31 |

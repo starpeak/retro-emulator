@@ -15,3 +15,5 @@ scripts/**
 .gitattributes
 media/icon/icon.svg
 .vscode-test/**
+packs/**
+media/cores/**
