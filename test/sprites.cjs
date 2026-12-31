@@ -103,6 +103,9 @@ async function vic(m) {
     for (const s of balls) assert.ok(s.addr >= 0x3a00 && s.addr < 0x3c00 && s.notes[0] === 'double width', describeSprite(s));
     const m = await start({ emulation: { machine: 'atari' } });
     m.run(200);
+    // Text shines through the players, and how much there is depends on the BASIC.
+    const [low, high] = m.core.readMemory(88, 2, 'cpu');
+    poke(m, low | high << 8, ...new Array(960).fill(0));
     poke(m, 704, 0x46, 0x88); // the system copies them to the GTIA
     poke(m, 623, 1);
     poke(m, 0xd008, 3, 0);
