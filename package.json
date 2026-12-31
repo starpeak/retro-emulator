@@ -32,11 +32,6 @@
   "bugs": {
     "url": "https://github.com/starpeak/retro-emulator/issues"
   },
-  "extensionPack": [
-    "starpeak.retro-emulator-commodore",
-    "starpeak.retro-emulator-amiga",
-    "starpeak.retro-emulator-atari"
-  ],
   "engines": {
     "vscode": "^1.102.0"
   },

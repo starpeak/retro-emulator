@@ -18,7 +18,8 @@ It needs VS Code 1.102 or later.
 
 1. Install [Retro Emulator](https://marketplace.visualstudio.com/items?itemName=starpeak.retro-emulator) from the Marketplace:
    in VS Code under Extensions, or in a terminal with `code --install-extension starpeak.retro-emulator`.
-   This also installs the emulators, one extension each for Commodore, Amiga and Atari; remove those you do not need.
+   The emulators are in extensions of their own: Retro Emulator: Commodore, Amiga, Atari and Sinclair. The first time that you start a computer,
+   its extension is offered for installation.
    Without the Marketplace: download the `.vsix` files of Retro Emulator and of the computers you want from the [latest release](https://github.com/starpeak/retro-emulator/releases)
    and choose "Install from VSIX…" for each in the menu `…` of the Extensions.
 2. Run "Retro Emulator: Open". For the 8-bit computers of Commodore it asks for the ROMs, because they are under copyright and not
@@ -372,8 +373,7 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
 
 ## ZX Spectrum
 
-[Fuse](https://github.com/libretro/fuse-libretro) emulates the 16K, 48K, 128K, +2, +2A and +3. It comes in the extension "Retro Emulator: Sinclair",
-which is installed when you need it. The ROMs are included; Amstrad allows that.
+[Fuse](https://github.com/libretro/fuse-libretro) emulates the 16K, 48K, 128K, +2, +2A and +3. It comes in the extension "Retro Emulator: Sinclair". The ROMs are included; Amstrad allows that.
 
 - **Programs:** TAP and TZX load and start by themselves, snapshots (Z80, SNA, SZX) and disks (DSK, TRD, SCL) too. A `.tap` that begins as one of the
   C64 or C16 is for those.

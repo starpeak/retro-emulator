@@ -23,21 +23,22 @@ Tests and MCP server run in Node, outside of VS Code, and need the cores too.
 
 ## Decision
 
-Option 4. The base stays `retro-emulator`; `retro-emulator-commodore`, `-amiga` and `-atari` are the first packs, in `packs/`.
+Option 4. The base stays `retro-emulator`; `retro-emulator-commodore`, `-amiga`, `-atari` and `-sinclair` are the first packs, in `packs/`.
 
 - A pack has no code: `cores/` and a `package.json` with `"retroEmulator": { "interface": 1, "cores": […] }`. The number goes up when cores and
   base no longer fit together; the base ignores packs with another one.
 - The base finds packs in the folder in which VS Code has installed it (`src/packs.ts`). So MCP server and tests find them without VS Code.
   `RETRO_EMULATOR_PACKS` names another folder. Cores in `media/cores/`, built from this repository, go first.
 - If a pack is missing, the tab shows a button that installs it, starting a program asks, and tests and MCP server name it.
-- The base names the first three in its `extensionPack`, so that they are installed with it. Later families are not in there and are installed on request.
+- The base brings no pack along, not even as `extensionPack`: every family is installed on request. There are no users yet who would lose a computer.
 - All have the same version and are built by `scripts/package.mjs`.
 
 ## Consequences
 
-- A new version means four uploads to the Marketplace, the packs before the base.
+- A new version means an upload to the Marketplace for the base and for every pack, the packs first.
 - Whoever installs from `.vsix` files needs the base and at least one pack.
-- Whoever only wants one family can remove the other packs.
+- Whoever installs a pack gets the base with it (`extensionDependencies`), but no other family.
+- After installing only the base, the first start of a computer needs one more click and a download.
 - The GPL-3.0 part of Fuse is only in the pack for Sinclair, not in one package with code that is GPL-2.0 only.
-- That an update from 0.0.3 also installs the packs could not be tried before they are in the Marketplace. If it does not, the button does it.
+- An update from 0.0.3 leaves no computer until its pack is installed. The button for that could not be tried before the packs are in the Marketplace.
 - Code of all computers stays in the base; a new computer still needs a new version of it.
