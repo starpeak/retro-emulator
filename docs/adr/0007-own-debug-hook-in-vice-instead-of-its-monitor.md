@@ -38,3 +38,5 @@ watched addresses, and the hook halts before the next instruction. On a halt `ru
 - A watchpoint halts behind the instruction, not before it; the report contains its address. Data moved by
   the VIC, a REU or VICE's own loading routines is not seen.
 - Follow-up: messages for the core in the tab (ADR-EMU-0006); the same for PUAE is ADR-EMU-0012.
+- Later the same way: `vice-sprites.patch` reports every sprite when the VIC-II begins it, for "Show Sprites". The exact VIC-II (C64, SuperCPU) and the
+  faster one of the C128 have their own places for that. `test/sprites.cjs` compares the result with the picture.

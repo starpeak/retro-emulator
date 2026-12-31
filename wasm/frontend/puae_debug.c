@@ -9,6 +9,7 @@
 #include "options.h"
 #include "memory.h"
 #include "custom.h"
+#include "drawing.h"
 #include "blitter.h"
 #include "newcpu.h"
 #include "events.h"
@@ -670,4 +671,48 @@ int frontend_debug_disassemble(unsigned int addr, char *out, int size)
    m68k_disasm_2(out, size, addr, NULL, 0, &next, 1, NULL, NULL, 0xffffffff, 1);
    disasm_flags = flags;
    return next - addr;
+}
+
+/* What the chip shows, 24 numbers each: picture, line, number of the sprite, x, address of its data, then what only this chip has. */
+#define MAX_SPRITES_KEPT 2048
+#define SPRITE_FIELDS 24
+static int32_t sprites[MAX_SPRITES_KEPT][SPRITE_FIELDS];
+static unsigned int sprite_count = 0;
+
+/* Called when the DMA of a sprite reaches its first line: 5 SPRxPOS, 6 SPRxCTL, 7 dots in a line, 8 to 23 its colours as RGB. */
+void frontend_debug_sprite(int num, uaecptr data, uae_u16 pos, uae_u16 ctl, int width, const struct color_entry *colors, int base)
+{
+   int32_t *s = sprites[sprite_count++ % MAX_SPRITES_KEPT];
+   int i;
+   s[0] = vsync_counter;
+   s[1] = vpos;
+   s[2] = num;
+   s[3] = (pos & 0xff) << 1 | (ctl & 1);
+   s[4] = data;
+   s[5] = pos;
+   s[6] = ctl;
+   s[7] = width;
+   for (i = 0; i < 16; i++) {
+      if (aga_mode)
+         s[8 + i] = colors->color_regs_aga[(base + i) & 255] & 0xffffff;
+      else {
+         const int c = colors->color_regs_ecs[16 + i];
+         s[8 + i] = ((c >> 8 & 15) << 16 | (c >> 4 & 15) << 8 | (c & 15)) * 17;
+      }
+   }
+}
+
+/* The sprites on the screen, oldest first: those of this picture, and below the beam those of the one before. */
+int frontend_debug_sprites(int32_t *out, int max)
+{
+   unsigned int n = sprite_count < MAX_SPRITES_KEPT ? sprite_count : MAX_SPRITES_KEPT, i;
+   int found = 0;
+   const int picture = vsync_counter;
+   const int line = vpos;
+   for (i = sprite_count - n; i != sprite_count && found < max; i++) {
+      const int32_t *s = sprites[i % MAX_SPRITES_KEPT];
+      if (s[0] == picture || (s[0] == picture - 1 && s[1] > line))
+         memcpy(out + SPRITE_FIELDS * found++, s, sizeof(sprites[0]));
+   }
+   return found;
 }

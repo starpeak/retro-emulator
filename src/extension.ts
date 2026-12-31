@@ -3,6 +3,7 @@ import { registerAmigaHover } from './amigaHover';
 import { ensureBuilt, registerBuild } from './buildCommand';
 import { registerCppIncludes } from './cppIncludes';
 import { registerChipViews } from './debug/chipViews';
+import { registerSpriteView } from './debug/spriteView';
 import { registerDebugger } from './debug/register';
 import { AMIGA_FILES, ATARI_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
@@ -23,6 +24,7 @@ export function activate(context: vscode.ExtensionContext): void {
   registerBuild(context);
   registerDebugger(context);
   registerChipViews(context);
+  registerSpriteView(context);
   registerTests(context);
   registerLive(context);
   registerToolchain(context);

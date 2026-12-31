@@ -12,6 +12,7 @@ import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopRe
 /** The part of the Emscripten module we use (exports from wasm/build.sh). */
 export interface CoreModule {
   HEAPU8: Uint8Array;
+  HEAP32: Int32Array;
   HEAP16: Int16Array;
   FS: {
     /** with those above; it may be there already */
@@ -41,6 +42,7 @@ export interface CoreModule {
   _frontend_debug_copper_breakpoint?(addr: number, on: number): void;
   _frontend_debug_copper_reached?(): number;
   _frontend_debug_blits?(out: number, max: number): number;
+  _frontend_debug_sprites?(out: number, max: number): number;
   _frontend_debug_picture?(): number;
   _frontend_debug_find?(from: number, bytes: number, mask: number, len: number): number;
   _frontend_debug_disassemble?(addr: number, out: number, size: number): number;
@@ -124,6 +126,8 @@ const REGISTERS: Record<string, string[]> = {
 const NOWHERE = 0xffffffff;
 const MAX_BLITS = 2048;
 const BLIT_FIELDS = 24;
+const MAX_SPRITES = 8192;
+const SPRITE_FIELDS = 24;
 const MAX_TEXT = 256;
 const BANKS: Record<MemoryBank, number> = { cpu: 0, ram: 1, rom: 2, io: 3, cart: 4, vdc: 5, chipregs: 6, ram0: 7, ram1: 8 };
 
@@ -365,6 +369,19 @@ export class LibretroCore implements EmulatorCore {
     try {
       const n = M._frontend_debug_blits(ptr, MAX_BLITS);
       return { picture: M._frontend_debug_picture!(), blits: Array.from({ length: n }, (_, i) => blitFrom((f) => M.getValue(ptr + (i * BLIT_FIELDS + f) * 4, 'i32'))) };
+    } finally {
+      M._free(ptr);
+    }
+  }
+
+  /** The sprites on the screen, oldest first: numbers that only the chip explains, see src/debug/sprites.ts. */
+  sprites(): number[][] {
+    const { M } = this;
+    if (!M._frontend_debug_sprites) return [];
+    const ptr = M._malloc(MAX_SPRITES * SPRITE_FIELDS * 4);
+    try {
+      const n = M._frontend_debug_sprites(ptr, MAX_SPRITES);
+      return Array.from({ length: n }, (_, i) => Array.from(M.HEAP32.subarray(ptr / 4 + i * SPRITE_FIELDS, ptr / 4 + (i + 1) * SPRITE_FIELDS)));
     } finally {
       M._free(ptr);
     }

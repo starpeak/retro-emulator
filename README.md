@@ -260,6 +260,17 @@ given with `symbols`:
   with the old and the new value. Conditions also know `new` and `old`: `new != old`. They are off while a program is
   loading, because the memory test of the KERNAL writes everywhere. Only the CPU is watched, not the video chip.
 
+### Sprites
+
+"Show Sprites" (button of the emulator tab on C64, C128, Amiga and Atari) shows all sprites on the screen as pictures, with position, colours and
+the address of their data. It follows the computer while it runs, and every stop.
+
+- One that the program uses several times in a picture, by a multiplexer or the copper, appears as often. The core writes down each sprite when the chip begins it.
+- When stopped in the middle of the picture, those below the beam are still from the picture before.
+- Attached sprites of the Amiga are one with 15 colours. A sprite that the CPU writes directly to the data registers, without DMA, is missing.
+- On the Atari, a shape is what a player or missile shows without a larger gap; every line has the colour that it had at that moment.
+- The shapes are read from memory when you look; if the program has changed them since, you see the new ones. Only on the Atari they are written down, too.
+
 ### BASIC
 
 F5 or the bug button in `demo.bas` debugs the program line by line, on the C64, VIC-20, C16, C116, Plus/4, C128, PET and Atari.
@@ -346,6 +357,7 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   know parts of texts, `t$(2,3)`. `set` in a test changes only variables that the program has.
 - **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows display list,
   modes, colours, players and voices as they were last written, which the CPU itself cannot read.
+- **Players and missiles:** as pictures with "Show Sprites", see [above](#sprites).
 - **Display list:** "Show Display List" (button of the emulator tab) opens it as a document: line of the picture, mode, height, address of the screen,
   scrolling, interrupts and jumps. It marks what ANTIC shows now and is read again at every stop. A click beside a line sets a breakpoint: the
   computer halts when ANTIC begins with that instruction, once per picture; conditions, hit counts and log messages work, too. The MCP server

@@ -188,6 +188,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('copper', {}, /Only the Amiga/);
     await fails('blitter', {}, /Only the Amiga/);
     await fails('display_list', {}, /Only the Atari/);
+    await fails('sprites', {}, /The VIC-20 has no sprites/);
     await fails('breakpoints', { list: [{ at: '$1000', on: 'antic' }] }, /only the Atari has ANTIC/);
     await fails('breakpoints', { list: [{ at: '$1000', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
@@ -201,6 +202,19 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await call('start', { program: path.join(root, 'examples', 'atari', 'demo-asm', 'retro.json') });
     assert.match(await call('display_list', { count: 5 }), /^Display list \$2C00:\n[^]*\$2C02  F0 +24  BLANK DLI +; 8 lines, interrupt in line 31\n.*MODE 7 LMS \$28C0[^]*Lines 0 to 4 of 153/);
     await fails('display_list', { from: 5000 }, /the list has 153 lines/);
+    const { content: [players, sheet] } = await raw('sprites', { count: 3 });
+    assert.match(players.text, /^4 on the screen, the first 3; the picture has them in this order, 8 per row:\nPlayer \d: x \d+, line \d+, 16 x 28, data \$3\w{3}.*, \$\w\w #\w{6}, double width\n/);
+    assert.equal(players.text.split('\n').length, 4);
+    assert.equal(Buffer.from(sheet.data, 'base64').toString('latin1', 1, 4), 'PNG');
+    // Several colours of the VIC-II at once
+    await call('start', { machine: 'c64' });
+    await call('write_memory', { at: '$d020', bytes: [2, 5] });
+    await call('run', { frames: 3 });
+    const png = Buffer.from((await raw('screenshot', { scale: 1 })).content[0].data, 'base64');
+    const picture = zlib.inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+    const at = (x, y) => picture.toString('hex', y * (384 * 3 + 1) + 1 + x * 3, y * (384 * 3 + 1) + 4 + x * 3);
+    assert.deepEqual([at(2, 2), at(192, 200)], ['814738', '67ab62']); // red, green
+    await call('start', { program: path.join(root, 'examples', 'atari', 'demo-asm', 'retro.json') });
     await fails('breakpoints', { list: [{ at: '$2C02', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.equal(await call('breakpoints', { list: [{ at: '$2C02', on: 'antic' }] }), 'Set:\n  display list at $2C02');
     assert.match(await call('run', { frames: 5 }), /^Stopped in the display list after \d frames[^]*\nANTIC begins with \$2C02  line 24: BLANK DLI/);

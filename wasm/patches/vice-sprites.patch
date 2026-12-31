@@ -1,0 +1,92 @@
+diff --git a/vice/src/vicii/vicii-fetch.c b/vice/src/vicii/vicii-fetch.c
+index b381ed7..4526761 100644
+--- a/vice/src/vicii/vicii-fetch.c
++++ b/vice/src/vicii/vicii-fetch.c
+@@ -248,6 +248,8 @@ inline static void swap_sprite_data_buffers(void)
+     sprite_status->new_sprite_data = tmp;
+ }
+ 
++extern void frontend_debug_sprite(int i, unsigned int pointer); /* wasm/frontend/vice_debug.c */
++
+ /* Enable DMA for sprite `num'.  */
+ inline static void turn_sprite_dma_on(unsigned int num)
+ {
+@@ -258,6 +260,7 @@ inline static void turn_sprite_dma_on(unsigned int num)
+     sprite = sprite_status->sprites + num;
+ 
+     sprite_status->new_dma_msk |= 1 << num;
++    frontend_debug_sprite((int)num, vicii.screen_base_phi1[0x3f8 + num]);
+     sprite->dma_flag = 1;
+     sprite->memptr = 0;
+     sprite->exp_flag = sprite->y_expanded ? 0 : 1;
+diff --git a/vice/src/vicii/vicii.c b/vice/src/vicii/vicii.c
+index d0c67fa..9c0862d 100644
+--- a/vice/src/vicii/vicii.c
++++ b/vice/src/vicii/vicii.c
+@@ -137,6 +137,8 @@ void vicii_set_chargen_addr_options(uint16_t mask, uint16_t value)
+ 
+ /* ---------------------------------------------------------------------*/
+ 
++extern int frontend_debug_picture_count; /* wasm/frontend/vice_debug.c */
++
+ vicii_t vicii;
+ 
+ static void vicii_set_geometry(void);
+@@ -1268,6 +1270,7 @@ void vicii_raster_draw_alarm_handler(CLOCK offset, void *data)
+         vicii.memptr = 0;
+         vicii.mem_counter = 0;
+         vicii.light_pen.triggered = 0;
++        frontend_debug_picture_count++;
+ 
+         if (vicii.light_pen.state) {
+             vicii_trigger_light_pen(maincpu_clk);
+diff --git a/vice/src/viciisc/vicii-cycle.c b/vice/src/viciisc/vicii-cycle.c
+index 8d6e874..f5cc1fd 100644
+--- a/vice/src/viciisc/vicii-cycle.c
++++ b/vice/src/viciisc/vicii-cycle.c
+@@ -104,10 +104,16 @@ static inline void check_exp(void)
+     }
+ }
+ 
++extern int frontend_debug_picture_count; /* wasm/frontend/vice_debug.c */
++extern unsigned int frontend_debug_sprites_begin;
++extern int frontend_debug_sprites_line;
++
+ /* Enable DMA for sprite i.  */
+ static inline void turn_sprite_dma_on(unsigned int i, int y_exp)
+ {
+     vicii.sprite_dma |= 1 << i;
++    frontend_debug_sprites_begin |= 1 << i;
++    frontend_debug_sprites_line = vicii.raster_line; /* the pointer may only be read in the next one */
+     vicii.sprite[i].mcbase = 0;
+     vicii.sprite[i].exp_flop = 1;
+ }
+@@ -203,6 +209,7 @@ static inline void vicii_cycle_start_of_frame(void)
+ {
+     vicii.start_of_frame = 0;
+     vicii.raster_line = 0;
++    frontend_debug_picture_count++;
+     vicii.refresh_counter = 0xff;
+     vicii.allow_bad_lines = 0;
+     vicii.vcbase = 0;
+diff --git a/vice/src/viciisc/vicii-fetch.c b/vice/src/viciisc/vicii-fetch.c
+index dbc1324..cce7fc9 100644
+--- a/vice/src/viciisc/vicii-fetch.c
++++ b/vice/src/viciisc/vicii-fetch.c
+@@ -272,9 +272,16 @@ uint8_t vicii_fetch_graphics(void)
+     return data;
+ }
+ 
++extern unsigned int frontend_debug_sprites_begin; /* wasm/frontend/vice_debug.c */
++extern void frontend_debug_sprite(int i, unsigned int pointer);
++
+ uint8_t vicii_fetch_sprite_pointer(int i)
+ {
+     vicii.sprite[i].pointer = fetch_phi1(v_fetch_addr(0x3f8 + i));
++    if (frontend_debug_sprites_begin & (1 << i)) {
++        frontend_debug_sprites_begin &= ~(1 << i);
++        frontend_debug_sprite(i, vicii.sprite[i].pointer);
++    }
+ 
+     return vicii.sprite[i].pointer;
+ }

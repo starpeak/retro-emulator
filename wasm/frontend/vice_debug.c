@@ -14,12 +14,19 @@
 #include "maincpu.h"
 #include "mem.h"
 #include "mos6510.h"
-#ifdef __X128__
-#include "vdctypes.h"
+#if defined(__X128__) || defined(__X64SC__) || defined(__XSCPU64__)
+#define HAS_SPRITES
+#include "palette.h"
 #include "video.h"
 #include "videoarch.h"
-#elif defined(__X64SC__)
 #include "viciitypes.h"
+#endif
+#if defined(__X64SC__) || defined(__XSCPU64__)
+#define VICIISC /* the exact VIC-II, the C128 has the other one */
+#include "vicii-draw-cycle.h"
+#endif
+#ifdef __X128__
+#include "vdctypes.h"
 #elif defined(__XPET__)
 #include "crtctypes.h"
 #elif defined(__XVIC__)
@@ -286,6 +293,12 @@ void frontend_debug_poke(int bank, unsigned int addr, unsigned int len, const ui
    bank = bank_number(bank);
    for (i = 0; i < len; i++)
       mem_bank_write(bank, (uint16_t)(addr + i), in[i], NULL);
+#ifdef VICIISC
+   /* The VIC-II takes over one colour per cycle, of several written at once only the last. */
+   if (addr < 0xd400 && addr + len > 0xd000)
+      for (i = 0x20; i < 0x2f; i++)
+         vicii_monitor_colreg_store((int)i, vicii.regs[i] & 15);
+#endif
 }
 
 /* Autostart and the keys it types are not part of a snapshot. */
@@ -344,3 +357,68 @@ void frontend_picture(int columns, uint32_t *out)
    }
 #endif
 }
+
+#ifdef HAS_SPRITES
+int frontend_debug_picture_count = 0;
+unsigned int frontend_debug_sprites_begin = 0; /* x64sc: DMA begins in this line, the pointer is not read yet */
+int frontend_debug_sprites_line = 0;
+
+/* What the chip shows, 24 numbers each: picture, line, number of the sprite, x, address of its data, then what only this chip has. */
+#define MAX_SPRITES_KEPT 1024
+#define SPRITE_FIELDS 24
+static int32_t sprites[MAX_SPRITES_KEPT][SPRITE_FIELDS];
+static unsigned int sprite_count = 0;
+
+static int rgb(int color)
+{
+   const palette_t *p = vicii.raster.canvas ? vicii.raster.canvas->palette : NULL;
+   color &= 15;
+   return p && (unsigned int)color < p->num_entries ? p->entries[color].red << 16 | p->entries[color].green << 8 | p->entries[color].blue : 0;
+}
+
+/* Called by the VIC-II when a sprite begins, one line above its first one: 5 flags (1 multicolour, 2 double width, 4 double height,
+   8 behind the text), 6 to 8 the colours (its own, $d025, $d026), 9 to 11 the same as RGB, 12 the half of the RAM (C128). */
+void frontend_debug_sprite(int i, unsigned int pointer)
+{
+   int32_t *s = sprites[sprite_count++ % MAX_SPRITES_KEPT];
+   const uint8_t *r = vicii.regs;
+   int c;
+   s[0] = frontend_debug_picture_count;
+#ifdef VICIISC
+   s[1] = frontend_debug_sprites_line;
+#else
+   s[1] = vicii.raster.current_line;
+#endif
+   s[2] = i;
+   s[3] = r[2 * i] | (r[0x10] >> i & 1) << 8;
+   s[4] = vicii.vbank_phi1 + pointer * 64;
+   s[5] = (r[0x1c] >> i & 1) | (r[0x1d] >> i & 1) << 1 | (r[0x17] >> i & 1) << 2 | (r[0x1b] >> i & 1) << 3;
+   s[6] = r[0x27 + i] & 15;
+   s[7] = r[0x25] & 15;
+   s[8] = r[0x26] & 15;
+   for (c = 0; c < 3; c++)
+      s[9 + c] = rgb(s[6 + c]);
+   s[12] = (int)((vicii.ram_base_phi1 - mem_ram) >> 16);
+}
+
+/* The sprites on the screen, oldest first: those of this picture, and below the beam those of the one before. */
+int frontend_debug_sprites(int32_t *out, int max)
+{
+   unsigned int n = sprite_count < MAX_SPRITES_KEPT ? sprite_count : MAX_SPRITES_KEPT, i;
+   int found = 0;
+   const int picture = frontend_debug_picture_count;
+#ifdef VICIISC
+   const int line = vicii.raster_line;
+#else
+   const int line = vicii.raster.current_line;
+#endif
+   for (i = sprite_count - n; i != sprite_count && found < max; i++) {
+      const int32_t *s = sprites[i % MAX_SPRITES_KEPT];
+      if (s[0] == picture || (s[0] == picture - 1 && s[1] > line))
+         memcpy(out + SPRITE_FIELDS * found++, s, sizeof(sprites[0]));
+   }
+   return found;
+}
+#else
+int frontend_debug_sprites(int32_t *out, int max) { return 0; }
+#endif

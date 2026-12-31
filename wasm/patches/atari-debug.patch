@@ -476,6 +476,22 @@ index c2ba5e6..9530ad0 100644
  		break;
  #endif /* EMUOS_ALTIRRA */
  	default:
+diff --git a/atari800/src/gtia.c b/atari800/src/gtia.c
+index 01a040e..a8e5ea1 100644
+--- a/atari800/src/gtia.c
++++ b/atari800/src/gtia.c
+@@ -331,8 +331,11 @@ void GTIA_UpdatePmplColls(void)
+ 
+ #if !defined(BASIC) && !defined(CURSES_BASIC)
+ 
++extern void frontend_debug_players(void); /* wasm/frontend/atari_debug.c */
++
+ void GTIA_NewPmScanline(void)
+ {
++	frontend_debug_players();
+ #ifdef NEW_CYCLE_EXACT
+ /* reset temporary pm->pl collisions */
+ 	P1PL_T = P2PL_T = P3PL_T = 0;
 diff --git a/atari800/src/memory.c b/atari800/src/memory.c
 index 3f9dae4..e4d839e 100644
 --- a/atari800/src/memory.c

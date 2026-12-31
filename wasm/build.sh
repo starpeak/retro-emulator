@@ -9,7 +9,7 @@ mkdir -p "$OUT" "$BUILD"
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 EXPORTS='["_retro_api_version","_retro_init","_retro_deinit","_retro_get_system_info","_retro_get_system_av_info","_retro_set_environment","_retro_set_video_refresh","_retro_set_audio_sample","_retro_set_audio_sample_batch","_retro_set_input_poll","_retro_set_input_state","_retro_set_controller_port_device","_retro_reset","_retro_run","_retro_serialize_size","_retro_serialize","_retro_unserialize","_retro_load_game","_retro_unload_game","_retro_get_memory_data","_retro_get_memory_size","_malloc","_free","_frontend_log_callback","_frontend_keyboard_event"]'
-VICE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns","_frontend_picture"'
+VICE_EXPORTS='"_frontend_debug_sprites","_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns","_frontend_picture"'
 RUNTIME='["addFunction","FS","HEAPU8","HEAPU32","HEAP32","UTF8ToString","stringToNewUTF8","getValue","setValue","HEAP16"]'
 
 # With platform=emscripten the cores build as a static archive without libretro-common because
@@ -52,7 +52,7 @@ patch_core() { # name dir
 }
 
 # The debugger hooks into the CPU loop of the 6502; the SuperCPU has another one.
-SCPU_EXPORTS='"_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns","_frontend_picture"'
+SCPU_EXPORTS='"_frontend_debug_sprites","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy","_frontend_columns","_frontend_picture"'
 
 vice_core() { # emutype define directories-of-the-video-chip-and-machine...
   type=$1; define=$2; shift 2
@@ -76,10 +76,10 @@ vice() { vice_core x64sc __X64SC__ viciisc c64; }
 vice128() { vice_core x128 __X128__ vicii vdc c128 c64; }
 pet() { vice_core xpet __XPET__ crtc pet; }
 vic20() { vice_core xvic __XVIC__ vic20; }
-superc64() { vice_core xscpu64 __XSCPU64__ scpu64 vicii c64; } # C64 with SuperCPU, without debugger
+superc64() { vice_core xscpu64 __XSCPU64__ scpu64 viciisc c64; } # C64 with SuperCPU, without debugger
 plus4() { vice_core xplus4 __XPLUS4__ plus4; } # also C16 and C116
 
-PUAE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch_range","_frontend_debug_unwatch_all","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_section","_frontend_debug_section_found","_frontend_debug_find","_frontend_debug_disassemble","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_debug_blits","_frontend_debug_picture"'
+PUAE_EXPORTS='"_frontend_debug_sprites","_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch_range","_frontend_debug_unwatch_all","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_section","_frontend_debug_section_found","_frontend_debug_find","_frontend_debug_disassemble","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_debug_blits","_frontend_debug_picture"'
 
 puae() {
   patch_core puae libretro-uae
@@ -94,7 +94,7 @@ puae() {
   EXTRA="$PUAE_EXPORTS" link puae "$BUILD/puae_debug.o" "$BUILD/puae.a" "$BUILD/puae-common.a"
 }
 
-ATARI_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_autostart_busy"'
+ATARI_EXPORTS='"_frontend_debug_sprites","_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_autostart_busy"'
 
 atari() { # Atari 400, 800, XL and XE
   patch_core atari libretro-atari800

@@ -226,6 +226,7 @@ export class DebugController {
       case 'state': return this.state();
       case 'read': return this.running().readMemory(req.addr, req.len, req.bank);
       case 'blits': return this.running().blits();
+      case 'sprites': return this.running().sprites();
       case 'cells': return req.list.map(([addr, len]) => this.running().readMemory(addr, len));
       case 'evaluate': {
         let regs: Registers | undefined;

@@ -308,7 +308,13 @@ exports.run = async () => {
         assert.equal(frame.source.path, path.join(folder, 'demo.asm'));
         const { scopes } = await session().customRequest('scopes', { frameId: frame.id });
         assert.deepEqual(scopes.map((s) => s.name), ['Registers', 'Symbols', chip].map((s, i) => (vscode.env.language === 'de' ? ['Register', 'Symbole', chip][i] : s)));
-        if (machine === 'atari') await displayList();
+        if (machine === 'atari') {
+          await displayList();
+          assert.deepEqual((await vscode.commands.executeCommand('retroEmulator.sprites')).sort(), ['Player 0', 'Player 1', 'Player 2', 'Player 3']);
+          const tab = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.label === 'Sprites');
+          await until('tab with the sprites', tab);
+          await vscode.window.tabGroups.close(tab());
+        }
         await stop();
       }
       // Atari BASIC: F5 on the source builds the program.

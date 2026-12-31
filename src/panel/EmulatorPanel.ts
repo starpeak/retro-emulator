@@ -3,7 +3,8 @@ import { t } from '../l10n';
 import { configurationsOf, MANIFEST, readManifest, resolveProgram, saveManifest } from '../manifest';
 import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
-import { computerFor, machineName, type Computer, type Emulation } from '../core/libretro/machines';
+import { hasSprites } from '../debug/sprites';
+import { computerFor, machineName, MACHINES, type Computer, type Emulation } from '../core/libretro/machines';
 import { customRoms } from '../customRoms';
 import { chooseOwnRom } from './ownRoms';
 import { missingMessage, romFolder, romsFor } from '../roms';
@@ -269,6 +270,7 @@ export class EmulatorPanel {
   private tellMachine({ machine }: Computer): void {
     void vscode.commands.executeCommand('setContext', 'retroEmulator.amiga', machine === 'amiga');
     void vscode.commands.executeCommand('setContext', 'retroEmulator.atari', machine === 'atari');
+    void vscode.commands.executeCommand('setContext', 'retroEmulator.hasSprites', hasSprites(MACHINES[machine].chips));
   }
 
   private startComputer(computer: Computer, restore: boolean): void {

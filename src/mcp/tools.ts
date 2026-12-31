@@ -5,6 +5,7 @@ import type { MemoryBank } from '../core/EmulatorCore';
 import { blitLines } from '../debug/blitter';
 import { copperAt, copperLines, readCopper } from '../debug/copper';
 import type { ShownLine } from '../debug/listing';
+import { describeSprite, hasSprites, readSprites, sheet } from '../debug/sprites';
 import { displayListAt, displayListLines, readDisplayList } from '../debug/displayList';
 import { machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
@@ -501,6 +502,20 @@ export function createTools(cores: Cores): Record<string, Tool> {
         const lines = blitLines((await m().request({ op: 'blits' })) as Blits, m().symbols, Boolean(custom[2] & 0x40)).map((l) => l.text);
         const count = a.count ?? 60;
         return [...(lines.length > count ? [`${lines.length - count} lines before this left out.`] : []), ...lines.slice(-count)].join('\n');
+      },
+    },
+    sprites: {
+      description: 'C64, C128, Amiga, Atari: the sprites (players and missiles) on the screen as text and as a picture of all of them. One line per sprite: position as in the registers, first line, size in dots, address of the data, colours, properties. One that the program uses several times in a picture (multiplexer, copper) appears as often. What the CPU writes directly to the data registers of the Amiga is not seen.',
+      properties: { count: { type: 'integer', minimum: 1, maximum: 256, description: 'only the first ones from the top, default 48' } },
+      readOnly: true,
+      async run(a) {
+        if (!hasSprites(m().chips)) throw new Error(`The ${machineName(m().computer)} has no sprites.`);
+        const all = await readSprites(m().chips, async (r) => m().request(r));
+        if (!all.length) return 'No sprite is on the screen.';
+        const list = all.slice(0, a.count ?? 48);
+        const grid = sheet(list, 8);
+        const text = [`${all.length} on the screen${list.length < all.length ? `, the first ${list.length}` : ''}; the picture has them in this order, 8 per row:`, ...list.map((s) => describeSprite(s, (addr) => m().symbols.labelAt(addr)))].join('\n');
+        return [{ type: 'text', text }, { type: 'image', data: encodePng(grid.data, grid.width, grid.height, 4).toString('base64'), mimeType: 'image/png' }];
       },
     },
     evaluate: {

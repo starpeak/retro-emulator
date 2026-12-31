@@ -1,0 +1,22 @@
+diff --git a/sources/src/custom.c b/sources/src/custom.c
+index d136787..a0aff1f 100644
+--- a/sources/src/custom.c
++++ b/sources/src/custom.c
+@@ -11881,6 +11881,8 @@ static void sprite_stolen_cycle(uae_u32 num)
+ 	}
+ }
+ 
++extern void frontend_debug_sprite(int num, uaecptr data, uae_u16 pos, uae_u16 ctl, int width, const struct color_entry *colors, int base); /* wasm/frontend/puae_debug.c */
++
+ static void decide_sprites_fetch(int endhpos)
+ {
+ 	int hpos = last_decide_sprite_hpos;
+@@ -11908,6 +11910,8 @@ static void decide_sprites_fetch(int endhpos)
+ 						if (vpos == s->vstart && !vb_end_line && !vb_end_next_line) {
+ 							s->dmastate = 1;
+ 							s->dmacycle = 1;
++							if (s->vstop != s->vstart && dmaen(DMA_SPRITE))
++								frontend_debug_sprite(num, s->pt, s->pos, s->ctl, sprite_width, &current_colors, (bplcon4 >> ((num & 1) || (spr[num | 1].ctl & 0x80) ? 0 : 4) & 15) << 4);
+ 							if (num == 0 && slot == 0) {
+ 								cursorsprite();
+ 							}

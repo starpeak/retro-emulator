@@ -15,6 +15,7 @@
 #include "gtia.h"
 #include "libretro.h"
 #include "memory.h"
+#include "colours.h"
 #include "pia.h"
 #include "pokey.h"
 
@@ -289,4 +290,66 @@ void frontend_debug_poke(int bank, unsigned int addr, unsigned int len, const ui
 int frontend_autostart_busy(void)
 {
    return BINLOAD_start_binloading || BINLOAD_bin_file != NULL;
+}
+
+/* What the chip shows, 24 numbers each: picture, line, number of the sprite, x, address of its data, then what only this chip has. */
+#define MAX_SPRITES_KEPT 8192
+#define SPRITE_FIELDS 24
+static int32_t sprites[MAX_SPRITES_KEPT][SPRITE_FIELDS];
+static unsigned int sprite_count = 0;
+static int picture_count = 0;
+static int last_line = 0;
+
+/* Called for every line of the picture: the graphics of players (0 to 3) and missiles (4 to 7), as the GTIA shows them. 5 the dots, 8 or 2 bits;
+   6 width of a dot in colour clocks, 7 colour, 8 the same as RGB. Address 0: not read from memory. */
+void frontend_debug_players(void)
+{
+   const UBYTE graphics[] = { GTIA_GRAFP0, GTIA_GRAFP1, GTIA_GRAFP2, GTIA_GRAFP3 };
+   const UBYTE x[] = { GTIA_HPOSP0, GTIA_HPOSP1, GTIA_HPOSP2, GTIA_HPOSP3, GTIA_HPOSM0, GTIA_HPOSM1, GTIA_HPOSM2, GTIA_HPOSM3 };
+   const UBYTE sizes[] = { GTIA_SIZEP0, GTIA_SIZEP1, GTIA_SIZEP2, GTIA_SIZEP3 };
+   const UBYTE colors[] = { GTIA_COLPM0, GTIA_COLPM1, GTIA_COLPM2, GTIA_COLPM3 };
+   static const UBYTE widths[] = { 1, 2, 1, 4 };
+   const int single = ANTIC_DMACTL & 0x10;
+   const int base = (ANTIC_PMBASE & (single ? 0xf8 : 0xfc)) << 8;
+   int i;
+   if (ANTIC_ypos <= last_line)
+      picture_count++;
+   last_line = ANTIC_ypos;
+   for (i = 0; i < 8; i++) {
+      const int missile = i > 3;
+      const int dots = missile ? GTIA_GRAFM >> 2 * (i - 4) & 3 : graphics[i];
+      const int dma = missile ? ANTIC_missile_dma_enabled && (GTIA_GRACTL & 1) : ANTIC_player_dma_enabled && (GTIA_GRACTL & 2);
+      const int page = missile ? 3 : 4 + i; /* of 256 bytes, or 128 if every byte is for two lines */
+      /* The fifth player: missiles in the colour of playfield 3 */
+      const int color = missile && GTIA_PRIOR & 0x10 ? GTIA_COLPF3 : colors[i & 3];
+      int32_t *s;
+      if (!dots)
+         continue;
+      s = sprites[sprite_count++ % MAX_SPRITES_KEPT];
+      s[0] = picture_count;
+      s[1] = ANTIC_ypos;
+      s[2] = i;
+      s[3] = x[i];
+      s[4] = !dma ? 0 : single ? base + page * 256 + ANTIC_ypos : base + page * 128 + (ANTIC_ypos >> 1);
+      s[5] = dots;
+      s[6] = widths[(missile ? GTIA_SIZEM >> 2 * (i - 4) : sizes[i]) & 3];
+      s[7] = color;
+      s[8] = Colours_table[color];
+   }
+}
+
+/* The sprites on the screen, oldest first: those of this picture, and below the beam those of the one before. */
+int frontend_debug_sprites(int32_t *out, int max)
+{
+   unsigned int n = sprite_count < MAX_SPRITES_KEPT ? sprite_count : MAX_SPRITES_KEPT, i;
+   int found = 0;
+   /* The next picture has begun, but not its first line. */
+   const int picture = picture_count + (ANTIC_ypos < last_line);
+   const int line = ANTIC_ypos;
+   for (i = sprite_count - n; i != sprite_count && found < max; i++) {
+      const int32_t *s = sprites[i % MAX_SPRITES_KEPT];
+      if (s[0] == picture || (s[0] == picture - 1 && s[1] > line))
+         memcpy(out + SPRITE_FIELDS * found++, s, sizeof(sprites[0]));
+   }
+   return found;
 }

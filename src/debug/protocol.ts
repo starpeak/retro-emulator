@@ -83,6 +83,8 @@ export type DebugRequest =
   | { op: 'disassemble'; addr: number; offset: number; count: number; starts?: number[] }
   /** Amiga: the last operations of the blitter. Answer: Blits */
   | { op: 'blits' }
+  /** What the video chip shows of its sprites, see src/debug/sprites.ts. Answer: number[][] */
+  | { op: 'sprites' }
   | { op: 'write'; addr: number; data: Uint8Array; bank?: MemoryBank }
   | { op: 'register'; name: string; value: number };
 
