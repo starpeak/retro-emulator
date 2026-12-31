@@ -295,6 +295,7 @@ exports.run = async () => {
         webview.onDidReceiveMessage((m) => { if (m.type === 'error') errors.push(m); });
         tab.boot({ machine: 'amiga', model: 'A500' });
         await until('message about the pack', () => sent.some((m) => m.type === 'missing' && /retro-emulator-amiga/.test(m.pack)));
+        await tab.info(); // The page is there, as for a user who clicks on its button. VS Code can lose one that begins again while it still loads.
       } finally { fs.renameSync(away, path.join(folder, pack)); }
       const tab = EmulatorPanel.active;
       tab.restart();
