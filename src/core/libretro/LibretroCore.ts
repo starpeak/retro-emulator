@@ -277,14 +277,27 @@ export class LibretroCore implements EmulatorCore {
 
     // struct retro_game_info { const char *path; const void *data; size_t size; const char *meta; }
     let info = 0;
+    let content = 0;
     if (opts.content) {
       const path = `/content/${opts.content.name.replace(/[/\\]/g, '_')}`;
       FS.writeFile(path, opts.content.data);
       info = M._malloc(16);
       M.HEAPU8.fill(0, info, info + 16);
       M.setValue(info, str(path), 'i32');
+      // struct retro_system_info: 3 pointers, then bool need_fullpath. Cores without it read the content from memory.
+      const system = M._malloc(20);
+      M._retro_get_system_info(system);
+      if (!M.HEAPU8[system + 12]) {
+        content = M._malloc(opts.content.data.length || 1);
+        M.HEAPU8.set(opts.content.data, content);
+        M.setValue(info + 4, content, 'i32');
+        M.setValue(info + 8, opts.content.data.length, 'i32');
+      }
+      M._free(system);
     }
-    if (!M._retro_load_game(info)) throw new Error(t('The core did not load the content (retro_load_game).'));
+    const loaded = M._retro_load_game(info);
+    if (content) M._free(content);
+    if (!loaded) throw new Error(t('The core did not load the content (retro_load_game).'));
     if (info) M._free(info);
     for (const port of [0, 1]) M._retro_set_controller_port_device(port, DEVICE_JOYPAD);
 
