@@ -16,8 +16,8 @@ const DEL = 8;
 const TAB = 9;
 const ESC = 27;
 
-/** shift: true = with Shift, false = without, null = as pressed on the host. */
-interface Target { k: number; shift: boolean | null }
+/** shift: true = with Shift, false = without, null = as pressed on the host. symbol: with Symbol Shift, the second one of the Spectrum. */
+interface Target { k: number; shift: boolean | null; symbol?: true }
 
 interface Layout {
   chars: Map<string, Target>;
@@ -86,10 +86,22 @@ const ATARI = layout({ Escape: ESC, Tab: TAB, Delete: 127, ControlLeft: CTRL_LEF
   ['+-*=<>[]\\_;,./', [43, 45, 42, 61, 60, 62, 91, 93, 92, 95, 59, 44, 46, 47], false],
   [':?|^', [59, 47, 92, 42], true]);
 
+/** ZX Spectrum: Ctrl is Symbol Shift, Esc and End are BREAK, Tab the extended mode. */
+const SPECTRUM: Layout = layout({
+  ControlLeft: CTRL_RIGHT, ControlRight: CTRL_RIGHT, Tab: TAB, Escape: { k: 32, shift: true }, End: { k: 32, shift: true },
+  ArrowLeft: { k: 53, shift: true }, ArrowDown: { k: 54, shift: true }, ArrowUp: { k: 55, shift: true }, ArrowRight: { k: 56, shift: true },
+  Home: null, PageUp: null, PageDown: null, ...Object.fromEntries(DIGITS.map((_, n) => [`F${n + 1}`, null])), F11: null, F12: null,
+}, ['0123456789', DIGITS, false]);
+for (const [i, c] of [...'!@#$%&\'()_'].entries()) SPECTRUM.chars.set(c, { k: DIGITS[(i + 1) % 10], shift: false, symbol: true });
+for (const [c, key] of ['<r', '>t', ';o', '"p', '^h', '-j', '+k', '=l', ':z', '£x', '?c', '/v', '*b', ',n', '.m']) SPECTRUM.chars.set(c, { k: key.charCodeAt(0), shift: false, symbol: true });
+// Unlike the others it starts with small letters and has no graphics on Shift.
+for (let c = 65; c <= 90; c++) SPECTRUM.chars.set(String.fromCharCode(c), { k: c + 32, shift: true });
+
 function layoutOf(computer: Computer): Layout {
   switch (computer.machine) {
     case 'amiga': return AMIGA;
     case 'atari': return ATARI;
+    case 'spectrum': return SPECTRUM;
     case 'c16': case 'c116': case 'plus4': return TED;
     case 'pet': return /^8|B$/.test(modelOf(computer)!) ? PET_BUSINESS : PET_GRAPHICS;
     case 'c128': return C128;
@@ -104,9 +116,9 @@ export interface KeyInput {
 }
 
 function translate(e: KeyInput, { chars, keys }: Layout): Target | null {
-  if (/^[a-z]$/i.test(e.key)) return { k: e.key.toLowerCase().charCodeAt(0), shift: null };
   const char = chars.get(e.key);
   if (char) return char;
+  if (/^[a-z]$/i.test(e.key)) return { k: e.key.toLowerCase().charCodeAt(0), shift: null };
   // On German keyboards ^ is a dead key and reports no character.
   if (e.key === 'Dead') return /^(Backquote|IntlBackslash)$/.test(e.code) && !e.altKey ? chars.get('^')! : null;
   if (e.key.length === 1) return null; // character unknown to the machine (ä, €, …)
@@ -131,6 +143,7 @@ export class Keyboard {
   private readonly hostShift = new Set<number>();
   private down = new Set<number>();
   private frameNo = 0;
+  private symbol = false;
   private shiftChangedAt = -Infinity;
   private deferred = false; // keys are waiting for a changed Shift
 
@@ -151,7 +164,7 @@ export class Keyboard {
     if (!t) return false;
     // A key still held with another Shift state would change its character: release it.
     for (const [code, h] of this.held) {
-      if (h.shift !== t.shift && (h.shift !== null || t.shift !== null) && h.k !== TAB && h.k !== CTRL_LEFT) this.held.delete(code);
+      if ((h.shift !== t.shift && (h.shift !== null || t.shift !== null) && h.k !== TAB && h.k !== CTRL_LEFT) || h.symbol !== t.symbol) this.held.delete(code);
     }
     this.held.set(e.code, { ...t, since: this.frameNo, released: false });
     this.apply();
@@ -189,15 +202,18 @@ export class Keyboard {
   private apply(): void {
     const want = new Set<number>();
     let shift: boolean | null = null;
+    const symbol = [...this.held.values()].some((h) => h.symbol);
+    if (symbol) want.add(CTRL_RIGHT);
     for (const h of this.held.values()) {
       want.add(h.k);
       if (h.shift !== null) shift = h.shift;
     }
     if (shift === true) want.add(SHIFT_LEFT);
     else if (shift === null) for (const s of this.hostShift) want.add(s);
-    const isShift = (k: number) => k === SHIFT_LEFT || k === SHIFT_RIGHT;
+    const isShift = (k: number) => k === SHIFT_LEFT || k === SHIFT_RIGHT || (symbol && k === CTRL_RIGHT);
     const shifted = (set: Set<number>) => set.has(SHIFT_LEFT) || set.has(SHIFT_RIGHT);
-    if (shifted(want) !== shifted(this.down)) this.shiftChangedAt = this.frameNo;
+    if (shifted(want) !== shifted(this.down) || symbol !== this.symbol) this.shiftChangedAt = this.frameNo;
+    this.symbol = symbol;
     this.deferred = false;
     if (this.frameNo - this.shiftChangedAt < this.shiftLead) {
       for (const k of want) if (!isShift(k) && !this.down.has(k)) { want.delete(k); this.deferred = true; }

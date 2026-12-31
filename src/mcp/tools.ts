@@ -9,7 +9,7 @@ import { describeSprite, hasSprites, readSprites, sheet } from '../debug/sprites
 import { displayListAt, displayListLines, readDisplayList } from '../debug/displayList';
 import { machineName, MACHINES, type Computer, type Cores, type Emulation, type MachineKind, type VideoChip } from '../core/libretro/machines';
 import { hex } from '../debug/disasm6502';
-import { M68000, MOS6502, sized } from '../debug/cpu';
+import { M68000, MOS6502, sized, Z80 } from '../debug/cpu';
 import { describeAccess } from '../debug/access';
 import type { Blits, DataAccess, DebugRequest, StepMode } from '../debug/protocol';
 import type { Columns } from '../core/libretro/LibretroCore';
@@ -132,13 +132,13 @@ export function createTools(cores: Cores): Record<string, Tool> {
   async function listing(addr: number, offset: number, count: number): Promise<string[]> {
     const { symbols, cpu } = m();
     const pc = m().halted ? (await m().state()).registers.pc : undefined;
-    const width = cpu === MOS6502 ? 8 : 20;
+    const width = cpu === M68000 ? 20 : cpu === Z80 ? 11 : 8;
     return (await m().disassemble(addr, offset, count)).flatMap((i) => {
       if (!i) return [];
       const label = symbols.labelAt(i.addr);
       const target = i.target !== undefined && symbols.labelAt(i.target);
       const bytes = i.bytes.map((b) => hex(b, 2)).join(' ');
-      return [...(label ? [`${label}:`] : []), `${i.addr === pc ? '>' : ' '} ${cpu.address(i.addr)}  ${bytes.replace(/ /g, cpu === MOS6502 ? ' ' : '').padEnd(width)}  ${i.text}${target ? `  ; ${target}` : ''}`];
+      return [...(label ? [`${label}:`] : []), `${i.addr === pc ? '>' : ' '} ${cpu.address(i.addr)}  ${bytes.replace(/ /g, cpu === M68000 ? '' : ' ').padEnd(width)}  ${i.text}${target ? `  ; ${target}` : ''}`];
     });
   }
 
@@ -273,9 +273,9 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     start: {
-      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET, Amiga or Atari 400/800/XL/XE without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
+      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET, Amiga, Atari 400/800/XL/XE or ZX Spectrum without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer; for Atari BASIC the retro.json next to it says "machine": "atari"), XEX, ATR, SAV (Atari BASIC, from SAVE), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer; for Atari BASIC the retro.json next to it says "machine": "atari"), XEX, ATR, SAV (Atari BASIC, from SAVE), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, TAP, TZX, Z80, SNA, SZX, DSK, TRD or SCL of the Spectrum, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program. A BASIC program without one is debugged by its lines if its .bas is next to it: breakpoints at line numbers, step per line, variables in evaluate.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
@@ -581,7 +581,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     set_register: {
       description: 'Changes a CPU register.',
-      properties: { name: { type: 'string', enum: [...new Set([MOS6502, M68000].flatMap((c) => Object.keys(c.registers)))], description: '6502: pc, a, x, y, sp, p; Amiga: d0 to d7, a0 to a7, pc, sr, usp, ssp' }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
+      properties: { name: { type: 'string', enum: [...new Set([MOS6502, M68000, Z80].flatMap((c) => Object.keys(c.registers)))], description: '6502: pc, a, x, y, sp, p; Amiga: d0 to d7, a0 to a7, pc, sr, usp, ssp; Spectrum: pc, a, f, b, c, d, e, h, l, af, bc, de, hl, ix, iy, sp, the second set af\', bc\', de\', hl\', i, r, im, iff' }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
       required: ['name', 'value'],
       async run(a) {
         const size = m().cpu.registers[a.name];

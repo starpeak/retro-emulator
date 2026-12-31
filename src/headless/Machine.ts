@@ -105,7 +105,7 @@ export class Machine extends Inspector {
     let started = false;
     let ready = 0;
     const boot = BOOT_FRAMES[computer.machine] ?? OTHER_BOOT_FRAMES;
-    const autostart = data !== undefined && (familyOf(computer.machine) === 'commodore' || /\.xex$/i.test(name!) || isSaved(data)); // the others start disks by themselves
+    const autostart = data !== undefined && (familyOf(computer.machine) === 'commodore' || /\.(xex|tap|tzx)$/i.test(name!) || isSaved(data)); // the others start disks by themselves
     const result = m.advance(autostart || parts.length ? LOAD_LIMIT : boot, (frame) => {
       if (parts.length) {
         if (m.loading?.error) throw m.loading.error;
@@ -120,7 +120,7 @@ export class Machine extends Inspector {
     });
     if (m.loading?.error) throw m.loading.error;
     if (parts.length && !result.stop && !m.symbols.complete) result.log.push('Note: the program did not start. Does the file for the debugger belong to this disk?');
-    if (autostart && !started) result.log.push('Note: the autostart did not begin. Does the program have the right format?');
+    if (autostart && !started && computer.machine !== 'spectrum') result.log.push('Note: the autostart did not begin. Does the program have the right format?');
     return { machine: m, result };
   }
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari] [spectrum]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -24,7 +24,7 @@ common() { # name libretro-common-dir -> $BUILD/name-common.a
   for f in $COMMON_SRC; do
     [ -e "$2/$f" ] || continue # Atari800 has only what it needs
     o="$BUILD/$1-$(echo "$f" | tr / _).o"
-    emcc -O3 -I"$2/include" -c "$2/$f" -o "$o"
+    emcc -O3 -I"$2/include" ${COMMON_FLAGS:-} -c "$2/$f" -o "$o"
     objs="$objs $o"
   done
   emcc -O3 -c frontend/stubs.c -o "$BUILD/$1-stubs.o"
@@ -105,6 +105,19 @@ atari() { # Atari 400, 800, XL and XE
   emcc -O3 -D__LIBRETRO__ -DHAVE_CONFIG_H -I$A/libretro -I$A/libretro/include -I$A/libretro/libretro-common/include -I$A/atari800/src \
     -c frontend/atari_debug.c -o "$BUILD/atari_debug.o"
   EXTRA="$ATARI_EXPORTS" link atari800 "$BUILD/atari_debug.o" "$BUILD/atari800.a" "$BUILD/atari800-common.a"
+}
+
+FUSE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_autostart_busy"'
+
+spectrum() { # ZX Spectrum
+  patch_core fuse fuse-libretro
+  F=fuse-libretro
+  # Its library is not an archive of the objects, so that comes from the list of them.
+  (cd $F && emmake make platform=emscripten -j"$JOBS" && rm -f "../$BUILD/fuse.a" && find src fuse libspectrum zlib bzip2 -name '*.o' | xargs emar rcs "../$BUILD/fuse.a")
+  COMMON_FLAGS="-I$F/src" common fuse $F/deps/libretro-common
+  emcc -O3 -DHAVE_CONFIG_H -I$F/deps/libretro-common/include -I$F -I$F/src -I$F/src/compat -I$F/fuse -I$F/fuse/compat -I$F/libspectrum \
+    -c frontend/fuse_debug.c -o "$BUILD/fuse_debug.o"
+  EXTRA="$FUSE_EXPORTS" link fuse "$BUILD/fuse_debug.o" "$BUILD/fuse.a" "$BUILD/fuse-common.a"
 }
 
 for core in "${@:-vice}"; do "$core"; done

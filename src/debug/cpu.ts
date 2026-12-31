@@ -2,6 +2,7 @@
 import type { MemoryBank, Registers } from '../core/EmulatorCore';
 import type { MachineKind } from '../core/libretro/machines';
 import { disassembleRange, flags, hex, type Instruction } from './disasm6502';
+import { disassembleZ80, flagsZ80 } from './disasmZ80';
 import { branchTarget, instruction68000, long, word } from './disasm68000';
 import type { CallFrame } from './protocol';
 
@@ -106,6 +107,71 @@ export const MOS6502: Cpu = {
   },
   returned: (sp) => (sp + 2) & 0xff,
   disassemble: (core, addr, offset, count) => disassembleRange(core.readMemory(0, 0x10000), addr & 0xffff, offset, count),
+};
+
+// --- Z80
+
+const CALL = 0xcd;
+/** The operand of these two is data behind the instruction or an error code, so they do not come back right behind it. */
+const RST_WITH_DATA = [0xcf, 0xef];
+const Z80_STACK = 128; // bytes that are searched for return addresses
+const isCall = (op: number) => op === CALL || (op & 0xc7) === 0xc4;
+const isRst = (op: number) => (op & 0xc7) === 0xc7;
+const wordZ80 = (core: CpuCore, addr: number): number => word6502(core, addr);
+const PAIRS = ['bc', 'de', 'hl'];
+const SHADOW = ["af'", "bc'", "de'", "hl'"];
+
+export const Z80: Cpu = {
+  name: 'Z80',
+  memory: 0x10000,
+  bigEndian: false,
+  registers: {
+    pc: 2, ...Object.fromEntries([...'afbcdehl'].map((n): [string, Size] => [n, 1])), ix: 2, iy: 2, sp: 2,
+    ...Object.fromEntries([...PAIRS, 'af', ...SHADOW].map((n): [string, Size] => [n, 2])), i: 1, r: 1, im: 1, iff: 1,
+  },
+  address: (v) => '$' + hex(v, 4),
+  describe: (r) => [
+    { name: 'PC', value: '$' + hex(r.pc, 4), address: r.pc },
+    { name: 'A', value: `$${hex(r.a, 2)} (${r.a})` },
+    { name: 'F', value: `$${hex(r.f, 2)} ${flagsZ80(r.f)}` },
+    ...[...PAIRS, 'ix', 'iy', 'sp'].map((n) => ({ name: n.toUpperCase(), value: `$${hex(r[n], 4)}${n === 'sp' ? '' : ` (${r[n]})`}`, address: r[n] })),
+    ...SHADOW.map((n) => ({ name: n.toUpperCase(), value: '$' + hex(r[n], 4), ...(n !== SHADOW[0] && { address: r[n] }) })),
+    ...['i', 'r'].map((n) => ({ name: n.toUpperCase(), value: '$' + hex(r[n], 2) })),
+    { name: 'IM', value: String(r.im) },
+    { name: 'IFF', value: String(r.iff) },
+  ],
+  line: (r, short) => `A $${hex(r.a, 2)}  BC $${hex(r.bc, 4)}  DE $${hex(r.de, 4)}  HL $${hex(r.hl, 4)}  ${short ? '' : `IX $${hex(r.ix, 4)}  IY $${hex(r.iy, 4)}  SP $${hex(r.sp, 4)}  `}${flagsZ80(r.f)}`,
+  call(core, r) {
+    const [op, second] = [core.readMemory(r.pc, 1)[0], core.readMemory((r.pc + 1) & 0xffff, 1)[0]];
+    if (isCall(op)) return { ret: (r.pc + 3) & 0xffff, target: wordZ80(core, r.pc + 1) };
+    if (isRst(op) && !RST_WITH_DATA.includes(op)) return { ret: (r.pc + 1) & 0xffff, target: op & 0x38 };
+    // LDIR and the like: the same instruction again and again, which is one step.
+    return op === 0xed && (second & 0xf4) === 0xb0 ? { ret: (r.pc + 2) & 0xffff } : undefined;
+  },
+  interrupted(core, before, after) {
+    if (!before.iff || after.iff || core.readMemory(before.pc, 1)[0] === 0xf3) return undefined; // DI
+    if (after.pc !== (after.im === 2 ? wordZ80(core, after.i * 256 + 255) : 0x38)) return undefined;
+    return { pc: wordZ80(core, after.sp), sp: (after.sp + 2) & 0xffff };
+  },
+  /** Words that point behind a call. Other values on the stack can look like this by chance. */
+  calls(core, r) {
+    const mem = core.readMemory(0, 0x10000);
+    const out: CallFrame[] = [];
+    for (let at = r.sp; at + 1 < Math.min(r.sp + Z80_STACK, 0x10000); at += 2) {
+      const ret = mem[at] | (mem[at + 1] << 8);
+      const sp = (at + 2) & 0xffff;
+      if (ret > 2 && isCall(mem[ret - 3])) out.push({ call: ret - 3, target: mem[ret - 2] | (mem[ret - 1] << 8), ret, sp });
+      else if (ret > 0 && isRst(mem[ret - 1]) && ![0xc7, 0xff, ...RST_WITH_DATA].includes(mem[ret - 1])) out.push({ call: ret - 1, target: mem[ret - 1] & 0x38, ret, sp });
+    }
+    return out;
+  },
+  push(core, r, ret) {
+    core.writeMemory((r.sp - 1) & 0xffff, Uint8Array.of(ret >> 8), 'ram');
+    core.writeMemory((r.sp - 2) & 0xffff, Uint8Array.of(ret & 0xff), 'ram');
+    core.writeRegister('sp', (r.sp - 2) & 0xffff);
+  },
+  returned: (sp) => (sp + 2) & 0xffff,
+  disassemble: (core, addr, offset, count) => disassembleRange(core.readMemory(0, 0x10000), addr & 0xffff, offset, count, (mem, at) => disassembleZ80((a) => mem[a], at)),
 };
 
 // --- 68000 to 68060
@@ -247,7 +313,7 @@ export const M68000: Cpu = {
   },
 };
 
-export const cpuOf = (machine: MachineKind): Cpu => (machine === 'amiga' ? M68000 : MOS6502);
+export const cpuOf = (machine: MachineKind): Cpu => (machine === 'amiga' ? M68000 : machine === 'spectrum' ? Z80 : MOS6502);
 
 /** The number that these bytes stand for. */
 export function numberFrom(cpu: Cpu, bytes: ArrayLike<number>): number {

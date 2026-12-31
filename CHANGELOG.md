@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.4
 
+- ZX Spectrum 16K, 48K, 128K, +2, +2A and +3, in an extension of its own (Retro Emulator: Sinclair): tapes, snapshots and disks, Kempston and Sinclair joystick, debugger with disassembler for the Z80, text screen and chips for the MCP server.
 - The emulators come in extensions of their own, one each for Commodore, Amiga and Atari. They are installed together with this one; those you do not need can be removed. If one is missing, the emulator tab offers to install it.
 
 ## 0.0.3

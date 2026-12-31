@@ -75,6 +75,10 @@ export interface LibretroOptions {
   computer?: Computer;
   /** Which device port is connected to the first and second libretro port. VICE: [2, 1]. */
   joystickPorts?: [1 | 2, 1 | 2];
+  /** What the core calls the devices at its ports; without it both are a joypad. */
+  devices?: number[];
+  /** The button of a joypad that is fire, if it is not B; see {@link JOY}. */
+  fire?: number;
   /** LEDs of the core, see {@link LED}. */
   onLed?: (led: number, state: number) => void;
   log?: (line: string) => void;
@@ -121,6 +125,7 @@ const MAX_ACCESSES = 16; // as in vice_debug.c, five numbers each
 /** In the order of _frontend_debug_registers. */
 const REGISTERS: Record<string, string[]> = {
   6502: ['pc', 'a', 'x', 'y', 'sp', 'p', 'rasterLine', 'rasterCycle'],
+  Z80: ['pc', ...'afbcdehl', 'ix', 'iy', 'sp', 'bc', 'de', 'hl', 'af', "af'", "bc'", "de'", "hl'", 'i', 'r', 'im', 'iff', 'rasterLine', 'rasterCycle'],
   68000: [...'01234567'].map((n) => `d${n}`).concat([...'01234567'].map((n) => `a${n}`), 'pc', 'sr', 'usp', 'ssp', 'vbr', 'rasterLine', 'rasterCycle'),
 };
 const NOWHERE = 0xffffffff;
@@ -167,6 +172,7 @@ export class LibretroCore implements EmulatorCore {
   private mouseNow = [0, 0];
   private buttons = 0;
   private readonly joystickPorts: [1 | 2, 1 | 2];
+  private readonly fire: number;
   readonly av: AvInfo;
   readonly computer: Computer;
   readonly cpu: Cpu;
@@ -187,6 +193,7 @@ export class LibretroCore implements EmulatorCore {
     this.cpu = cpuOf(this.computer.machine);
     this.registers = REGISTERS[this.cpu.name];
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
+    this.fire = opts.fire ?? JOY.B;
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
     for (const d of ['/system', '/save', '/content']) FS.mkdirTree(d);
     writeSystem(M, opts.system ?? {});
@@ -299,7 +306,7 @@ export class LibretroCore implements EmulatorCore {
     if (content) M._free(content);
     if (!loaded) throw new Error(t('The core did not load the content (retro_load_game).'));
     if (info) M._free(info);
-    for (const port of [0, 1]) M._retro_set_controller_port_device(port, DEVICE_JOYPAD);
+    (opts.devices ?? [DEVICE_JOYPAD, DEVICE_JOYPAD]).forEach((device, port) => M._retro_set_controller_port_device(port, device));
 
     // struct retro_system_av_info: geometry (5 × 4 bytes), padding, double fps, double sample_rate
     const av = M._malloc(40);
@@ -568,7 +575,7 @@ export class LibretroCore implements EmulatorCore {
   }
 
   writeMemory(addr: number, data: Uint8Array, bank: MemoryBank = 'ram'): void {
-    if (bank !== 'ram') {
+    if (bank !== 'ram' || !this.M._retro_get_memory_data(MEMORY_SYSTEM_RAM)) { // Fuse has its RAM in pages
       const poke = this.debug('_frontend_debug_poke');
       this.checkRange(addr, data.length);
       this.withBytes(data, (ptr) => poke(BANKS[bank], addr, data.length, ptr));
@@ -648,7 +655,7 @@ export class LibretroCore implements EmulatorCore {
 
   /** state: bits from {@link JOY}. Ports 1 and 2 as labelled on the machine. */
   joystick(port: 1 | 2, state: number): void {
-    this.joy[this.joystickPorts.indexOf(port)] = state;
+    this.joy[this.joystickPorts.indexOf(port)] = (state & ~JOY.B) | (state & JOY.B ? this.fire : 0);
   }
 
   /** The mouse of the Amiga: movement in pixels since the last call, buttons: 1 left, 2 right. */

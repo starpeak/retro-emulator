@@ -18,7 +18,7 @@ for (const pack of readdirSync(join(root, 'packs'))) {
     cpSync(join(root, 'packs', pack), work, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(work, 'package.json'), 'utf8'));
     writeFileSync(join(work, 'package.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
-    for (const [from, to] of [['LICENSE', 'LICENSE'], ['COPYING.md', 'COPYING.md'], ['media/icon/icon.png', 'icon.png']]) copyFileSync(join(root, from), join(work, to));
+    for (const [from, to] of [['LICENSE', 'LICENSE'], ['COPYING.md', 'COPYING.md'], ['media/icon/icon.png', 'icon.png']]) if (!existsSync(join(work, to))) copyFileSync(join(root, from), join(work, to));
     mkdirSync(join(work, 'cores'));
     for (const core of manifest.retroEmulator.cores) for (const end of ['js', 'wasm']) copyFileSync(join(root, 'media', 'cores', `${core}.${end}`), join(work, 'cores', `${core}.${end}`));
     vsce(work, manifest.name);

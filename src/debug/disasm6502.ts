@@ -72,11 +72,11 @@ export function disassemble(mem: Uint8Array, addr: number): Instruction {
 }
 
 /**
- * count instructions from the one at addr, shifted by offset instructions. Backwards, 6502 code is
+ * count instructions from the one at addr, shifted by offset instructions. Backwards, code is
  * ambiguous; we look for a start from which the instructions line up exactly with addr.
  * undefined marks places outside the address space.
  */
-export function disassembleRange(mem: Uint8Array, addr: number, offset: number, count: number): (Instruction | undefined)[] {
+export function disassembleRange(mem: Uint8Array, addr: number, offset: number, count: number, decode = disassemble): (Instruction | undefined)[] {
   const before: Instruction[] = [];
   if (offset < 0) {
     let best: Instruction[] = [];
@@ -84,7 +84,7 @@ export function disassembleRange(mem: Uint8Array, addr: number, offset: number, 
     for (let start = Math.max(0, addr + offset * 3 - 16), n = 0; n < 16 && start < addr; start++, n++) {
       const list: Instruction[] = [];
       let p = start;
-      while (p < addr) { const i = disassemble(mem, p); list.push(i); p += i.bytes.length; }
+      while (p < addr) { const i = decode(mem, p); list.push(i); p += i.bytes.length; }
       if (p === addr) { best = list; break; }
     }
     before.push(...best);
@@ -97,7 +97,7 @@ export function disassembleRange(mem: Uint8Array, addr: number, offset: number, 
   for (let i = first; i < Math.min(0, last); i++) out.push(before[before.length + i]);
   for (; index < last; index++) {
     if (p > 0xffff) { if (index >= first) out.push(undefined); continue; }
-    const i = disassemble(mem, p);
+    const i = decode(mem, p);
     if (index >= first) out.push(i);
     p += i.bytes.length;
   }

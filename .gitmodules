@@ -10,3 +10,7 @@
 	path = wasm/libretro-atari800
 	url = https://github.com/libretro/libretro-atari800.git
 	ignore = dirty
+[submodule "wasm/fuse-libretro"]
+	path = wasm/fuse-libretro
+	url = https://github.com/libretro/fuse-libretro.git
+	ignore = dirty

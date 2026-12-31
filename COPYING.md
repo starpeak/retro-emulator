@@ -2,13 +2,15 @@
 
 The code of this project is under the GNU General Public License, version 2 or later (SPDX: GPL-2.0-or-later), see
 [LICENSE](LICENSE). It comes without any warranty. The built extension and the extensions with the emulators
-(Retro Emulator: Commodore, Amiga, Atari) also contain:
+(Retro Emulator: Commodore, Amiga, Atari, Sinclair) also contain:
 
 | Component | License | Source |
 |---|---|---|
 | VICE, as vice-libretro (`cores/vice_*`) | GPL-2.0-or-later | <https://github.com/libretro/vice-libretro> |
 | PUAE, as libretro-uae (`cores/puae.*`) | GPL-2.0, some files without "or later" | <https://github.com/libretro/libretro-uae> |
 | Atari800, as libretro-atari800 (`cores/atari800.*`) | GPL-2.0-or-later | <https://github.com/libretro/libretro-atari800> |
+| Fuse with libspectrum, as fuse-libretro (`cores/fuse.*`, only in Retro Emulator: Sinclair) | GPL-2.0-or-later, its part for libretro GPL-3.0, so together GPL-3.0 | <https://github.com/libretro/fuse-libretro> |
+| The ROMs of the ZX Spectrum inside `fuse.wasm` | copyright Amstrad, who allow their distribution with emulators but not their sale | `fuse/roms/README.copyright` in its source |
 | AltirraOS and Altirra BASIC by Avery Lee, the replacements of the Atari ROMs inside `atari800.wasm` | all-permissive: copying and distribution with or without modification, if the notice is kept | <https://www.virtualdub.org/altirra.html> |
 | AROS, the replacement of the Kickstart inside `puae.wasm` | AROS Public License 1.1 | <https://github.com/aros-development-team/AROS> |
 | Codicons (`out/webview/codicon.*`) | CC BY 4.0 | <https://github.com/microsoft/vscode-codicons> |

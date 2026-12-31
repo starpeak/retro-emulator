@@ -219,7 +219,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     assert.equal(await call('breakpoints', { list: [{ at: '$2C02', on: 'antic' }] }), 'Set:\n  display list at $2C02');
     assert.match(await call('run', { frames: 5 }), /^Stopped in the display list after \d frames[^]*\nANTIC begins with \$2C02  line 24: BLANK DLI/);
     assert.match(await call('display_list', { count: 4 }), /\n> \$2C02 /);
-    await fails('start', { machine: 'spectrum' }, /must be one of c64, scpu64, c128, vic20/);
+    await fails('start', { machine: 'zx81' }, /must be one of c64, scpu64, c128, vic20/);
     await fails('start', { machine: 'c64', model: 'A1200' }, /the C64 has C64, C64C, SX-64/);
     assert.match(await call('start', { model: 'A1200' }), /Kickstart started on an Amiga 1200\. No symbol file/);
     assert.match(await call('mouse', { dx: 20, dy: 10, buttons: ['left'] }), /No stop after 5 frames/);

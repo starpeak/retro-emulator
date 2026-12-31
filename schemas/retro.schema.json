@@ -18,9 +18,10 @@
         "plus4",
         "pet",
         "amiga",
-        "atari"
+        "atari",
+        "spectrum"
       ],
-      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf, *.xex …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
+      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf, *.xex, *.tzx …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
     },
     "model": {
       "enum": [
@@ -50,9 +51,15 @@
         "400",
         "800",
         "800XL",
-        "130XE"
+        "130XE",
+        "48K",
+        "16K",
+        "128K",
+        "+2",
+        "+2A",
+        "+3"
       ],
-      "description": "Variant of the computer, with its chips.\nC64: VIC-II 6569 (NTSC 6567), CIA 6526, SID 6581. C64C: 8565 (8562), 8521, SID 8580. SX-64: portable C64.\nC128, C128D, C128DCR (SID 8580, VDC 8568 with 64 KB).\nAmiga: A500 (default, OCS), A2000 (OCS), A500+ and A600 (ECS), A1200 and A4000 (AGA).\nPET: default 8032 (80 columns), B: with business keyboard.\nAtari: 800XL (default, 64 KB), 400 (16 KB), 800 (48 KB), 130XE (128 KB)."
+      "description": "Variant of the computer, with its chips.\nC64: VIC-II 6569 (NTSC 6567), CIA 6526, SID 6581. C64C: 8565 (8562), 8521, SID 8580. SX-64: portable C64.\nC128, C128D, C128DCR (SID 8580, VDC 8568 with 64 KB).\nAmiga: A500 (default, OCS), A2000 (OCS), A500+ and A600 (ECS), A1200 and A4000 (AGA).\nPET: default 8032 (80 columns), B: with business keyboard.\nAtari: 800XL (default, 64 KB), 400 (16 KB), 800 (48 KB), 130XE (128 KB).\nZX Spectrum: 48K (default), 16K, 128K, +2, +2A, +3 (with disk drive)."
     },
     "program": {
       "type": "string",

@@ -3,7 +3,7 @@
 [![Tests](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml/badge.svg)](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml)
 
 VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
-Plus/4, PET and Amiga, and the Atari 400, 800, XL and XE. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
+Plus/4, PET and Amiga, the Atari 400, 800, XL and XE and the ZX Spectrum. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
 | C64 | Amiga | Atari |
 |---|---|---|
@@ -65,6 +65,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
 | PET, CBM | xpet | CRTC, or the fixed logic of the 2001 and 3000 | `pet` | `$0401` |
 | Amiga | PUAE | OCS, ECS or AGA | extension | – |
 | Atari 400, 800, XL, XE | Atari800 | ANTIC and GTIA | `atari`, extension | – |
+| ZX Spectrum | Fuse | ULA and AY | `spectrum`, extension | – |
 
 The Amiga is an A500; hard disks and names with `AGA` or `A1200` get an A1200. The Atari is an 800XL. All other cores are
 from VICE.
@@ -100,6 +101,7 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 | Amiga | `"A500"` and `"A2000"` (OCS), `"A500+"` and `"A600"` (ECS), `"A1200"` and `"A4000"` (AGA) |
 | PET | `"8032"`, `"2001"`, `"3008"`, `"3016"`, `"3032"`, `"4016"`, `"4032"`, `"8096"`, `"8296"`; `"3032B"` and `"4032B"` have the business keyboard |
 | Atari | `"800XL"` (64 KB), `"400"` (16 KB), `"800"` (48 KB), `"130XE"` (128 KB) |
+| ZX Spectrum | `"48K"`, `"16K"`, `"128K"`, `"+2"`, `"+2A"`, `"+3"` (with disk drive) |
 
 It applies to every program in the folder.
 
@@ -367,6 +369,21 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   has the tool `display_list`, and breakpoints with `on: "antic"`.
 - **Example:** [demo.asm](examples/atari/demo-asm/demo.asm) shows how to write a XEX with KickAssembler.
 - **Not there:** the console 5200, more memory for 400 and 800, a second to fourth drive.
+
+## ZX Spectrum
+
+[Fuse](https://github.com/libretro/fuse-libretro) emulates the 16K, 48K, 128K, +2, +2A and +3. It comes in the extension "Retro Emulator: Sinclair",
+which is installed when you need it. The ROMs are included; Amstrad allows that.
+
+- **Programs:** TAP and TZX load and start by themselves, snapshots (Z80, SNA, SZX) and disks (DSK, TRD, SCL) too. A `.tap` that begins as one of the
+  C64 or C16 is for those.
+- **Model:** a 48K, unless the program needs another one or the `retro.json` names it.
+- **Keys:** characters as you type them; Ctrl is Symbol Shift, Esc is BREAK, Tab the extended mode. On the 48K a letter at the beginning of a command
+  is a keyword: P writes `PRINT`.
+- **Joysticks:** a Kempston in port 1, a Sinclair joystick (keys 6 to 0) in port 2.
+- **Debugger:** breakpoints at addresses and for data, steps, registers of the Z80 with the second set, disassembly with the undocumented instructions.
+  An LDIR is one step, and so is a HALT together with its interrupt. Expressions know `a` to `l`, `bc`, `de`, `hl`, `ix`, `iy`, `sp` and flags in `f`.
+  An assembler with breakpoints in the source, and BASIC, are not there yet.
 
 ## Examples
 

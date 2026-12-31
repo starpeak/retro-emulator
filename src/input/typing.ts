@@ -22,7 +22,7 @@ export function parseKeys(text: string): KeyInput[] {
       return { code, key: code };
     }
     if (m[0].endsWith('\n')) return { code: 'Enter', key: 'Enter' };
-    const key = m[0].toLowerCase(); // upper case is the normal case on these machines
+    const key = m[0]; // upper case is the normal case on most of these machines, see Keyboard.ts
     return { code: `char ${key}`, key };
   });
 }

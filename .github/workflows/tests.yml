@@ -40,8 +40,13 @@ jobs:
         with:
           path: media/cores/atari800.*
           key: atari-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
+      - uses: actions/cache@v6
+        id: cache-fuse
+        with:
+          path: media/cores/fuse.*
+          key: fuse-${{ env.EMSDK_VERSION }}-${{ steps.cores.outputs.sources }}
       - name: Build the cores
-        if: steps.cache.outputs.cache-hit != 'true' || steps.cache-puae.outputs.cache-hit != 'true' || steps.cache-atari.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' || steps.cache-puae.outputs.cache-hit != 'true' || steps.cache-atari.outputs.cache-hit != 'true' || steps.cache-fuse.outputs.cache-hit != 'true'
         run: |
           git submodule update --init --depth 1
           git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
@@ -164,7 +169,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node test/vscode/run.mjs
         env:
-          ONLY: Data|C128|VIC-20|BASIC. F5|Amiga|without a program|MCP|Fullscreen
+          ONLY: Data|C128|ZX|VIC-20|BASIC. F5|Amiga|without a program|MCP|Fullscreen
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() }}
         with:

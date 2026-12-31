@@ -306,6 +306,28 @@ exports.run = async () => {
       assert.deepEqual(errors, []);
     });
 
+    await test('ZX Spectrum: attach the debugger to BASIC in the tab, registers of the Z80, disassembly, step', async () => {
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
+      const tab = EmulatorPanel.show(vscode.Uri.file(extension));
+      tab.boot({ machine: 'spectrum' });
+      const info = () => Promise.race([tab.info(), sleep(1000)]).catch(() => undefined);
+      for (let end = Date.now() + 20000; (await info())?.computer?.machine !== 'spectrum';) { assert.ok(Date.now() < end, 'does not start'); await sleep(100); }
+      events.length = 0;
+      assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'attach', name: 'Spectrum' }));
+      await until('attached', () => session());
+      await session().customRequest('pause', { threadId: 1 });
+      await event('stopped');
+      const { variables } = await session().customRequest('variables', { variablesReference: 1 });
+      assert.deepEqual(variables.map((v) => v.name).slice(0, 9), ['PC', 'A', 'F', 'BC', 'DE', 'HL', 'IX', 'IY', 'SP']);
+      const { result } = await session().customRequest('evaluate', { expression: 'hl', context: 'watch' });
+      assert.equal(result, variables[5].value);
+      const { instructions } = await session().customRequest('disassemble', { memoryReference: '0x38', instructionCount: 3 });
+      assert.match(instructions.map((i) => i.instruction).join('; '), /^PUSH AF; PUSH HL; /);
+      await session().customRequest('next', { threadId: 1, granularity: 'instruction' });
+      assert.equal((await event('stopped')).reason, 'step');
+      await stop();
+    });
+
     await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
       const { EmulatorPanel } = built('panel/EmulatorPanel');
       /** The display list of the running demo: a document that follows the debugger, with a breakpoint in it. */

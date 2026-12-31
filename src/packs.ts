@@ -10,7 +10,7 @@ export const INTERFACE = 1;
 const ROOT = path.resolve(__dirname, '..');
 
 export type Pack = ReturnType<typeof familyOf>;
-const NAMES: Record<Pack, string> = { commodore: 'Commodore', amiga: 'Amiga', atari: 'Atari' };
+const NAMES: Record<Pack, string> = { commodore: 'Commodore', amiga: 'Amiga', atari: 'Atari', sinclair: 'Sinclair' };
 
 const own = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { publisher: string; name: string };
 /** As the Marketplace calls it. */

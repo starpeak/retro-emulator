@@ -1,0 +1,114 @@
+diff --git a/fuse/memory_pages.c b/fuse/memory_pages.c
+index d016c8b..cc5901d 100644
+--- a/fuse/memory_pages.c
++++ b/fuse/memory_pages.c
+@@ -371,6 +371,9 @@ memory_map_romcs_2k( libspectrum_word address, memory_page source[] )
+   memory_map_2k_read_write( address, source, 0, 1, 1 );
+ }
+ 
++extern int frontend_debug_watching;
++void frontend_debug_access( libspectrum_word address, int kind, libspectrum_byte value, libspectrum_byte old );
++
+ libspectrum_byte
+ readbyte( libspectrum_word address )
+ {
+@@ -386,6 +389,11 @@ readbyte( libspectrum_word address )
+   if( mapping->contended ) tstates += ula_contention[ tstates ];
+   tstates += 3;
+ 
++  if( frontend_debug_watching ) {
++    const libspectrum_byte value = mapping->page[ address & MEMORY_PAGE_SIZE_MASK ];
++    frontend_debug_access( address, 0, value, value );
++  }
++
+   if( opus_active && address >= 0x2800 && address < 0x3800 )
+     return opus_read( address );
+ 
+@@ -515,6 +523,9 @@ writebyte_internal( libspectrum_word address, libspectrum_byte b )
+     libspectrum_word offset = address & MEMORY_PAGE_SIZE_MASK;
+     libspectrum_byte *memory = mapping->page;
+ 
++    if( frontend_debug_watching )
++      frontend_debug_access( address, 1, b, memory[ offset ] );
++
+     memory_display_dirty( address, b );
+ 
+     memory[ offset ] = b;
+diff --git a/fuse/peripherals/ula.c b/fuse/peripherals/ula.c
+index ae9086a..d71cc83 100644
+--- a/fuse/peripherals/ula.c
++++ b/fuse/peripherals/ula.c
+@@ -45,6 +45,7 @@
+ #include "ula.h"
+ 
+ static libspectrum_byte last_byte;
++libspectrum_byte frontend_ula_port( void ) { return last_byte; }
+ 
+ libspectrum_byte ula_contention[ ULA_CONTENTION_SIZE ];
+ libspectrum_byte ula_contention_no_mreq[ ULA_CONTENTION_SIZE ];
+diff --git a/fuse/spectrum.c b/fuse/spectrum.c
+index 8e7bd34..3d63472 100644
+--- a/fuse/spectrum.c
++++ b/fuse/spectrum.c
+@@ -136,6 +136,8 @@ spectrum_register_startup( void )
+                             NULL );
+ }
+ 
++extern double frontend_debug_frames;
++
+ int
+ spectrum_frame( void )
+ {
+@@ -150,6 +152,7 @@ spectrum_frame( void )
+   event_frame( frame_length );
+   debugger_breakpoint_reduce_tstates( frame_length );
+   tstates -= frame_length;
++  frontend_debug_frames += frame_length;
+   if( z80.interrupts_enabled_at >= 0 )
+     z80.interrupts_enabled_at -= frame_length;
+ 
+diff --git a/fuse/z80/z80_ops.c b/fuse/z80/z80_ops.c
+index 9c2f961..f36e77c 100755
+--- a/fuse/z80/z80_ops.c
++++ b/fuse/z80/z80_ops.c
+@@ -108,6 +108,9 @@ enum {
+ static libspectrum_byte opcode = 0x00;
+ #endif
+ 
++extern int frontend_debug_active;
++int frontend_debug_hook( libspectrum_word pc );
++
+ /* Execute Z80 opcodes until the next event */
+ void
+ z80_do_opcodes( void )
+@@ -140,6 +143,8 @@ z80_do_opcodes( void )
+ 
+   while( tstates < event_next_event ) {
+ 
++    if( frontend_debug_active && frontend_debug_hook( PC ) ) return;
++
+     /* If we're due an end of frame from RZX playback, generate one */
+     CHECK( rzx, rzx_playback )
+ 
+diff --git a/src/libretro.c b/src/libretro.c
+index bc28113..27b87c2 100644
+--- a/src/libretro.c
++++ b/src/libretro.c
+@@ -2637,6 +2637,8 @@ static void render_video(void)
+    }
+ }
+ 
++extern int frontend_debug_halted;
++
+ void retro_run(void)
+ {
+    bool updated = false;
+@@ -2796,6 +2798,8 @@ void retro_run(void)
+ 
+       do {
+          z80_do_opcodes();
++         if (frontend_debug_halted)
++            return;
+          event_do_events();
+       }
+       while (!some_audio && --guard > 0);

@@ -5,7 +5,7 @@ import { registerCppIncludes } from './cppIncludes';
 import { registerChipViews } from './debug/chipViews';
 import { registerSpriteView } from './debug/spriteView';
 import { registerDebugger } from './debug/register';
-import { AMIGA_FILES, ATARI_FILES, COMPUTERS, machineName, VICE_FILES } from './core/libretro/machines';
+import { AMIGA_FILES, ATARI_FILES, COMPUTERS, machineName, SPECTRUM_FILES, VICE_FILES } from './core/libretro/machines';
 import { chooseAutodocs, chooseKickstarts } from './panel/kickstart';
 import { EmulatorPanel } from './panel/EmulatorPanel';
 import { installAtariRoms, installRoms } from './romsCommand';
@@ -16,7 +16,7 @@ import { registerTests } from './test/explorer';
 import { registerToolchain } from './toolchainCommand';
 import type { WebviewState } from './panel/messages';
 
-const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES, ...ATARI_FILES];
+const PROGRAMS = [...VICE_FILES, ...AMIGA_FILES, ...ATARI_FILES, ...SPECTRUM_FILES];
 
 export function activate(context: vscode.ExtensionContext): void {
   setBundle(vscode.l10n.bundle);

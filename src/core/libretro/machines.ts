@@ -2,10 +2,10 @@
 import { isExecutable } from './amigaDisk';
 import type { CoreFactory } from './LibretroCore';
 
-export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga' | 'atari';
+export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga' | 'atari' | 'spectrum';
 
-/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga, antic for ANTIC, GTIA and POKEY. */
-export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'antic';
+/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga, antic for ANTIC, GTIA and POKEY, ula for that of the Spectrum and its AY. */
+export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'antic' | 'ula';
 
 interface MachineInfo {
   name: string;
@@ -39,6 +39,7 @@ export const MACHINES: Record<MachineKind, MachineInfo> = {
   pet: { name: 'PET', core: 'vice_xpet', chips: ['crtc'], ports: [], models: ['8032', '2001', '3008', '3016', '3032', '3032B', '4016', '4032', '4032B', '8096', '8296'], fixedVideo: true },
   amiga: { name: 'Amiga', core: 'puae', chips: ['custom'], ports: [2, 1], models: ['A500', 'A500+', 'A600', 'A1200', 'A2000', 'A4000'], ram: [1024, 2048, 4096, 8192], mouse: true },
   atari: { name: 'Atari', core: 'atari800', chips: ['antic'], ports: [1, 2], models: ['800XL', '400', '800', '130XE'], ram: [256, 512, 1024] },
+  spectrum: { name: 'ZX Spectrum', core: 'fuse', chips: ['ula'], ports: [1, 2], models: ['48K', '16K', '128K', '+2', '+2A', '+3'], fixedVideo: true },
 };
 
 /** Models with room for more memory. */
@@ -86,6 +87,7 @@ export function machineName(computer: Computer): string {
     case 'pet': return `PET ${model}`;
     case 'amiga': return `Amiga ${model!.slice(1)}`;
     case 'atari': return `Atari ${model}`;
+    case 'spectrum': return `ZX Spectrum ${model}`;
     case 'scpu64': return `${model} + SuperCPU`;
     default: return model ?? name;
   }
@@ -98,15 +100,19 @@ export const COMPUTERS: Computer[] = [
   { machine: 'vic20' }, { machine: 'vic20', ramExpansion: 8 }, { machine: 'c16' }, { machine: 'c116' }, { machine: 'plus4' },
   ...['2001', '3032', '4032', '8032', '8296'].map((model): Computer => ({ machine: 'pet', model })),
   ...['400', '800', '800XL', '130XE'].map((model): Computer => ({ machine: 'atari', model })),
+  ...['48K', '128K', '+3'].map((model): Computer => ({ machine: 'spectrum', model })),
 ];
 
 /** File extensions of programs, by the kind of computer. */
 export const VICE_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
 export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz'];
 export const ATARI_FILES = ['xex', 'atr', 'atx', 'xfd', 'dcm', 'cas', 'car', 'sav'];
+/** Besides these .tap, which the computers of Commodore have, too. */
+export const SPECTRUM_FILES = ['tzx', 'z80', 'sna', 'szx', 'dsk', 'trd', 'scl'];
 
 /** Computers that can exchange programs. */
-export const familyOf = (machine: MachineKind): 'amiga' | 'atari' | 'commodore' => (machine === 'amiga' || machine === 'atari' ? machine : 'commodore');
+export const familyOf = (machine: MachineKind): 'amiga' | 'atari' | 'commodore' | 'sinclair' =>
+  (machine === 'amiga' || machine === 'atari' ? machine : machine === 'spectrum' ? 'sinclair' : 'commodore');
 
 export type Cores = (machine: MachineKind) => CoreFactory | Promise<CoreFactory>;
 
@@ -124,18 +130,34 @@ export const loadAddress = (name?: string, data?: Uint8Array): number | undefine
 /** The computer for a program: by the manifest, by the name (game_c128.d64, game (vic20).prg), then by the load address. */
 export function computerFor(name?: string, data?: Uint8Array, emulation: Emulation = {}): Computer {
   const machine = emulation.machine ?? machineOf(name, data);
-  const model = emulation.model ?? (machine === 'amiga' ? amigaModel(name) : undefined);
+  const model = emulation.model ?? (machine === 'amiga' ? amigaModel(name) : machine === 'spectrum' ? spectrumModel(name, data) : undefined);
   return { ...emulation, machine, ...(model && { model }) };
 }
 
 /** Hard disks need more than an A500; collections mark AGA games in the name. */
 const amigaModel = (name = ''): string => (/\.hd[fz]$|[_(]?\b(aga|a1200)\b/i.test(name.replace(/_/g, ' ')) ? 'A1200' : 'A500');
 
+/** What a disk or a snapshot was made on; tapes are for all. */
+function spectrumModel(name = '', data?: Uint8Array): string | undefined {
+  const ending = name.split('.').at(-1)!.toLowerCase();
+  if (ending === 'dsk') return '+3';
+  if (ending === 'sna') return data && data.length > SNA_48K ? '128K' : undefined;
+  if (ending !== 'z80' || !data || data[6] || data[7]) return undefined; // version 1: the PC is in the first header
+  const hardware = data[34];
+  return hardware >= (data[30] === 23 ? 3 : 4) ? ({ 7: '+3', 8: '+3', 12: '+2', 13: '+2A' }[hardware] ?? '128K') : undefined;
+}
+/** Registers and 48 KB. */
+export const SNA_48K = 49179;
+
+/** Tapes of the Commodore computers begin with their name. */
+const isCommodoreTape = (data: Uint8Array): boolean => /^C(64|16)-TAPE-RAW/.test(String.fromCharCode(...data.subarray(0, 12)));
+
 function machineOf(name?: string, data?: Uint8Array): MachineKind {
   const ending = name?.split('.').at(-1)!.toLowerCase() ?? '';
   if (ATARI_FILES.includes(ending)) return 'atari';
+  if (SPECTRUM_FILES.includes(ending) || (ending === 'tap' && data && !isCommodoreTape(data))) return 'spectrum';
   if (AMIGA_FILES.includes(ending) || isExecutable(data)) return 'amiga';
-  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet|atari)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
+  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet|atari|spectrum)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
   if (named) return named === 'vc20' ? 'vic20' : (named as MachineKind);
   const start = loadAddress(name, data);
   if (start === VIC20_OR_TED) return start + data!.length - 2 > VIC20_BASIC_END ? 'plus4' : 'vic20';
