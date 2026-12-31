@@ -7,7 +7,11 @@ const vscode = require('vscode');
 
 // The one that is tested: this folder, or an unpacked package.
 const extension = vscode.extensions.all.find((e) => /\.retro-emulator$/.test(e.id)).extensionPath;
-const built = (name) => require(path.join(extension, 'out', name));
+/** The module that VS Code has loaded. On Windows the letter of its drive may be written differently, and Node would load it once more. */
+const built = (name) => {
+  const file = path.join(extension, 'out', `${name}.js`);
+  return require(Object.keys(require.cache).find((f) => f.toLowerCase() === file.toLowerCase()) ?? file);
+};
 
 const examples = process.env.RETRO_EXAMPLES; // a copy, see run.mjs
 const demo = path.join(examples, 'c64/demo-asm');

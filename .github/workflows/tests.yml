@@ -181,8 +181,8 @@ jobs:
         run: |
           for file in packages/*.vsix; do
             name=$(basename "$file" .vsix)
-            unzip -q "$file" 'extension/*' -d "packages/$name"
             mkdir -p packages/installed
+            "$(command -v python3 || command -v python)" -m zipfile -e "$file" "packages/$name" # Windows has no unzip here
             mv "packages/$name/extension" "packages/installed/starpeak.$name"
           done
           export EXTENSION=$(node -p 'const [name] = require("fs").readdirSync("packages/installed").filter((n) => /\.retro-emulator-\d/.test(n)); require("path").resolve("packages/installed", name)')
