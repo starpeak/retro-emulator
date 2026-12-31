@@ -333,6 +333,36 @@ exports.run = async () => {
       await stop();
     });
 
+    await test('ZX Spectrum: F5 on the source builds it, breakpoint in the source, values, step', async () => {
+      const folder = path.join(demo, 'spectrum'); // only within the open folder something is built
+      fs.mkdirSync(folder);
+      for (const name of ['demo.asm', 'retro.json']) fs.copyFileSync(path.join(examples, 'spectrum/demo-asm', name), path.join(folder, name));
+      const file = vscode.Uri.file(path.join(folder, 'demo.asm'));
+      const source = await vscode.workspace.openTextDocument(file);
+      await show(file);
+      await until('language Z80', () => vscode.window.activeTextEditor?.document.languageId === 'asmz80');
+      const all = source.getText().split('\n');
+      const row = all.findIndex((l) => l.startsWith('stripes:')) + 1;
+      const inStripes = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(row, 0)));
+      events.length = 0;
+      vscode.debug.addBreakpoints([inStripes]);
+      try {
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Spectrum' }));
+        assert.equal((await event('stopped', 20000)).reason, 'breakpoint');
+        const [frame] = await top();
+        assert.deepEqual([frame.name, frame.line, frame.source.path], ['stripes', row + 1, file.fsPath]);
+        const inline = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', file, new vscode.Range(0, 0, all.length - 1, 0), { frameId: frame.id, stoppedLocation: new vscode.Range(row, 0, row, 0) });
+        assert.ok(inline.some((v) => v.range.start.line === row), 'value of [frame] in its line');
+        await session().customRequest('next', { threadId: 1 });
+        assert.equal((await event('stopped')).reason, 'step');
+        assert.equal((await top())[0].line, row + 2);
+      } finally {
+        vscode.debug.removeBreakpoints([inStripes]);
+        if (session()) await stop();
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
     await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
       const { EmulatorPanel } = built('panel/EmulatorPanel');
       /** The display list of the running demo: a document that follows the debugger, with a breakpoint in it. */

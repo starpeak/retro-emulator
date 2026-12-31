@@ -4,11 +4,12 @@
 //   VICE labels    .vs .lbl .labels             labels only (ld65 -Ln, ACME --vicelabels, 64tass)
 //   KickAssembler  -symbolfile  .sym            labels only
 //   scripts/asm68k.mjs          .dbg (JSON)     Amiga: lines, labels and constants, for each part of the program
+//   sjasmplus      --sld       .sld (text)     Z80: lines, labels and constants
 //   vasm, vlink, gcc, SAS/C     the program     Amiga: labels, and lines in the formats LINE (hunks.ts) and DWARF (dwarf.ts)
 import * as fs from 'fs';
 import * as path from 'path';
 import { t } from '../l10n';
-import { M68000, MOS6502, type Cpu, type Size } from './cpu';
+import { M68000, MOS6502, Z80, type Cpu, type Size } from './cpu';
 import { dwarfSections, readDwarf, type DwarfInfo } from './dwarf';
 import { Program } from './frames';
 import { isExecutable, readHunks, signatureOf } from './hunks';
@@ -252,7 +253,7 @@ export function isExecutableFile(file: string): boolean {
 export function findSymbolFile(program: string): string | undefined {
   if (isExecutableFile(program)) return program;
   const base = program.replace(/\.[^./\\]+$/, '');
-  return ['.dbg', '.vs', '.lbl', '.labels', '.sym'].map((e) => base + e).find((f) => fs.existsSync(f));
+  return ['.dbg', '.vs', '.lbl', '.labels', '.sld', '.sym'].map((e) => base + e).find((f) => fs.existsSync(f));
 }
 
 export function loadSymbols(file: string): SymbolTable {
@@ -262,6 +263,7 @@ export function loadSymbols(file: string): SymbolTable {
   const text = data.toString('utf8');
   if (text.includes('<C64debugger')) return parseKickAss(text, resolve);
   if (/^version\tmajor=/.test(text)) return parseCc65(text, resolve);
+  if (text.startsWith('|SLD.data.version|')) return parseSld(text, resolve);
   if (text.startsWith('{')) return parse68000(text, resolve);
   return new SymbolTable(parseLabels(text));
 }
@@ -332,6 +334,28 @@ function parseCc65(text: string, resolve: (name: string) => string): SymbolTable
     .filter((s) => s.val !== undefined && !s.name.startsWith('CPU_'))
     .map((s): [string, number] => [s.name, Number(s.val)]);
   return new SymbolTable(labels, ranges);
+}
+
+/** Rows of source|line|definition file|line|page|value|type|data. T: an instruction, F: a label with all its parts, D: a value. */
+function parseSld(text: string, resolve: (name: string) => string): SymbolTable {
+  const files = new Map<string, string>();
+  const labels: [string, number][] = [];
+  const constants = new Map<string, number>();
+  const code = new Map<number, LineRange>();
+  for (const row of text.split(/\r?\n/).slice(1)) {
+    const [name, at, , , , value, type, data] = row.split('|');
+    const addr = Number(value);
+    if (type === 'F') labels.push([data, addr]);
+    else if (type === 'D') constants.set(data, addr);
+    else if (type === 'T') {
+      if (!files.has(name)) files.set(name, resolve(name));
+      if (!code.has(addr)) code.set(addr, { file: files.get(name)!, line: parseInt(at, 10), start: addr, end: addr });
+    }
+  }
+  // It does not say how long an instruction is: at most four bytes, up to the next one or a label.
+  const starts = [...new Set([...code.keys(), ...labels.map(([, addr]) => addr)])].sort((a, b) => a - b);
+  starts.forEach((start, i) => { const range = code.get(start); if (range) range.end = Math.min(start + 3, (starts[i + 1] ?? Infinity) - 1); });
+  return new SymbolTable(labels, [...code.values()], { cpu: Z80, constants });
 }
 
 const FORMAT_68000 = 'retro-emulator 68000';

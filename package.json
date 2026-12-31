@@ -2,7 +2,7 @@
   "name": "retro-emulator",
   "displayName": "Retro Emulator",
   "description": "%description%",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "publisher": "starpeak",
   "license": "GPL-2.0-or-later",
   "repository": {
@@ -163,7 +163,7 @@
       "editor/title/run": [
         {
           "command": "retroEmulator.debug",
-          "when": "resourceExtname =~ /^\\.(asm|s|a65|m68k|68k|bas)$/i || resourceFilename == 'retro.json' || (retroEmulator.hasProgram && resourceExtname =~ /^\\.(c|cpp|cc|h)$/i)",
+          "when": "resourceExtname =~ /^\\.(asm|s|a65|a80|m68k|68k|bas)$/i || resourceFilename == 'retro.json' || (retroEmulator.hasProgram && resourceExtname =~ /^\\.(c|cpp|cc|h)$/i)",
           "group": "navigation@1"
         },
         {
@@ -254,6 +254,16 @@
         "configuration": "./asm68k-configuration.json"
       },
       {
+        "id": "asmz80",
+        "aliases": [
+          "Z80 Assembler"
+        ],
+        "extensions": [
+          ".a80"
+        ],
+        "configuration": "./asm68k-configuration.json"
+      },
+      {
         "id": "c64test",
         "aliases": [
           "C64 Test"
@@ -282,6 +292,9 @@
       },
       {
         "language": "asm68k"
+      },
+      {
+        "language": "asmz80"
       },
       {
         "language": "kickassembler"
@@ -318,6 +331,7 @@
         "languages": [
           "asm6502",
           "asm68k",
+          "asmz80",
           "kickassembler",
           "kickass",
           "ca65",
@@ -401,6 +415,11 @@
         "path": "./syntaxes/asm68k.tmLanguage.json"
       },
       {
+        "language": "asmz80",
+        "scopeName": "source.asmz80",
+        "path": "./syntaxes/asmz80.tmLanguage.json"
+      },
+      {
         "language": "c64test",
         "scopeName": "source.c64test",
         "path": "./syntaxes/c64test.tmLanguage.json"
@@ -481,7 +500,7 @@
     "compile": "tsc -p . && tsc -p src/webview && npm run bundle",
     "bundle": "esbuild src/webview/main.ts src/webview/audio-worklet.ts --bundle --format=iife --target=es2022 --outdir=out/webview --sourcemap && node scripts/copy-codicons.mjs",
     "watch": "tsc -w -p .",
-    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae atari spectrum",
+    "build:cores": "wasm/build.sh vice vice128 pet vic20 plus4 superc64 puae atari spectrum sjasmplus",
     "test:smoke": "npm run compile && node test/smoke.cjs",
     "test:audio": "npm run compile && node test/audio.cjs",
     "test": "npm run compile && npm run build:examples && node scripts/run-tests.mjs",

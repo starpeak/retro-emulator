@@ -25,3 +25,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0017](0017-use-fuse-for-the-zx-spectrum-and-stella-for-the-atari-2600.md) | Use Fuse for the ZX Spectrum and Stella for the Atari 2600 | Proposed | 2026-12-31 |
 | [ADR-EMU-0018](0018-one-extension-per-family-of-computers.md) | One extension per family of computers, and a base for all | Proposed | 2026-12-31 |
 | [ADR-EMU-0019](0019-publish-from-github-actions-without-a-token.md) | Publish from GitHub Actions, without a token | Proposed | 2026-12-31 |
+| [ADR-EMU-0020](0020-ship-sjasmplus-as-the-assembler-for-the-z80.md) | Ship sjasmplus as the assembler for the Z80 | Proposed | 2026-12-31 |

@@ -1,0 +1,32 @@
+// Tests for the demo on the ZX Spectrum (retro.json).
+program demo.sna
+
+test "the title is on the screen"
+  run to main
+  expect screen contains "RETRO EMULATOR"
+
+test "clear leaves nothing on the screen"
+  call clear
+  expect [$4000] == 0
+  expect [$57ff] == 0
+  expect [$5800] == $47             // bright white on black
+  expect [$5aff] == $47
+
+test "glyph finds a character in the ROM"
+  call glyph a=65
+  expect hl == $3e08
+
+test "the scroller starts over at the end of the text"
+  set [shift] = 1
+  set w[position] = tune - 1        // the 0 behind the text
+  call scroll
+  expect [shift] == 0
+  expect w[position] == message + 1
+
+test "no picture misses its interrupt, and the stripes end in time"
+  run to main
+  set [frame] = 0
+  run 100 frames
+  expect [frame] >= 99
+  run to irq
+  expect w[sp] == main + 1          // it came while halt was waiting

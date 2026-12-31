@@ -1,0 +1,98 @@
+{
+  "name": "Z80 Assembler",
+  "scopeName": "source.asmz80",
+  "patterns": [
+    {
+      "name": "comment.line.semicolon.asmz80",
+      "match": ";.*$"
+    },
+    {
+      "name": "comment.line.double-slash.asmz80",
+      "match": "//.*$"
+    },
+    {
+      "name": "comment.block.asmz80",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "string.quoted.double.asmz80",
+      "begin": "\"",
+      "end": "\"|$"
+    },
+    {
+      "match": "(?i)\\b(af)(')",
+      "captures": {
+        "1": {
+          "name": "variable.language.register.asmz80"
+        },
+        "2": {
+          "name": "variable.language.register.asmz80"
+        }
+      }
+    },
+    {
+      "name": "string.quoted.single.asmz80",
+      "begin": "'",
+      "end": "'|$"
+    },
+    {
+      "match": "(?i)^([\\w.]+):?\\s*(=|\\s(?:equ|defl)\\b)",
+      "captures": {
+        "1": {
+          "name": "variable.other.constant.asmz80"
+        },
+        "2": {
+          "name": "keyword.operator.asmz80"
+        }
+      }
+    },
+    {
+      "match": "^([.@!]?[A-Za-z_][\\w.]*)(:?)",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.label.asmz80"
+        },
+        "2": {
+          "name": "punctuation.separator.asmz80"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.directive.asmz80",
+      "match": "(?i)(?<=\\s)\\.?(org|equ|db|dw|ds|dz|dc|defb|defw|defs|defm|defl|byte|word|block|align|device|slot|page|mmu|include|incbin|insert|macro|endm|rept|dup|edup|endr|if\\w*|else|elseif|endif|define|undefine|struct|ends|module|endmodule|proc|endp|save\\w+|empty\\w+|output|outend|display|assert|end|phase|dephase|disp|ent|lua|endlua|opt|sldopt|labelslist)\\b"
+    },
+    {
+      "name": "support.function.mnemonic.asmz80",
+      "match": "(?i)(?<=\\s|:)(adc|add|and|bit|call|ccf|cp|cpd|cpdr|cpi|cpir|cpl|daa|dec|di|djnz|ei|ex|exx|halt|im|in|inc|ind|indr|ini|inir|jp|jr|ld|ldd|lddr|ldi|ldir|neg|nop|or|otdr|otir|out|outd|outi|pop|push|res|ret|reti|retn|rl|rla|rlc|rlca|rld|rr|rra|rrc|rrca|rrd|rst|sbc|scf|set|sla|sll|sra|srl|sub|xor)(?=\\s|$|:|;)"
+    },
+    {
+      "match": "(?i)(?<=\\b(?:jp|jr|call|ret)\\s)\\s*(nz|z|nc|c|po|pe|p|m)\\b",
+      "captures": {
+        "1": {
+          "name": "variable.language.condition.asmz80"
+        }
+      }
+    },
+    {
+      "name": "variable.language.register.asmz80",
+      "match": "(?i)(?<![\\w.$#])(af|bc|de|hl|ix|iy|ixh|ixl|iyh|iyl|sp|[abcdehlir])(?![\\w.])"
+    },
+    {
+      "name": "constant.numeric.hex.asmz80",
+      "match": "(?i)(?:\\$|#|0x)[0-9a-f]+\\b|\\b[0-9][0-9a-f]*h\\b"
+    },
+    {
+      "name": "constant.numeric.binary.asmz80",
+      "match": "%[01']+\\b|\\b[01]+b\\b"
+    },
+    {
+      "name": "constant.numeric.decimal.asmz80",
+      "match": "\\b\\d+\\b"
+    },
+    {
+      "name": "keyword.operator.asmz80",
+      "match": "[-+*/<>=&|^~$]"
+    }
+  ]
+}

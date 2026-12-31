@@ -186,6 +186,7 @@
   "at": "bei",
   "locked": "gesperrt",
   "Envelope": "Hüllkurve",
+  "{0} is not built yet. That only happens in an open folder that you trust, because a build can run commands.": "{0} ist noch nicht gebaut. Das geschieht nur in einem geöffneten Ordner, dem du vertraust, denn beim Bauen können Befehle laufen.",
   "Building {0}": "{0} wird gebaut",
   "Building {0} failed.": "{0} ließ sich nicht bauen.",
   "The command has ended without writing {0}.": "Der Befehl ist durchgelaufen, hat aber {0} nicht geschrieben.",

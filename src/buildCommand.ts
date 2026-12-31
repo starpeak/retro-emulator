@@ -29,7 +29,12 @@ const isTrusted = (file: string) => vscode.workspace.isTrusted && vscode.workspa
 /** file: a program or a retro.json. Returns false if it should not start. */
 export async function ensureBuilt(file: string, configuration?: string): Promise<boolean> {
   const plan = context && planFor(file, configuration);
-  if (!plan || (plan.command !== undefined && !isTrusted(file))) return true;
+  if (!plan) return true;
+  if (!plan.dialect && !isTrusted(file)) {
+    if (fs.existsSync(plan.program)) return true;
+    void vscode.window.showErrorMessage(t('{0} is not built yet. That only happens in an open folder that you trust, because a build can run commands.', path.basename(plan.program)));
+    return false;
+  }
   const { folder, program } = plan;
   // From the emulator tab VS Code does not save the source.
   for (const doc of vscode.workspace.textDocuments) if (doc.isDirty && SOURCES.test(doc.uri.fsPath) && doc.uri.scheme === 'file' && !path.relative(folder, doc.uri.fsPath).startsWith('..')) await doc.save();
@@ -44,10 +49,10 @@ export async function ensureBuilt(file: string, configuration?: string): Promise
 
 const lastBuilds = () => context!.workspaceState.get<Record<string, string>>(BUILT, {});
 
-async function buildNow({ command = '', folder, program, key, run }: Plan): Promise<boolean> {
+async function buildNow({ command = '', assembler, folder, program, key, run }: Plan): Promise<boolean> {
   const name = path.basename(program);
   output!.clear();
-  output!.appendLine(`${folder}\n> ${command || 'BASIC'}\n`);
+  output!.appendLine(`${folder}\n> ${command || (assembler ?? 'BASIC')}\n`);
   const { code, output: text } = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Building {0}', name), cancellable: true }, (_, token) => {
     const abort = new AbortController();
     token.onCancellationRequested(() => abort.abort());

@@ -1,12 +1,14 @@
-// Values in the source while debugging: at the end of the line and on hover. Also decides which .asm is for the 68000.
+// Values in the source while debugging: at the end of the line and on hover. Also decides which .asm is for the 68000 or the Z80.
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { variablesInLine } from '../basic';
 import { dialectFor } from '../build';
 import { readManifest } from '../manifest';
+import { z80Program } from '../z80';
 
 const LANGUAGE_68000 = 'asm68k';
-const LANGUAGES = ['asm6502', LANGUAGE_68000, 'kickassembler', 'kickass', 'ca65', 'acme', 'asm', 'assembly'];
+const LANGUAGE_Z80 = 'asmz80';
+const LANGUAGES = ['asm6502', LANGUAGE_68000, LANGUAGE_Z80, 'kickassembler', 'kickass', 'ca65', 'acme', 'asm', 'assembly'];
 const JUMPS = /^\s*(?:[\w!]*:\s*)?(?:jmp|jsr|b(?:cc|cs|eq|mi|ne|pl|vc|vs))\b/i;
 /** Instruction with a label as operand, after an optional label. */
 const OPERAND = /^\s*(?:[\w!]*:\s*)?([a-z]{3})\s+\(?([a-z_]\w*)/i;
@@ -20,11 +22,20 @@ const STEADY = /^(?:a[56]|pc)$/i;
 const REGISTER_68000 = /^(?:[ad][0-7]|sp|sr|ccr|usp|pc)$/i;
 const DISPLACEMENT_68000 = /[\w.]+\((?:a[0-7]|sp)\)/i;
 
+/** What the Z80 loads from or stores at a label: name in brackets, and the register that says how much. */
+const ACCESS_Z80 = /^\s*(?:[\w.]+:?\s+)??ld\s+(?:\(([a-z_]\w*)\)\s*,\s*(\w+)|(\w+)\s*,\s*\(([a-z_]\w*)\))\s*$/i;
+const PAIR_Z80 = /^(?:bc|de|hl|ix|iy|sp)$/i;
+
 const code = (line: string) => line.replace(/\/\/.*$|;.*$/, '');
 
 /** What to show at the end of a line: the text for the user and the expression with its value. */
-export function valuesIn(text: string, mc68000: boolean, current: boolean): { name: string; expression: string }[] {
-  if (!mc68000) {
+export function valuesIn(text: string, language: string, current: boolean): { name: string; expression: string }[] {
+  if (language === LANGUAGE_Z80) {
+    const m = ACCESS_Z80.exec(text);
+    const name = m?.[1] ?? m?.[4];
+    return !m || !name || PAIR_Z80.test(name) ? [] : [{ name, expression: `${PAIR_Z80.test(m[2] ?? m[3]) ? 'w' : ''}[${name}]` }];
+  }
+  if (language !== LANGUAGE_68000) {
     const m = OPERAND.exec(text);
     return m && !JUMPS.test(text) ? [{ name: m[2], expression: `[${m[2]}]` }] : [];
   }
@@ -93,11 +104,13 @@ const basicHover: vscode.EvaluatableExpressionProvider = {
   },
 };
 
-/** The extension .asm belongs to the 6502, unless the retro.json next to the file says Amiga. */
+/** The extension .asm belongs to the 6502, unless the retro.json next to the file says Amiga, or the source is for a Z80. */
 function chooseLanguage(document: vscode.TextDocument): void {
-  if (document.uri.scheme !== 'file' || !LANGUAGES.includes(document.languageId) || document.languageId === LANGUAGE_68000) return;
+  if (document.uri.scheme !== 'file' || !LANGUAGES.includes(document.languageId) || [LANGUAGE_68000, LANGUAGE_Z80].includes(document.languageId)) return;
   try {
-    if (readManifest(path.dirname(document.uri.fsPath))?.machine === 'amiga') void vscode.languages.setTextDocumentLanguage(document, LANGUAGE_68000);
+    const manifest = readManifest(path.dirname(document.uri.fsPath));
+    const language = manifest?.machine === 'amiga' ? LANGUAGE_68000 : z80Program(document.uri.fsPath, manifest) ? LANGUAGE_Z80 : undefined;
+    if (language) void vscode.languages.setTextDocumentLanguage(document, language);
   } catch { /* a mistake in the retro.json is reported when the program starts */ }
 }
 
@@ -136,7 +149,7 @@ export function registerEditorSupport(type: string): vscode.Disposable[] {
         const found: { line: number; name: string; expression: string }[] = [];
         const here = context.stoppedLocation.start.line;
         for (let n = viewPort.start.line; n <= Math.min(viewPort.end.line, document.lineCount - 1); n++) {
-          found.push(...valuesIn(code(document.lineAt(n).text), document.languageId === LANGUAGE_68000, n === here).map((v) => ({ line: n, ...v })));
+          found.push(...valuesIn(code(document.lineAt(n).text), document.languageId, n === here).map((v) => ({ line: n, ...v })));
         }
         const answer = (await session.customRequest('inlineValues', { expressions: [...new Set(found.map((f) => f.expression))] }).then((v) => v, () => undefined)) as { registers: string; values: Record<string, string> } | undefined;
         if (!answer) return []; // already running again

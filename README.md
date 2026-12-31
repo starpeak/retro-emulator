@@ -239,6 +239,7 @@ given with `symbols`:
 | Assembler | Call | File | Source lines |
 |---|---|---|---|
 | KickAssembler | `-debugdump` | `.dbg` | yes |
+| sjasmplus (Z80) | `--sld`, happens by itself | `.sld` | yes |
 | cc65 | `ca65 -g`, `ld65 --dbgfile` | `.dbg` | yes |
 | ACME, 64tass, ld65 | VICE labels | `.vs`, `.lbl`, `.labels` | no, names only |
 | asm68k (Amiga) | `node scripts/asm68k.mjs demo.asm` | `.dbg` | yes |
@@ -383,7 +384,11 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
 - **Joysticks:** a Kempston in port 1, a Sinclair joystick (keys 6 to 0) in port 2.
 - **Debugger:** breakpoints at addresses and for data, steps, registers of the Z80 with the second set, disassembly with the undocumented instructions.
   An LDIR is one step, and so is a HALT together with its interrupt. Expressions know `a` to `l`, `bc`, `de`, `hl`, `ix`, `iy`, `sp` and flags in `f`.
-  An assembler with breakpoints in the source, and BASIC, are not there yet.
+  BASIC is not there yet.
+- **Assembler:** [sjasmplus](https://z00m128.github.io/sjasmplus/documentation.html) comes with the extension. F5 on an `.asm`, `.s` or `.a80` builds it and stops
+  at breakpoints in the source, if the `retro.json` next to it says `"machine": "spectrum"` or the source has a `DEVICE ZXSPECTRUM…`. The program
+  begins at the label `start` or `main`, otherwise at the first `ORG`, and becomes a snapshot, or a tape if the `program` of the `retro.json` ends in `.tap`.
+  A source with `SAVESNA` or `SAVETAP` decides that itself. In the 128K, breakpoints do not tell RAM pages at the same address apart.
 
 ## Examples
 
@@ -402,6 +407,7 @@ To try one, open its source file and press F5; the first time that builds the pr
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
 | [examples/atari/demo-asm](examples/atari/demo-asm/demo.asm) | plasma in the 16 hues of the GTIA, four players, a title with a colour per line, fine scroller, three voices; runs on a 400 with 16 KB, too; with tests |
 | [examples/atari/demo-bas](examples/atari/demo-bas/demo.bas) | Atari BASIC: a fan whose colours wander, two players, melody and bass, joystick; with tests |
+| [examples/spectrum/demo-asm](examples/spectrum/demo-asm/demo.asm) | ZX Spectrum 48K and 128K: colours that run through a title, fine scroller, stripes in the border, a tune by the beeper; with tests |
 | [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
 | [examples/amiga/demo-vasm](examples/amiga/demo-vasm/demo.asm) | program for the shell, by vasm: 14 balls by the blitter, sky and moving reflection by the copper, three voices |
 | [examples/amiga/demo-c](examples/amiga/demo-c/demo.c) | the same in C, by gcc: 180 points turn and change from torus to sphere to cube, copper bars, music in an interrupt |
@@ -507,7 +513,7 @@ Decisions: [docs/adr](docs/adr/README.md).
 
     git submodule update --init --depth 1
     npm install
-    npm run build:cores    # needs Emscripten, writes to media/cores/; single ones: sh wasm/build.sh pet
+    npm run build:cores    # needs Emscripten, writes to media/cores/ and media/tools/; single ones: sh wasm/build.sh pet
     npm run compile
     npm run install:roms   # Commodore ROMs from the VICE project, or from a folder: npm run install:roms -- /path
     npm run install:roms -- atari   # optional: those of the Atari, or from a folder: npm run install:roms -- atari /path

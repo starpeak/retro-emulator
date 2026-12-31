@@ -4,6 +4,7 @@ out/
 .DS_Store
 media/cores/*
 !media/cores/.gitkeep
+media/tools/
 wasm/build/
 *.sym
 # Built by npm run build:examples or F5
@@ -12,6 +13,8 @@ examples/**/*.adf
 examples/**/*.xex
 examples/**/*.sav
 examples/**/*.dbg
+examples/**/*.sna
+examples/**/*.sld
 examples/amiga/demo-c/demo
 examples/amiga/demo-vasm/demo
 .vscode-test/

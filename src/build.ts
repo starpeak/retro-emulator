@@ -6,8 +6,9 @@ import { dialectOf, isText, programOf, sourceOf, tokenize, type Dialect } from '
 import { computerFor, type Emulation } from './core/libretro/machines';
 import { MANIFEST, readManifest, resolveProgram } from './manifest';
 import { KICKASS } from './toolchain';
+import { assemble, z80Source } from './z80';
 
-export const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|s65|m68k|68k|bas)$/i;
+export const SOURCES = /\.(?:c|cc|cpp|h|hpp|asm|s|i|inc|a|a65|a80|s65|m68k|68k|bas)$/i;
 const DEPTH = 4;
 /** A fresh checkout writes sources and programs in any order within a few seconds. */
 export const CHECKOUT = 10_000;
@@ -25,10 +26,12 @@ export function sourcesIn(folder: string, depth = DEPTH): string[] {
 export interface Plan {
   folder: string;
   program: string;
-  /** shell command from the retro.json; without one it is BASIC */
+  /** shell command from the retro.json */
   command?: string;
   /** a source in BASIC, which we build ourselves */
   dialect?: Dialect;
+  /** an assembler that comes with us; its sources can also run commands and write files */
+  assembler?: string;
   /** changes if the same sources give another program */
   key: string;
   sources: () => string[];
@@ -44,6 +47,12 @@ export function planFor(file: string, configuration?: string, /** beats the retr
     const command = manifest.build;
     if (!manifest.program || path.relative(manifest.program, program) !== '') return undefined;
     return { folder, program, command, key: command, sources: () => sourcesIn(folder), run: (bin, signal, write) => runBuild(command, folder, bin, signal, write) };
+  }
+  const machine = { ...manifest, ...emulation };
+  const z80 = z80Source(program, machine);
+  if (z80) {
+    const { model } = machine;
+    return { folder: path.dirname(program), program, assembler: 'sjasmplus', key: `sjasmplus ${model ?? ''}`, sources: () => sourcesIn(path.dirname(program)), run: (_, signal, write) => assemble(z80, program, model, signal, write) };
   }
   const source = sourceOf(program);
   if (!source || !fs.existsSync(source)) return undefined;
@@ -140,6 +149,8 @@ const FORMATS = [
   /^(?<file>(?:[A-Za-z]:)?[^:\s][^:]*):(?<line>\d+):(?:(?<column>\d+):)? *(?<kind>fatal error|error|warning|note): *(?<message>.+)$/i,
   // vasm: error 2 in line 2 of "a.asm": …
   /^(?<kind>fatal error|error|warning|message) \d+ in line (?<line>\d+) of "(?<file>[^"]+)": *(?<message>.+)$/i,
+  // sjasmplus: a.asm(2): error: …
+  /^(?<file>[^()]+(?:\([^()]*\)[^()]*)*)\((?<line>\d+)\): (?<kind>error|warning)(?:\[\w+\])?: *(?<message>.+)$/,
   // scripts/asm68k.mjs: a.asm, line 2: …
   /^(?<file>[^,]+), line (?<line>\d+): *(?<message>.+)$/,
   // KickAssembler if there are several: (/x/demo.asm 3:2) Error: …

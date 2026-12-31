@@ -20,7 +20,7 @@ const fake = {
   window: {
     createOutputChannel: () => ({ clear() {}, append() {}, appendLine() {}, show: () => said.push('output'), dispose() {} }),
     withProgress: (_, f) => f({}, { onCancellationRequested: (g) => { cancel = g; } }),
-    showErrorMessage: async (m, { detail }, ...buttons) => { said.push([m, detail, buttons]); return answer; },
+    showErrorMessage: async (m, { detail } = {}, ...buttons) => { said.push([m, detail, buttons]); return answer; },
     showTextDocument: async () => {},
   },
   workspace: { isTrusted: true, getWorkspaceFolder: () => (inside ? {} : undefined), textDocuments: [], onDidSaveTextDocument: () => ({ dispose() {} }) },
@@ -143,6 +143,11 @@ const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
   await test('Not outside of a trusted workspace, and not for other programs in the folder', async () => {
     const before = calls();
     inside = false;
+    fs.rmSync(at('p/main.prg'), { force: true });
+    said.length = 0;
+    assert.equal(await ensureBuilt(at('p/main.prg')), false, 'there is nothing to start');
+    assert.match(said[0][0], /main\.prg is not built yet/);
+    write('p/main.prg');
     assert.equal(await ensureBuilt(at('p/main.prg')), true);
     inside = true;
     fake.workspace.isTrusted = false;

@@ -1,7 +1,7 @@
 // The extension and those with the cores as .vsix; needs the compiled out/. Usage: node scripts/package.mjs [folder for the result]
 // packs/packs.json only has what differs: names and cores come from the code, the rest from the package.json of the extension.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,6 +15,7 @@ const base = json('package.json');
 const { version, publisher, repository, bugs, galleryBanner, preview, engines } = base;
 const baseId = `${publisher}.${base.name}`;
 mkdirSync(target, { recursive: true });
+for (const f of ['sjasmplus.js', 'sjasmplus.wasm', 'sjasmplus-LICENSE.md']) if (!existsSync(join(root, 'media/tools', f))) throw new Error(`media/tools/${f} is missing: sh wasm/build.sh sjasmplus`);
 
 function vsce(folder, name) {
   const file = join(target, `${name}-${version}.vsix`);

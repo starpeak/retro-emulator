@@ -91,7 +91,7 @@ fs.writeFileSync(at('other.asm'), '');
 
   await test('The manifests of the examples are valid and name existing programs', () => {
     const found = fs.readdirSync(path.join(root, 'examples'), { recursive: true }).filter((f) => path.basename(f) === MANIFEST);
-    assert.equal(found.length, 14);
+    assert.equal(found.length, 15);
     for (const f of found) assert.ok(fs.existsSync(resolveProgram(path.join(root, 'examples', f)).program), f);
   });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(dir, { recursive: true }); process.exit(code); });

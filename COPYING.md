@@ -13,6 +13,7 @@ The code of this project is under the GNU General Public License, version 2 or l
 | The ROMs of the ZX Spectrum inside `fuse.wasm` | copyright Amstrad, who allow their distribution with emulators but not their sale | `fuse/roms/README.copyright` in its source |
 | AltirraOS and Altirra BASIC by Avery Lee, the replacements of the Atari ROMs inside `atari800.wasm` | all-permissive: copying and distribution with or without modification, if the notice is kept | <https://www.virtualdub.org/altirra.html> |
 | AROS, the replacement of the Kickstart inside `puae.wasm` | AROS Public License 1.1 | <https://github.com/aros-development-team/AROS> |
+| sjasmplus, the assembler for the Z80 (`media/tools/sjasmplus.*`) | BSD-3-Clause, see `media/tools/sjasmplus-LICENSE.md` | <https://github.com/z00m128/sjasmplus> |
 | Codicons (`out/webview/codicon.*`) | CC BY 4.0 | <https://github.com/microsoft/vscode-codicons> |
 
 PUAE contains further libraries under their own free licenses (7-Zip, libchdr, zlib, zstd, libmpeg2, libretro-common), see `deps` in

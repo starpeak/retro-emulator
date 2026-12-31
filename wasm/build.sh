@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari] [spectrum]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari] [spectrum] [sjasmplus]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -118,6 +118,14 @@ spectrum() { # ZX Spectrum
   emcc -O3 -DHAVE_CONFIG_H -I$F/deps/libretro-common/include -I$F -I$F/src -I$F/src/compat -I$F/fuse -I$F/fuse/compat -I$F/libspectrum \
     -c frontend/fuse_debug.c -o "$BUILD/fuse_debug.o"
   EXTRA="$FUSE_EXPORTS" link fuse "$BUILD/fuse_debug.o" "$BUILD/fuse.a" "$BUILD/fuse-common.a"
+}
+
+sjasmplus() { # assembler for the Z80, a program for Node that works on the files of the user
+  S=sjasmplus
+  mkdir -p ../media/tools
+  em++ -O2 -std=c++17 -DMAX_PATH=4096 -fexceptions -I$S/crc32c -I$S/sjasm $S/sjasm/*.cpp $S/crc32c/crc32c.cpp -o ../media/tools/sjasmplus.js \
+    -sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB
+  cp $S/LICENSE.md ../media/tools/sjasmplus-LICENSE.md
 }
 
 for core in "${@:-vice}"; do "$core"; done

@@ -74,8 +74,14 @@ export function entryPoint(prg: Uint8Array): number | undefined {
   return digits ? Number(digits[1]) & 0xffff : undefined;
 }
 
+/** Where a snapshot of the ZX Spectrum goes on: with 48K on the stack, with 128K behind the memory. */
+function snaEntry(sna: Uint8Array): number | undefined {
+  const at = sna.length === 49179 ? (sna[23] | (sna[24] << 8)) - 0x4000 + 27 : 49179;
+  return at >= 27 && at + 1 < sna.length ? sna[at] | (sna[at + 1] << 8) : undefined;
+}
+
 /** Where a program begins, by its file. */
-export const programEntry = (name: string, data: Uint8Array): number | undefined => (/\.prg$/i.test(name) ? entryPoint(data) : /\.xex$/i.test(name) ? xexEntry(data) : undefined);
+export const programEntry = (name: string, data: Uint8Array): number | undefined => (/\.prg$/i.test(name) ? entryPoint(data) : /\.xex$/i.test(name) ? xexEntry(data) : /\.sna$/i.test(name) ? snaEntry(data) : undefined);
 
 export class DebugSession {
   private seq = 1;

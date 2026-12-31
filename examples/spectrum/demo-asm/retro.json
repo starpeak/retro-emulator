@@ -1,0 +1,12 @@
+{
+  "machine": "spectrum",
+  "program": "demo.sna",
+  "configurations": {
+    "48K": {
+      "model": "48K"
+    },
+    "128K": {
+      "model": "128K"
+    }
+  }
+}
