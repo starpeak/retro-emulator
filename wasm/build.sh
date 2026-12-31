@@ -124,7 +124,7 @@ sjasmplus() { # assembler for the Z80, a program for Node that works on the file
   S=sjasmplus
   mkdir -p ../media/tools
   em++ -O2 -std=c++17 -DMAX_PATH=4096 -fexceptions -I$S/crc32c -I$S/sjasm $S/sjasm/*.cpp $S/crc32c/crc32c.cpp -o ../media/tools/sjasmplus.js \
-    -sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB
+    --pre-js frontend/sjasmplus-windows.js -sNODERAWFS=1 -sENVIRONMENT=node -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB
   cp $S/LICENSE.md ../media/tools/sjasmplus-LICENSE.md
 }
 

@@ -87,6 +87,9 @@ function prgForC128(hex: string, start: number): Uint8Array | string {
 
 // --- Assembler
 
+/** On Windows the assembler sees C:\x as /C:/x (wasm/frontend/sjasmplus-windows.js), also in messages and debug data. */
+const native = (text: string): string => (process.platform === 'win32' ? text.replace(/(^|\|)\/(?=[A-Za-z]:\/)/gm, '$1') : text);
+
 interface Result { code: number | undefined; output: string }
 
 /** Runs it on one source, in its folder. Node is that of VS Code or of the MCP server. */
@@ -103,7 +106,7 @@ export async function assemble(source: string, program: string, model: string | 
       const device = c128 ? 'NOSLOT64K' : !model || /^(?:16|48)K$/.test(model) ? 'ZXSPECTRUM48' : 'ZXSPECTRUM128';
       fs.writeFileSync(before, `  DEVICE ${device}\n  ORG ${c128 ? C128_ORG : 0x8000}\n`);
       const start = START.exec(text)?.[1] ?? ORG.exec(text)?.[1] ?? '$8000';
-      fs.writeFileSync(after, c128 ? '' : `  ${/\.tap$/i.test(program) ? 'SAVETAP' : 'SAVESNA'} "${built}",${start}\n`);
+      fs.writeFileSync(after, c128 ? '' : `  ${/\.tap$/i.test(program) ? 'SAVETAP' : 'SAVESNA'} "${built.replace(/\\/g, '/')}",${start}\n`);
       if (c128) options.push(`--hex=${built}`);
     }
     const result = await run([...options, ...(own ? [source] : [before, source, after])], path.dirname(source), signal, write);
@@ -118,7 +121,7 @@ export async function assemble(source: string, program: string, model: string | 
       }
       fs.writeFileSync(program, prg);
     } else if (!own) fs.copyFileSync(built, program);
-    fs.copyFileSync(lines, program.replace(/\.[^.]*$/, '.sld'));
+    fs.writeFileSync(program.replace(/\.[^.]*$/, '.sld'), native(fs.readFileSync(lines, 'utf8')));
     return result;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
@@ -129,7 +132,7 @@ function run(args: string[], cwd: string, signal: AbortSignal, write: (text: str
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [SJASMPLUS, ...args], { cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'], signal });
     let output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d: string) => { output += d; write(d); });
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d: string) => { const text = native(d); output += text; write(text); });
     child.on('error', (e) => { if (!signal.aborted) reject(e); });
     child.on('close', (code) => resolve({ code: signal.aborted ? undefined : code ?? 1, output }));
   });
