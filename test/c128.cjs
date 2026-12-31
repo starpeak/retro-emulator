@@ -10,6 +10,7 @@ const { DebugSession, entryPoint } = require('../out/debug/DebugSession');
 const { HeadlessTarget } = require('../out/debug/HeadlessTarget');
 const { screenRows } = require('../out/debug/screen');
 const { Machine } = require('../out/headless/Machine');
+const { runTestFile } = require('../out/test/runner');
 const { nodeCores } = require('../out/headless/nodeCores');
 
 const example = (...p) => path.join(__dirname, '..', 'examples', ...p);
@@ -172,6 +173,83 @@ const colours = (core) => { const px = core.framebuffer(); const s = new Set(); 
     assert.match(value('Attributes'), /^\$(0800|1000)$/);
     assert.equal((await req('dataBreakpointInfo', { name: 'Mode', variablesReference: 5 })).dataId, null);
     await req('disconnect');
+  });
+
+  await test('Z80: follows the CPU that runs, with breakpoints, steps, data, registers, snapshot and reset', async () => {
+    const program = example('c128', 'demo-z80', 'retro.json');
+    const { machine: m, result } = await Machine.start(nodeCores, { program, entry: true });
+    assert.deepEqual([result.stop, m.cpu.name, m.state().registers.pc], ['entry', 'Z80', m.symbols.labels.get('start')]);
+    const at = (label, extra = {}) => ({ list: [{ addr: m.symbols.labels.get(label), ...extra }], data: [] });
+    const set = (b) => m.request({ op: 'breakpoints', entry: null, start: null, ...b });
+    await set(at('music'));
+    assert.equal(m.run(200).stop, 'breakpoint');
+    assert.deepEqual(m.state().calls.slice(0, 1).map((c) => m.symbols.labelAt(c.target)), ['music']);
+    m.step('out', false);
+    assert.equal(m.symbols.nearest(m.state().registers.pc)?.replace(/[+ ].*/, ''), 'main');
+    m.step('over', false);
+    assert.equal(m.cpu.name, 'Z80');
+
+    // Who writes the counter of the frames: inc (hl)
+    const frame = m.symbols.labels.get('frame');
+    await set({ list: [], data: [{ addr: frame, len: 1, access: 'write' }] });
+    const before = m.evaluate('[frame]');
+    const { stop, access } = m.run(5);
+    assert.equal(stop, 'data');
+    assert.deepEqual([access.addr, access.old, access.value], [frame, before, (before + 1) & 255]);
+    await set({ list: [], data: [] });
+
+    m.core.halt();
+    m.core.writeRegister("hl'", 0x1234);
+    m.core.writeRegister('ix', 0x5678);
+    const saved = m.core.readRegisters();
+    assert.deepEqual([saved["hl'"], saved.ix], [0x1234, 0x5678]);
+    const snapshot = m.core.saveSnapshot();
+    m.run(20);
+    await m.type(' '); // back to the 8502, and from there to the Z80 by the snapshot
+    m.run(50);
+    assert.equal(m.cpu.name, '6502');
+    assert.match(screenRows(m.core).join('\n'), /RUN\s+READY/);
+    m.core.halt();
+    m.core.loadSnapshot(snapshot);
+    assert.equal(m.cpu.name, 'Z80');
+    assert.deepEqual(m.core.readRegisters(), saved);
+    const count = m.evaluate('[frame]');
+    m.run(10);
+    assert.ok(((m.evaluate('[frame]') - count) & 255) >= 9);
+    assert.deepEqual([...m.core.readMemory(0, 3)], [0x3e, 0x3e, 0x32], 'its own ROM');
+    m.core.reset();
+    run(m.core, 250);
+    assert.equal(m.cpu.name, '6502');
+    assert.match(screenRows(m.core).join('\n'), /BASIC V7\.0/);
+  });
+
+  await test('Example for the Z80: its own tests, sound, bars with straight edges', async () => {
+    const results = [];
+    await runTestFile(nodeCores, example('c128', 'demo-z80', 'demo.c64test'), undefined, (e) => { if (e.event !== 'started') results.push(e); });
+    assert.deepEqual(results.filter((r) => r.event !== 'passed'), []);
+    assert.equal(results.length, 5);
+    const { machine: m } = await Machine.start(nodeCores, { program: example('c128', 'demo-z80', 'retro.json') });
+    assert.ok(m.run(100).peak > 0.05);
+    for (let i = 0; i < 40; i++) {
+      m.run(1);
+      const [p] = await m.pictures();
+      const at = (x, y) => Buffer.from(p.data.buffer, p.data.byteOffset + (y * p.width + x) * 4, 3).toString('hex');
+      for (let y = 75; y < 160; y++) for (let x = 40; x < 350; x += 8) assert.equal(at(x, y), at(33, y), `line ${y}, pixel ${x}`);
+    }
+  });
+
+  await test('A program that stays in the Z80, even with a HALT, does not freeze the emulator', async () => {
+    const core = await LibretroCore.create(await nodeCores('c128'), viceOptions({ machine: 'c128' }));
+    run(core, 250);
+    core.writeMemory(0x3000, Uint8Array.of(0xf3, 0x76), 'ram0'); // di; halt
+    core.writeMemory(0xffee, Uint8Array.of(0xc3, 0, 0x30), 'ram0');
+    core.writeMemory(0x1300, Uint8Array.of(0x78, 0xa9, 0x3e, 0x8d, 0, 0xff, 0xa9, 0xb0, 0x8d, 5, 0xd5, 0xea), 'ram0');
+    core.halt();
+    core.writeRegister('pc', 0x1300);
+    const from = core.cycles();
+    run(core, 20);
+    assert.ok(core.cycles() - from > 15 * 19000);
+    assert.equal(core.cpu.name, 'Z80');
   });
 
   await test('BASIC example of the C64: runs without an error, moves, plays, listens to the joystick', async () => {

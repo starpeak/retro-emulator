@@ -6,6 +6,7 @@ import type { Computer, VideoChip } from '../core/libretro/machines';
 import { basicProgram, BasicTable, conditionsFromBasic } from '../debug/basicProgram';
 import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/conditions';
 import { cpuOf, type Cpu } from '../debug/cpu';
+import type { Registers } from '../core/EmulatorCore';
 import { parseExpression, type Expr } from '../debug/expression';
 import { Inspector, type Breakpoints } from '../debug/Inspector';
 import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugRequest, DebugState, DisassembledCode, Entries, StepMode } from '../debug/protocol';
@@ -44,7 +45,9 @@ export class TabMachine extends Inspector {
     return this.info as LiveInfo & { computer: Computer };
   }
   get computer(): Computer { return this.now.computer; }
-  get cpu(): Cpu { return cpuOf(this.computer.machine); }
+  private registers: Registers | undefined;
+  /** As of the last state: the C128 has two. */
+  get cpu(): Cpu { return cpuOf(this.computer.machine, this.registers); }
   get fps(): number { return this.now.fps; }
   get canDebug(): boolean { return this.now.canDebug; }
   get shown(): Columns[] { return this.now.shown; }
@@ -80,7 +83,7 @@ export class TabMachine extends Inspector {
     this.program = file;
     this.symbolFile = file && (resolveProgram(file, configuration).manifest?.symbols ?? findSymbolFile(file));
     const basic = file && !this.symbolFile && this.canDebug ? basicProgram(file, new Uint8Array(fs.readFileSync(file)), this.computer) : undefined;
-    this.symbols = this.symbolFile ? loadSymbols(this.symbolFile) : basic ?? new SymbolTable([], [], { cpu: this.cpu });
+    this.symbols = this.symbolFile ? loadSymbols(this.symbolFile) : basic ?? new SymbolTable([], [], { cpu: cpuOf(this.computer.machine) });
   }
 
   /** Returns once the program runs. */
@@ -104,7 +107,11 @@ export class TabMachine extends Inspector {
   request(r: DebugRequest): Promise<unknown> { return this.link.call({ method: 'debug', params: r }); }
   private live<T>(r: LiveRequest): Promise<T> { return this.link.call<T>({ method: 'live', params: r }); }
 
-  state(): Promise<DebugState> { return this.request({ op: 'state' }) as Promise<DebugState>; }
+  async state(): Promise<DebugState> {
+    const state = (await this.request({ op: 'state' })) as DebugState;
+    this.registers = state.registers;
+    return state;
+  }
   run(frames: number): Promise<RunResult> { return this.live({ op: 'run', frames }); }
   halt(): Promise<void> { return this.live({ op: 'halt' }); }
   continue(): Promise<void> { return this.live({ op: 'continue' }); }

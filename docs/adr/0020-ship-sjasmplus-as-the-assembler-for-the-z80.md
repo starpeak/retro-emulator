@@ -26,4 +26,7 @@ If a source does not say how to write its program, we add a device in front and 
 - Nothing to install, and the same assembler on all systems. The package of the base grows by about 200 KB.
 - sjasmplus can run commands and write files, so sources are only built in a trusted workspace, as with `build` in the `retro.json`.
 - The debug data have the RAM page of an address, but our symbols do not: code in different pages at the same address is not told apart.
-- The C128 needs more: the debugger has to follow the Z80 inside of VICE, and a program needs a start by the 8502.
+- The C128 has a second CPU, so we patch VICE: its loop for the Z80 used to run until the 8502 took over, now it runs one instruction at a time, with our
+  debugger in between and snapshots in the middle of a program. Which CPU runs can be told by the registers that the core returns.
+- For the C128 we write the program from the HEX output of sjasmplus, with a BASIC line and a start by the 8502 in front. Sources for the two CPUs have
+  the same extensions and are told apart by their instructions.

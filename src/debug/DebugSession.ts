@@ -1,6 +1,6 @@
 // Debug Adapter Protocol for all machines with a debugger. No dependency on VS Code: also runs in tests.
 import { xexEntry } from '../core/libretro/xex';
-import { computerFor, isBasicStart } from '../core/libretro/machines';
+import { computerFor, isBasicStart, type MachineKind } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { resolveProgram } from '../manifest';
 import * as fs from 'fs';
@@ -86,6 +86,7 @@ export const programEntry = (name: string, data: Uint8Array): number | undefined
 export class DebugSession {
   private seq = 1;
   private cpu: Cpu = MOS6502;
+  private machine: MachineKind | undefined;
   /** the program that was launched, if it is one in BASIC with its source */
   private basic: (() => BasicTable | undefined) | undefined;
   private basicArrays: Variable[] = [];
@@ -338,6 +339,7 @@ export class DebugSession {
       args.symbols ??= manifest?.symbols;
       const data = await this.readFile(program).catch(() => { throw new Error(t('Program not found: {0}', args.program!)); });
       const computer = computerFor(path.basename(program), data, manifest);
+      this.machine = computer.machine;
       this.cpu = cpuOf(computer.machine);
       const basic = !args.symbols && !findSymbolFile(program) ? () => basicProgram(program, fs.readFileSync(program), computer) : undefined;
       if (basic?.()) this.basic = basic;
@@ -347,9 +349,10 @@ export class DebugSession {
       }
     }
     const machine = (await this.target.request({ op: 'attach' })) as AttachedTo;
-    if (!launch && machine) this.cpu = cpuOf(machine);
+    if (!launch && machine) this.cpu = cpuOf(this.machine = machine);
     this.readSymbols();
     if ((args.stopOnEntry || args.test) && this.symbols instanceof BasicTable) this.entry = this.symbols.basic.first;
+    this.entry = this.symbols.entry(this.cpu, this.entry);
     if (args.stopOnEntry && this.entry === undefined && !this.symbols.sections.length) this.log(t('No program start found (no SYS line), the program will not stop at entry.'));
     if (args.test && this.symbols.complete) await this.sendTest(); // reports unknown labels before anything starts
     if (!launch && this.symbols.sections.length) {
@@ -625,7 +628,7 @@ export class DebugSession {
   // --- View while stopped
 
   private current(): Promise<DebugState> {
-    return (this.state ??= this.target.request({ op: 'state' }) as Promise<DebugState>);
+    return (this.state ??= (this.target.request({ op: 'state' }) as Promise<DebugState>).then((state) => { if (this.machine) this.cpu = cpuOf(this.machine, state.registers); return state; }));
   }
 
   private async write(addr: number, data: Uint8Array): Promise<void> {

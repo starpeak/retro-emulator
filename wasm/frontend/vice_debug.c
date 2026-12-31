@@ -27,6 +27,9 @@
 #endif
 #ifdef __X128__
 #include "vdctypes.h"
+#include "z80.h"
+#include "z80mem.h"
+#include "z80regs.h"
 #elif defined(__XPET__)
 #include "crtctypes.h"
 #elif defined(__XVIC__)
@@ -186,13 +189,20 @@ void frontend_debug_resume(void)
    update_active();
 }
 
+#define STEP_LIMIT 100000 /* cycles: a HALT of the Z80 is one step with its interrupt, but that may never come */
+
 int frontend_debug_step(void)
 {
+   CLOCK start;
    frontend_debug_halt();
    stepping = 1;
    frontend_debug_resume();
-   while (!frontend_debug_halted)
+   start = maincpu_clk;
+   while (!frontend_debug_halted) {
       maincpu_mainloop();
+      if (!frontend_debug_halted && maincpu_clk - start > STEP_LIMIT)
+         frontend_debug_halted = STOP_STEP;
+   }
    stepping = 0;
    update_active();
    return frontend_debug_halted;
@@ -207,9 +217,88 @@ void frontend_debug_breakpoint(unsigned int addr, int on)
    update_active();
 }
 
+/* C128: 1 while the Z80 runs instead of the 8502. The registers are then those of the Z80. */
+int frontend_debug_z80(void)
+{
+#ifdef __X128__
+   return z80_active;
+#else
+   return 0;
+#endif
+}
+
+#ifdef __X128__
+/* As in fuse_debug.c: pc, a, f, b, c, d, e, h, l, ix, iy, sp, bc, de, hl, af, af', bc', de', hl', i, r, im, iff */
+enum { Z80_REGISTERS = 24 };
+
+static void z80_registers(int32_t *out)
+{
+   const z80_regs_t *z = &z80_regs;
+   const uint16_t pairs[] = { z->reg_af, z->reg_bc, z->reg_de, z->reg_hl };
+   int i, im, iff;
+   out[0] = z->reg_pc;
+   for (i = 0; i < 4; i++) {
+      out[1 + 2 * i] = pairs[i] >> 8;
+      out[2 + 2 * i] = pairs[i] & 0xff;
+   }
+   out[9] = z->reg_ix;
+   out[10] = z->reg_iy;
+   out[11] = z->reg_sp;
+   out[12] = z->reg_bc;
+   out[13] = z->reg_de;
+   out[14] = z->reg_hl;
+   out[15] = z->reg_af;
+   out[16] = z->reg_af2;
+   out[17] = z->reg_bc2;
+   out[18] = z->reg_de2;
+   out[19] = z->reg_hl2;
+   out[20] = z->reg_i;
+   out[21] = z->reg_r;
+   z80_get_modes(&im, &iff);
+   out[22] = im;
+   out[23] = iff;
+}
+
+static void z80_set_register(int index, int value)
+{
+   z80_regs_t *z = &z80_regs;
+   uint16_t *const pairs[] = { &z->reg_af, &z->reg_bc, &z->reg_de, &z->reg_hl };
+   uint16_t *const words[] = { &z->reg_ix, &z->reg_iy, &z->reg_sp, &z->reg_bc, &z->reg_de, &z->reg_hl, &z->reg_af,
+                               &z->reg_af2, &z->reg_bc2, &z->reg_de2, &z->reg_hl2 };
+   int im, iff;
+   z80_get_modes(&im, &iff);
+   if (index == 0)
+      z->reg_pc = (uint16_t)value;
+   else if (index < 9) {
+      uint16_t *p = pairs[(index - 1) / 2];
+      *p = index & 1 ? (uint16_t)((*p & 0xff) | (value & 0xff) << 8) : (uint16_t)((*p & 0xff00) | (value & 0xff));
+   } else if (index < 20)
+      *words[index - 9] = (uint16_t)value;
+   else if (index == 20)
+      z->reg_i = (uint8_t)value;
+   else if (index == 21)
+      z->reg_r = (uint8_t)value;
+   else if (index == 22)
+      z80_set_modes(value, iff);
+   else if (index == 23)
+      z80_set_modes(im, value);
+}
+#endif
+
 /* pc, a, x, y, sp, p, raster line, cycle within the line. Only up to date while halted. */
 void frontend_debug_registers(int32_t *out)
 {
+#ifdef __X128__
+   if (z80_active) {
+      unsigned int line, cycle;
+      int half;
+      z80_registers(out);
+      machine_get_line_cycle(&line, &cycle, &half);
+      out[Z80_REGISTERS] = line;
+      out[Z80_REGISTERS + 1] = cycle;
+      return;
+   }
+#endif
    out[0] = MOS6510_REGS_GET_PC(&maincpu_regs) & 0xffff;
    out[1] = MOS6510_REGS_GET_A(&maincpu_regs);
    out[2] = MOS6510_REGS_GET_X(&maincpu_regs);
@@ -243,6 +332,12 @@ void frontend_debug_registers(int32_t *out)
 void frontend_debug_set_register(int index, int value)
 {
    frontend_debug_halt();
+#ifdef __X128__
+   if (z80_active) {
+      z80_set_register(index, value); /* it takes them over with every instruction */
+      return;
+   }
+#endif
    switch (index) {
       case 0: MOS6510_REGS_SET_PC(&maincpu_regs, value & 0xffff); break;
       case 1: MOS6510_REGS_SET_A(&maincpu_regs, value & 0xff); break;
@@ -279,6 +374,15 @@ void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t 
          out[32 - addr] = (uint8_t)crtc.hw_cols; /* not a register: characters per cycle */
 #endif
       return;
+   }
+#endif
+#ifdef __X128__
+   /* The Z80 has its own ROM and the colours at the beginning. The rest is the same; at $d000 it is what its ports are. */
+   if (bank == 0 && z80_active) {
+      const uint8_t mmu = mem_bank_peek(0, 0xff00, NULL);
+      const int config = (mmu & 1 ? 0 : 1) | (mmu >> 5 & 6);
+      for (; len && addr < 0x1400; addr++, len--)
+         *out++ = z80mem_peek_with_config(config, (uint16_t)addr, NULL);
    }
 #endif
    bank = bank_number(bank);

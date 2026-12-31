@@ -75,6 +75,38 @@ const MORE = 'other: ld hl,(table)\n ret\n';
     assert.ok(!fs.existsSync(own('x.sna')), 'would count as built');
   });
 
+  await test('C128: a PRG that BASIC can start, with a start by the 8502', async () => {
+    const at = project({ 'retro.json': { machine: 'c128', program: 'game.prg' }, 'game.asm': ' ld hl,$3000\nmain: inc (hl)\n jr main\n' });
+    assert.equal(programFor(at('game.asm')), at('game.prg'));
+    assert.deepEqual(await build(planFor(at('retro.json'))), { code: 0, output: '' });
+    const prg = fs.readFileSync(at('game.prg'));
+    assert.deepEqual([prg.readUInt16LE(0), prg.length, programEntry('game.prg', prg)], [0x1c01, 2 + 0x1c46 - 0x1c01, 7181]);
+    assert.equal(loadSymbols(findSymbolFile(at('game.prg'))).start, 0x1c43, 'main');
+    const { machine: m, result } = await Machine.start(nodeCores, { program: at('retro.json'), entry: true });
+    assert.equal(result.stop, 'entry');
+    assert.deepEqual([m.cpu.name, m.state().registers.pc], ['Z80', 0x1c43]);
+
+    // Several parts, the first one behind the second one.
+    const parts = project({ 'retro.json': { machine: 'c128', program: 'a.prg' }, 'a.asm': ' org $3000\n ld a,(two)\n ret\n org $2000\ntwo: db 7\n' });
+    assert.equal((await build(planFor(parts('retro.json')))).code, 0);
+    const a = fs.readFileSync(parts('a.prg'));
+    assert.deepEqual([a.length, a[2 + 0x2000 - 0x1c01], a[2 + 0x3000 - 0x1c01]], [2 + 0x3004 - 0x1c01, 7, 0x3a]);
+
+    const low = project({ 'retro.json': { machine: 'c128', program: 'a.prg' }, 'a.asm': ' org $1c10\n ld a,1\n ret\n' });
+    const { code, output } = await build(planFor(low('retro.json')));
+    assert.equal(code, 1);
+    assert.match(problemsIn(output, low(''))[0].message, /begins at \$1c10, but .* up to \$1c40/);
+    assert.ok(!fs.existsSync(low('a.prg')));
+
+    // A source for the 8502 is not ours, and one that writes its program itself stays as it is.
+    const other = project({ 'retro.json': { machine: 'c128', program: 'a.prg' }, 'a.asm': '* = $1c01\nloop: ldx #0\n jmp loop\n' });
+    assert.notEqual(planFor(other('retro.json'))?.assembler, 'sjasmplus');
+    const own = project({ 'retro.json': { machine: 'c128' }, 'a.asm': ' device noslot64k\n org $1c01\n dw 1\n ld a,1\n savebin "own.prg",$1c01,4\n' });
+    assert.equal(programFor(own('a.asm')), own('own.prg'));
+    assert.equal((await build(planFor(own('own.prg')))).code, 0);
+    assert.equal(fs.statSync(own('own.prg')).size, 4);
+  });
+
   await test('Only sources for a Z80 are ours, and a build of the user goes first', () => {
     const at = project({ 'c64.asm': '* = $1000\n rts\n', 'c64.sna': '' });
     assert.equal(programFor(at('c64.asm')), undefined);

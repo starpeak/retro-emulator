@@ -333,31 +333,33 @@ exports.run = async () => {
       await stop();
     });
 
-    await test('ZX Spectrum: F5 on the source builds it, breakpoint in the source, values, step', async () => {
-      const folder = path.join(demo, 'spectrum'); // only within the open folder something is built
+    for (const [name, machine, example, label] of [['ZX Spectrum', 'spectrum', 'spectrum/demo-asm', 'stripes'], ['Z80 of the C128', 'c128', 'c128/demo-z80', 'bars']]) await test(`${name}: F5 on the source builds it, breakpoint in the source, values, step`, async () => {
+      const folder = path.join(demo, machine); // only within the open folder something is built
       fs.mkdirSync(folder);
-      for (const name of ['demo.asm', 'retro.json']) fs.copyFileSync(path.join(examples, 'spectrum/demo-asm', name), path.join(folder, name));
+      for (const f of ['demo.asm', 'retro.json']) fs.copyFileSync(path.join(examples, example, f), path.join(folder, f));
       const file = vscode.Uri.file(path.join(folder, 'demo.asm'));
       const source = await vscode.workspace.openTextDocument(file);
       await show(file);
       await until('language Z80', () => vscode.window.activeTextEditor?.document.languageId === 'asmz80');
       const all = source.getText().split('\n');
-      const row = all.findIndex((l) => l.startsWith('stripes:')) + 1;
-      const inStripes = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(row, 0)));
+      const row = all.findIndex((l) => l.startsWith(`${label}:`)) + 1;
+      const atLabel = new vscode.SourceBreakpoint(new vscode.Location(file, new vscode.Position(row, 0)));
       events.length = 0;
-      vscode.debug.addBreakpoints([inStripes]);
+      vscode.debug.addBreakpoints([atLabel]);
       try {
-        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: 'Spectrum' }));
+        assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name }));
         assert.equal((await event('stopped', 20000)).reason, 'breakpoint');
         const [frame] = await top();
-        assert.deepEqual([frame.name, frame.line, frame.source.path], ['stripes', row + 1, file.fsPath]);
+        assert.deepEqual([frame.name, frame.line, frame.source.path], [label, row + 1, file.fsPath]);
+        const { variables } = await session().customRequest('variables', { variablesReference: 1 });
+        assert.deepEqual(variables.map((v) => v.name).slice(0, 4), ['PC', 'A', 'F', 'BC']);
         const inline = await vscode.commands.executeCommand('vscode.executeInlineValueProvider', file, new vscode.Range(0, 0, all.length - 1, 0), { frameId: frame.id, stoppedLocation: new vscode.Range(row, 0, row, 0) });
         assert.ok(inline.some((v) => v.range.start.line === row), 'value of [frame] in its line');
         await session().customRequest('next', { threadId: 1 });
         assert.equal((await event('stopped')).reason, 'step');
         assert.equal((await top())[0].line, row + 2);
       } finally {
-        vscode.debug.removeBreakpoints([inStripes]);
+        vscode.debug.removeBreakpoints([atLabel]);
         if (session()) await stop();
         fs.rmSync(folder, { recursive: true, force: true });
       }

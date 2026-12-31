@@ -64,18 +64,19 @@ index 7aec95a..aabf842 100644
              keyboard_parse_set_pos_row(RETROK_x,            2, 7, 8);   /*            X -> X            */
              keyboard_parse_set_pos_row(RETROK_c,            2, 4, 8);   /*            C -> C            */
 diff --git a/retrodep/snapshot_stream.c b/retrodep/snapshot_stream.c
-index a0b3325..2874706 100644
+index a0b3325..3da7cea 100644
 --- a/retrodep/snapshot_stream.c
 +++ b/retrodep/snapshot_stream.c
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
  #include "vice.h"
 +#if defined(__X128__)
 +#include "vdc/vdc-snapshot.h"
++#include "c128/z80.h"
 +#endif
  
  #include <stdio.h>
  #include <stdlib.h>
-@@ -1634,6 +1637,9 @@ int c64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int s
+@@ -1634,6 +1638,9 @@ int c64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int s
          || drive_snapshot_write_module(s, save_disks, save_roms) < 0
          || fsdrive_snapshot_write_module(s) < 0
          || vicii_snapshot_write_module(s) < 0
@@ -85,7 +86,7 @@ index a0b3325..2874706 100644
          || c64_glue_snapshot_write_module(s) < 0
          || event_snapshot_write_module(s, event_mode) < 0
          || memhacks_snapshot_write_modules(s) < 0
-@@ -1678,6 +1684,9 @@ int c64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+@@ -1678,6 +1685,9 @@ int c64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
          || drive_snapshot_read_module(s) < 0
          || fsdrive_snapshot_read_module(s) < 0
          || vicii_snapshot_read_module(s) < 0
@@ -95,7 +96,7 @@ index a0b3325..2874706 100644
          || c64_glue_snapshot_read_module(s) < 0
          || event_snapshot_read_module(s, event_mode) < 0
          || memhacks_snapshot_read_modules(s) < 0
-@@ -1746,6 +1755,9 @@ int c64dtv_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
+@@ -1746,6 +1756,9 @@ int c64dtv_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
          || drive_snapshot_write_module(s, save_disks, save_roms) < 0
          || fsdrive_snapshot_write_module(s) < 0
          || vicii_snapshot_write_module(s) < 0
@@ -105,7 +106,7 @@ index a0b3325..2874706 100644
          || event_snapshot_write_module(s, event_mode) < 0
          || keyboard_snapshot_write_module(s) < 0
          || joyport_snapshot_write_module(s, JOYPORT_1) < 0
-@@ -1790,6 +1802,9 @@ int c64dtv_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+@@ -1790,6 +1803,9 @@ int c64dtv_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
          || drive_snapshot_read_module(s) < 0
          || fsdrive_snapshot_read_module(s) < 0
          || vicii_snapshot_read_module(s) < 0
@@ -115,27 +116,29 @@ index a0b3325..2874706 100644
          || event_snapshot_read_module(s, event_mode) < 0
          || keyboard_snapshot_read_module(s) < 0
          || joyport_snapshot_read_module(s, JOYPORT_1) < 0
-@@ -1848,6 +1863,9 @@ int c128_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
+@@ -1848,6 +1864,10 @@ int c128_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
          || drive_snapshot_write_module(s, save_disks, save_roms) < 0
          || fsdrive_snapshot_write_module(s) < 0
          || vicii_snapshot_write_module(s) < 0
 +#if defined(__X128__)
 +        || vdc_snapshot_write_module(s) < 0
++        || z80_snapshot_write_module(s) < 0
 +#endif
          || event_snapshot_write_module(s, event_mode) < 0
          || tapeport_snapshot_write_module(s, save_disks) < 0
          || keyboard_snapshot_write_module(s) < 0
-@@ -1890,6 +1908,9 @@ int c128_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+@@ -1890,6 +1910,10 @@ int c128_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
          || drive_snapshot_read_module(s) < 0
          || fsdrive_snapshot_read_module(s) < 0
          || vicii_snapshot_read_module(s) < 0
 +#if defined(__X128__)
 +        || vdc_snapshot_read_module(s) < 0
++        || z80_snapshot_read_module(s) < 0
 +#endif
          || event_snapshot_read_module(s, event_mode) < 0
          || tapeport_snapshot_read_module(s) < 0
          || keyboard_snapshot_read_module(s) < 0
-@@ -2051,6 +2072,9 @@ int cbm2_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
+@@ -2051,6 +2075,9 @@ int cbm2_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, int
          || drive_snapshot_write_module(s, save_disks, save_roms) < 0
          || fsdrive_snapshot_write_module(s) < 0
          || vicii_snapshot_write_module(s) < 0
@@ -145,7 +148,7 @@ index a0b3325..2874706 100644
          || cbm2_c500_snapshot_write_module(s) < 0
          || event_snapshot_write_module(s, event_mode) < 0
          || tapeport_snapshot_write_module(s, save_disks) < 0
-@@ -2096,6 +2120,9 @@ int cbm2_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+@@ -2096,6 +2123,9 @@ int cbm2_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
          || drive_snapshot_read_module(s) < 0
          || fsdrive_snapshot_read_module(s) < 0
          || vicii_snapshot_read_module(s) < 0
@@ -155,7 +158,7 @@ index a0b3325..2874706 100644
          || cbm2_c500_snapshot_read_module(s) < 0
          || event_snapshot_read_module(s, event_mode) < 0
          || tapeport_snapshot_read_module(s) < 0
-@@ -2362,6 +2389,9 @@ int scpu64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
+@@ -2362,6 +2392,9 @@ int scpu64_snapshot_write_to_stream(snapshot_stream_t *stream, int save_roms, in
          || drive_snapshot_write_module(s, save_disks, save_roms) < 0
          || fsdrive_snapshot_write_module(s) < 0
          || vicii_snapshot_write_module(s) < 0
@@ -165,7 +168,7 @@ index a0b3325..2874706 100644
          || scpu64_glue_snapshot_write_module(s) < 0
          || event_snapshot_write_module(s, event_mode) < 0
          || keyboard_snapshot_write_module(s) < 0
-@@ -2404,6 +2434,9 @@ int scpu64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
+@@ -2404,6 +2437,9 @@ int scpu64_snapshot_read_from_stream(snapshot_stream_t *stream, int event_mode)
          || drive_snapshot_read_module(s) < 0
          || fsdrive_snapshot_read_module(s) < 0
          || vicii_snapshot_read_module(s) < 0
@@ -248,6 +251,52 @@ index d00e6ba..1b2fbe4 100644
      {
          opcode_t opcode;
  #if defined (DEBUG) || defined (FEATURE_CPUMEMHISTORY)
+diff --git a/vice/src/c128/c128cpu.c b/vice/src/c128/c128cpu.c
+index d18acb8..235146a 100644
+--- a/vice/src/c128/c128cpu.c
++++ b/vice/src/c128/c128cpu.c
+@@ -79,13 +79,34 @@ CLOCK c128cpu_memory_refresh_clk;
+ 
+ #define PAGE_ONE mem_page_one
+ 
+-#define DMA_FUNC z80_mainloop(CPU_INT_STATUS, ALARM_CONTEXT)
+-
+-#define DMA_ON_RESET                   \
+-    EXPORT_REGISTERS();                \
+-    DMA_FUNC;                          \
+-    interrupt_ack_dma(CPU_INT_STATUS); \
+-    IMPORT_REGISTERS();
++/* The Z80 goes on with the next calls of maincpu_mainloop(), see below. */
++#define DMA_FUNC  \
++    z80_begin(0); \
++    return
++
++#define DMA_ON_RESET    \
++    EXPORT_REGISTERS(); \
++    z80_begin(1);       \
++    return
++
++/* A snapshot was loaded in which the Z80 runs. */
++#define FRONTEND_OTHER_ACTIVE z80_active
++
++#define CHECK_AND_RUN_ALTERNATE_CPU                                    \
++    if (z80_active) {                                                  \
++        const int state = z80_run(CPU_INT_STATUS, ALARM_CONTEXT);      \
++        if (state == Z80_GOES_ON) {                                    \
++            CPU_INT_STATUS->num_dma_per_opcode = 0;                    \
++            return;                                                    \
++        }                                                              \
++        if (state != Z80_REPLACED) {                                   \
++            interrupt_ack_dma(CPU_INT_STATUS);                         \
++        }                                                              \
++        IMPORT_REGISTERS();                                            \
++        if (state == Z80_DONE_RESET) {                                 \
++            JUMP(LOAD_ADDR(0xfffc));                                   \
++        }                                                              \
++    }
+ 
+ inline static void c128cpu_clock_add(CLOCK *clock, int amount)
+ {
 diff --git a/vice/src/c128/c128mmu.c b/vice/src/c128/c128mmu.c
 index 833c0ce..2c993d2 100644
 --- a/vice/src/c128/c128mmu.c
@@ -264,6 +313,201 @@ index 833c0ce..2c993d2 100644
  #endif
      return 0;
  }
+diff --git a/vice/src/c128/z80.c b/vice/src/c128/z80.c
+index 5a73cff..b433280 100644
+--- a/vice/src/c128/z80.c
++++ b/vice/src/c128/z80.c
+@@ -36,6 +36,7 @@
+ #include "log.h"
+ #include "maincpu.h"
+ #include "monitor.h"
++#include "snapshot.h"
+ #include "types.h"
+ #include "z80.h"
+ #include "z80mem.h"
+@@ -46,6 +47,8 @@
+ #define CLK maincpu_clk
+ 
+ static int dma_request = 0;
++int z80_active = 0;
++static int z80_after_reset = 0;
+ 
+ static uint8_t *z80_bank_base;
+ static int z80_bank_limit;
+@@ -59,6 +62,7 @@ void z80_trigger_dma(void)
+ 
+ void z80_reset(void)
+ {
++    z80_after_reset = 1; /* once it is done, the 8502 begins at its vector */
+     z80core_reset();
+ }
+ 
+@@ -86,9 +90,35 @@ inline static int z80mem_read_limit(int addr)
+         reg_wz = addr;                                  \
+     } while (0)
+ 
+-#define LOAD(addr) ((uint32_t)(*_z80mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr)))
++/* Frontend debugger, see wasm/frontend/vice_debug.c */
++extern int frontend_debug_active;
++extern int frontend_debug_halted;
++extern int frontend_debug_import;
++extern int frontend_debug_watching;
++extern int frontend_debug_hook(unsigned int pc);
++extern void frontend_debug_access(unsigned int addr, int write, uint8_t value);
+ 
+-#define STORE(addr, value) (*_z80mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), (uint8_t)(value))
++inline static uint32_t z80_load(unsigned int addr)
++{
++    uint8_t value = (*_z80mem_read_tab_ptr[(addr >> 8) & 0xff])((uint16_t)addr);
++
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 0, value);
++    }
++    return value;
++}
++
++inline static void z80_store(unsigned int addr, uint8_t value)
++{
++    if (frontend_debug_watching) {
++        frontend_debug_access(addr, 1, value);
++    }
++    (*_z80mem_write_tab_ptr[(addr >> 8) & 0xff])((uint16_t)addr, value);
++}
++
++#define LOAD(addr) z80_load(addr)
++
++#define STORE(addr, value) z80_store((addr), (uint8_t)(value))
+ 
+ /* undefine IN and OUT first for platforms that have them already defined as something else */
+ #undef IN
+@@ -146,17 +176,95 @@ void z80_resync_limits(void)
+     z80_bank_limit = z80mem_read_limit(z80_reg_pc);
+ }
+ 
+-void z80_mainloop(interrupt_cpu_status_t *cpu_int_status, alarm_context_t *cpu_alarm_context)
++static void z80_full_cycle(void)
+ {
+-    /* Ensure Z80 starts on a full 1MHz cycle */
+     if (z80_half_cycle) {
+         CLK++;
+         z80_half_cycle = 0;
+     }
++}
++
++void z80_begin(int after_reset)
++{
++    z80_full_cycle();
++    z80_active = 1;
++    z80_after_reset = after_reset;
++    dma_request = 0;
++}
++
++int z80_run(interrupt_cpu_status_t *cpu_int_status, alarm_context_t *cpu_alarm_context)
++{
+     z80_maincpu_loop(cpu_int_status, cpu_alarm_context);
+-    /* Ensure Z80 ends on a full 1MHz cycle */
+-    if (z80_half_cycle) {
+-        CLK++;
+-        z80_half_cycle = 0;
++    if (!z80_active) {
++        return Z80_REPLACED; /* by a snapshot that was taken while the 8502 was running */
++    }
++    if (!dma_request) {
++        return Z80_GOES_ON;
++    }
++    z80_full_cycle();
++    z80_active = 0;
++    return z80_after_reset ? Z80_DONE_RESET : Z80_DONE;
++}
++
++void z80_get_modes(int *im, int *iff)
++{
++    *im = im_mode;
++    *iff = iff1;
++}
++
++void z80_set_modes(int im, int iff)
++{
++    im_mode = (uint8_t)(im & 3);
++    iff1 = iff1_1 = iff1_2 = iff2 = iff2_1 = iff2_2 = iff != 0;
++}
++
++#define SNAP_MODULE "Z80CPU"
++
++int z80_snapshot_write_module(snapshot_t *s)
++{
++    snapshot_module_t *m = snapshot_module_create(s, SNAP_MODULE, 1, 0);
++
++    if (m == NULL) {
++        return -1;
++    }
++    if (SMW_B(m, (uint8_t)z80_active) < 0
++        || SMW_B(m, (uint8_t)z80_after_reset) < 0
++        || SMW_B(m, (uint8_t)z80_half_cycle) < 0
++        || SMW_BA(m, (uint8_t *)&z80_regs, sizeof(z80_regs)) < 0
++        || SMW_W(m, reg_wz) < 0
++        || SMW_B(m, im_mode) < 0
++        || SMW_B(m, iff1) < 0 || SMW_B(m, iff1_1) < 0 || SMW_B(m, iff1_2) < 0
++        || SMW_B(m, iff2) < 0 || SMW_B(m, iff2_1) < 0 || SMW_B(m, iff2_2) < 0
++        || SMW_B(m, halt) < 0) {
++        snapshot_module_close(m);
++        return -1;
++    }
++    return snapshot_module_close(m);
++}
++
++int z80_snapshot_read_module(snapshot_t *s)
++{
++    uint8_t major, minor, active, after_reset, half_cycle;
++    snapshot_module_t *m = snapshot_module_open(s, SNAP_MODULE, &major, &minor);
++
++    if (m == NULL) {
++        return -1;
++    }
++    if (SMR_B(m, &active) < 0
++        || SMR_B(m, &after_reset) < 0
++        || SMR_B(m, &half_cycle) < 0
++        || SMR_BA(m, (uint8_t *)&z80_regs, sizeof(z80_regs)) < 0
++        || SMR_W(m, &reg_wz) < 0
++        || SMR_B(m, &im_mode) < 0
++        || SMR_B(m, &iff1) < 0 || SMR_B(m, &iff1_1) < 0 || SMR_B(m, &iff1_2) < 0
++        || SMR_B(m, &iff2) < 0 || SMR_B(m, &iff2_1) < 0 || SMR_B(m, &iff2_2) < 0
++        || SMR_B(m, &halt) < 0) {
++        snapshot_module_close(m);
++        return -1;
+     }
++    z80_active = active;
++    z80_after_reset = after_reset;
++    z80_half_cycle = half_cycle;
++    dma_request = 0;
++    return snapshot_module_close(m);
+ }
+diff --git a/vice/src/c128/z80.h b/vice/src/c128/z80.h
+index 59e9b35..ba9a77f 100644
+--- a/vice/src/c128/z80.h
++++ b/vice/src/c128/z80.h
+@@ -39,9 +39,20 @@ struct alarm_context_s;
+ 
+ void z80_resync_limits(void);
+ void z80_reset(void);
+-void z80_mainloop(struct interrupt_cpu_status_s *cpu_int_status, struct alarm_context_s *cpu_alarm_context);
+ void z80_trigger_dma(void);
+ 
++/* Frontend: the Z80 runs one instruction per maincpu_mainloop(), like the 8502. Otherwise a program that stays in the Z80
++   would never give the control back. */
++struct snapshot_s;
++extern int z80_active;
++enum { Z80_GOES_ON, Z80_DONE, Z80_DONE_RESET, Z80_REPLACED };
++void z80_begin(int after_reset);
++int z80_run(struct interrupt_cpu_status_s *cpu_int_status, struct alarm_context_s *cpu_alarm_context);
++void z80_get_modes(int *im, int *iff);
++void z80_set_modes(int im, int iff);
++int z80_snapshot_write_module(struct snapshot_s *s);
++int z80_snapshot_read_module(struct snapshot_s *s);
++
+ #ifdef Z80_4MHZ
+ void z80_clock_stretch(void);
+ #endif
 diff --git a/vice/src/crtc/crtc-snapshot.c b/vice/src/crtc/crtc-snapshot.c
 index 846738e..75cc22d 100644
 --- a/vice/src/crtc/crtc-snapshot.c
@@ -383,7 +627,7 @@ index 99360d7..1476ed9 100644
  {
  #define ORIGIN_MEMSPACE (e_comp_space)
 diff --git a/vice/src/maincpu.c b/vice/src/maincpu.c
-index 14cf0b1..6ceeb5a 100644
+index 14cf0b1..23d86b0 100644
 --- a/vice/src/maincpu.c
 +++ b/vice/src/maincpu.c
 @@ -141,24 +141,51 @@ log_t maincpu_log = LOG_DEFAULT;
@@ -442,7 +686,7 @@ index 14cf0b1..6ceeb5a 100644
  #endif
  
  #define LOAD_ADDR(addr) \
-@@ -524,6 +551,24 @@ void maincpu_resync_limits(void)
+@@ -524,6 +551,30 @@ void maincpu_resync_limits(void)
  }
  
  #ifdef __LIBRETRO__
@@ -450,8 +694,14 @@ index 14cf0b1..6ceeb5a 100644
 +extern int frontend_debug_active;
 +extern int frontend_debug_import;
 +extern int frontend_debug_hook(unsigned int pc);
++#ifndef FRONTEND_OTHER_ACTIVE
++#define FRONTEND_OTHER_ACTIVE 0
++#endif
 +#define FRONTEND_DEBUG_HOOK()                   \
 +    do {                                        \
++        if (FRONTEND_OTHER_ACTIVE) {            \
++            return;                             \
++        }                                       \
 +        if (frontend_debug_active) {            \
 +            if (frontend_debug_import) {        \
 +                frontend_debug_import = 0;      \
@@ -828,3 +1078,40 @@ index 2bba27a..3a66091 100644
              }
          }
      } else {
+diff --git a/vice/src/z80core.c b/vice/src/z80core.c
+index 722b9d1..5e9c4f1 100644
+--- a/vice/src/z80core.c
++++ b/vice/src/z80core.c
+@@ -4029,8 +4029,7 @@ static void z80_maincpu_loop(interrupt_cpu_status_t *cpu_int_status, alarm_conte
+     opcode_t opcode;
+ 
+     import_registers();
+-
+-    Z80_SET_DMA_REQUEST(0)
++    frontend_debug_import = 0;
+ 
+     do {
+         while (CLK >= alarm_context_next_pending_clk(cpu_alarm_context)) {
+@@ -4048,6 +4047,13 @@ static void z80_maincpu_loop(interrupt_cpu_status_t *cpu_int_status, alarm_conte
+             }
+         }
+ 
++        if (!z80_active) {
++            return; /* a snapshot was loaded, its registers are in z80_regs already */
++        }
++        if (frontend_debug_active && (halt ? frontend_debug_halted : frontend_debug_hook(z80_reg_pc))) {
++            break;
++        }
++
+         /* delay IFFs 2 instructions */
+         iff1 = iff1_1;
+         iff2 = iff2_1;
+@@ -5026,7 +5032,7 @@ fetchmore:
+             archdep_vice_exit(1);
+         }
+ 
+-    } while (Z80_LOOP_COND);
++    } while (0); /* one instruction, see z80_run() */
+ 
+     export_registers();
+ }

@@ -11,7 +11,7 @@ import { ACCESS_NAMES, parseConditions, type ConditionInput } from '../debug/con
 import { programEntry } from '../debug/DebugSession';
 import { basicProgram, BasicTable, conditionsFromBasic } from '../debug/basicProgram';
 import type { MemoryAccess } from '../core/EmulatorCore';
-import type { Cpu } from '../debug/cpu';
+import { cpuOf, type Cpu } from '../debug/cpu';
 import { Inspector, type Breakpoints } from '../debug/Inspector';
 import type { BreakpointSpec, DataAccess, DataBreakpointSpec, DebugRequest, DebugState, DisassembledCode, Entries, StepMode, StopCause } from '../debug/protocol';
 import { evaluateExpression, parseExpression, type Expr } from '../debug/expression';
@@ -59,7 +59,7 @@ export class Machine extends Inspector {
 
   private constructor(readonly core: LibretroCore) {
     super();
-    this.symbols = new SymbolTable([], [], { cpu: core.cpu });
+    this.symbols = new SymbolTable([], [], { cpu: cpuOf(core.computer.machine) });
   }
 
   get computer(): Computer { return this.core.computer; }
@@ -92,7 +92,7 @@ export class Machine extends Inspector {
     let entry: number | undefined;
     if (opts.entry) {
       if (!core.canDebug && opts.entry !== 'try') throw new Error(t('There is no debugger for the {0} yet.', machineName(computer)));
-      entry = basic ? basic.basic.first : core.canDebug ? programStart : undefined;
+      entry = basic ? basic.basic.first : core.canDebug ? m.symbols.entry(cpuOf(computer.machine), programStart) : undefined;
       if (entry === undefined && opts.entry !== 'try' && !parts.length) throw new Error('No program start found: stop_at_entry needs a PRG with a SYS line or machine code, on the Amiga an executable or a disk with a file for the debugger.');
     }
     m.controller.setCore(core);

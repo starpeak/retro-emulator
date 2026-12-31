@@ -5,7 +5,7 @@
 import { blitFrom, type Blit } from './blit';
 import { t } from '../../l10n';
 import { MACHINES, machineName, type Computer, type VideoChip } from './machines';
-import { cpuOf, type Cpu, type Size } from '../../debug/cpu';
+import { cpuOf, Z80, type Cpu, type Size } from '../../debug/cpu';
 import type { Signature } from '../../debug/protocol';
 import type { EmulatorCore, MemoryAccess, MemoryBank, Registers, RomKind, StopReason, WatchRange } from '../EmulatorCore';
 
@@ -54,6 +54,7 @@ export interface CoreModule {
   _frontend_debug_poke?(bank: number, addr: number, len: number, data: number): void;
   _frontend_autostart_busy?(): number;
   _frontend_columns?(columns: number): number;
+  _frontend_debug_z80?(): number;
   _frontend_picture?(columns: number, out: number): void;
   [name: `_retro_${string}`]: (...args: number[]) => number;
 }
@@ -175,8 +176,6 @@ export class LibretroCore implements EmulatorCore {
   private readonly fire: number;
   readonly av: AvInfo;
   readonly computer: Computer;
-  readonly cpu: Cpu;
-  private readonly registers: string[];
   /** Watched addresses of VICE: 1 read, 2 write. */
   private watched = new Map<number, number>();
   private sectionCount = 0;
@@ -190,8 +189,6 @@ export class LibretroCore implements EmulatorCore {
   private constructor(private readonly M: CoreModule, opts: LibretroOptions) {
     const { FS } = M;
     this.computer = opts.computer ?? { machine: 'c64' };
-    this.cpu = cpuOf(this.computer.machine);
-    this.registers = REGISTERS[this.cpu.name];
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
     this.fire = opts.fire ?? JOY.B;
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
@@ -477,16 +474,21 @@ export class LibretroCore implements EmulatorCore {
     }
   }
 
+  /** The one that runs: the C128 switches between two of them. */
+  get cpu(): Cpu { return this.M._frontend_debug_z80?.() ? Z80 : cpuOf(this.computer.machine); }
+  private get registers(): string[] { return REGISTERS[this.cpu.name]; }
+
   /** Those that can be written are in {@link Cpu.registers}; plus rasterLine, rasterCycle and on the Amiga vbr. */
   readRegisters(): Registers {
     const { M } = this;
     const read = this.debug('_frontend_debug_registers');
     this.halt();
-    const ptr = M._malloc(this.registers.length * 4);
+    const { registers } = this;
+    const ptr = M._malloc(registers.length * 4);
     try {
       read(ptr);
       const regs: Registers = { pc: 0 };
-      this.registers.forEach((name, i) => { regs[name] = M.getValue(ptr + i * 4, 'i32') >>> 0; });
+      registers.forEach((name, i) => { regs[name] = M.getValue(ptr + i * 4, 'i32') >>> 0; });
       regs.sp ??= regs.a7;
       return regs;
     } finally {
@@ -495,6 +497,7 @@ export class LibretroCore implements EmulatorCore {
   }
 
   writeRegister(name: string, value: number): void {
+    this.halt(); // which CPU it is can change until then
     const index = this.registers.indexOf(name === 'sp' && this.cpu.bigEndian ? 'a7' : name);
     if (index < 0 || !(name in this.cpu.registers)) throw new Error(t('Register {0} cannot be written.', name));
     this.debug('_frontend_debug_set_register')(index, value);

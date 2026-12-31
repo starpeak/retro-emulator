@@ -1,0 +1,36 @@
+// Tests for the demo on the Z80 of the C128 (retro.json).
+program demo.prg
+
+test "clear leaves spaces in white, and only there"
+  set [$3000] = 7
+  call clear
+  expect [$2c00] == 32
+  expect [$2fe7] == 32
+  expect [$3000] == 7
+
+test "a character of the title arrives as screen code"
+  run to main
+  expect [$2c59] == 18              // R
+
+test "the scroller starts over at the end of the text"
+  run to main
+  set [shift] = 0
+  set w[position] = tune - 2        // the last character
+  call scroll
+  expect [shift] == 7
+  expect w[position] == message
+
+test "the tune plays its next note every eight frames"
+  run to main
+  set [frame] = 8
+  set [note] = 31
+  call music
+  expect [note] == 0
+  call silence
+
+test "nothing takes longer than a frame"
+  run to main
+  set [frame] = 0
+  run 100 frames
+  expect [frame] >= 99
+  expect [frame] <= 101

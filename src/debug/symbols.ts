@@ -42,6 +42,7 @@ export interface Section {
 interface Extras {
   cpu?: Cpu;
   constants?: ReadonlyMap<string, number>;
+  start?: number;
   /** what a label stands for: 0 code, otherwise the bytes of one item of data */
   sizes?: ReadonlyMap<string, Size | 0>;
 }
@@ -58,6 +59,8 @@ export class SymbolTable {
   readonly cpu: Cpu;
   private readonly sizes: ReadonlyMap<string, Size | 0>;
   private readonly starts: number[];
+  /** Where a program for the Z80 begins. */
+  readonly start: number | undefined;
   private areas: [number, number][] | undefined;
   private readonly byAddr = new Map<number, string>();
   private sorted: [number, string][] = [];
@@ -66,6 +69,7 @@ export class SymbolTable {
 
   constructor(labels: Iterable<[string, number]> = [], readonly ranges: LineRange[] = [], extras: Extras = {}) {
     this.cpu = extras.cpu ?? MOS6502;
+    this.start = extras.start;
     this.constants = extras.constants ?? new Map();
     this.sizes = extras.sizes ?? new Map();
     this.starts = [...new Set(ranges.map((r) => r.start))].sort((a, b) => a - b);
@@ -102,6 +106,9 @@ export class SymbolTable {
 
   /** Where the source begins if that is not where the program begins: main() behind the startup code of C. */
   get main(): number | undefined { return undefined; }
+
+  /** Where to stop at the beginning: the 8502 of the C128 starts programs for its Z80. */
+  entry(cpu: Cpu, start: number | undefined): number | undefined { return start === undefined || this.cpu === cpu ? start : this.start ?? start; }
 
   /** Functions with their variables, for programs in C. */
   get program(): Program | undefined { return undefined; }
@@ -355,7 +362,8 @@ function parseSld(text: string, resolve: (name: string) => string): SymbolTable 
   // It does not say how long an instruction is: at most four bytes, up to the next one or a label.
   const starts = [...new Set([...code.keys(), ...labels.map(([, addr]) => addr)])].sort((a, b) => a - b);
   starts.forEach((start, i) => { const range = code.get(start); if (range) range.end = Math.min(start + 3, (starts[i + 1] ?? Infinity) - 1); });
-  return new SymbolTable(labels, [...code.values()], { cpu: Z80, constants });
+  const start = labels.find(([name]) => /^(?:start|main)$/i.test(name))?.[1] ?? [...code.keys()].sort((a, b) => a - b)[0];
+  return new SymbolTable(labels, [...code.values()], { cpu: Z80, constants, start });
 }
 
 const FORMAT_68000 = 'retro-emulator 68000';

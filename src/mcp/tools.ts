@@ -581,7 +581,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     set_register: {
       description: 'Changes a CPU register.',
-      properties: { name: { type: 'string', enum: [...new Set([MOS6502, M68000, Z80].flatMap((c) => Object.keys(c.registers)))], description: '6502: pc, a, x, y, sp, p; Amiga: d0 to d7, a0 to a7, pc, sr, usp, ssp; Spectrum: pc, a, f, b, c, d, e, h, l, af, bc, de, hl, ix, iy, sp, the second set af\', bc\', de\', hl\', i, r, im, iff' }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
+      properties: { name: { type: 'string', enum: [...new Set([MOS6502, M68000, Z80].flatMap((c) => Object.keys(c.registers)))], description: '6502: pc, a, x, y, sp, p; Amiga: d0 to d7, a0 to a7, pc, sr, usp, ssp; Z80 (Spectrum, C128 while it runs): pc, a, f, b, c, d, e, h, l, af, bc, de, hl, ix, iy, sp, the second set af\', bc\', de\', hl\', i, r, im, iff' }, value: { type: 'string', description: 'number or expression, e.g. $1000 or start' } },
       required: ['name', 'value'],
       async run(a) {
         const size = m().cpu.registers[a.name];

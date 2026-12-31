@@ -41,7 +41,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
 - C128: both video chips always run; the toolbar shows the picture of the VIC-II (40 columns), the VDC (80 columns)
-  or both at the same time. Not covered: the Z80, so no debugging in CP/M.
+  or both at the same time. The debugger follows the CPU that runs, 8502 or Z80, see [below](#z80-of-the-c128).
 - PET: no joystick, because it has no port for one; no SuperPET (6809).
 - Toolbar: pause, reset, sound, speed (50 %, 100 %, 200 %, maximum), joystick, drive LED, fullscreen.
 - Fullscreen: button, double click on the picture or Cmd+Enter (Ctrl+Enter). It uses the zen mode of
@@ -390,6 +390,19 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   begins at the label `start` or `main`, otherwise at the first `ORG`, and becomes a snapshot, or a tape if the `program` of the `retro.json` ends in `.tap`.
   A source with `SAVESNA` or `SAVETAP` decides that itself. In the 128K, breakpoints do not tell RAM pages at the same address apart.
 
+## Z80 of the C128
+
+F5 on an assembler source for the Z80 builds and debugs it on the C128, too, if the `retro.json` next to it says `"machine": "c128"`. It is
+taken for one if it uses instructions such as `ld a,1`, `djnz`, `ldir` or `exx`; others are for the 8502.
+
+- **Program:** a PRG for `RUN`. We add the BASIC line and the part for the 8502 that starts the Z80 at the label `start` or `main`, otherwise at
+  the first instruction. Up to $1C3F the memory belongs to them; without `ORG` the source begins at $1C40. A source with `SAVEBIN "….prg"` writes
+  its program itself.
+- **Memory:** RAM bank 0 and the chips. The chips are ports: `out (c),a` with the address in `bc`. Below $1000 the Z80 sees its own ROM, so the screen
+  at $0400 is out of reach; the example has one at $2C00.
+- **Back to BASIC:** `ld bc,$d505`, `ld a,$b1`, `out (c),a`. The next `SYS 7181` lets the Z80 go on behind that.
+- **Debugger:** registers, call stack, steps and disassembly are those of the CPU that runs at that moment. Breakpoints are addresses and hold for both.
+
 ## Examples
 
 To try one, open its source file and press F5; the first time that builds the program:
@@ -399,6 +412,7 @@ To try one, open its source file and press F5; the first time that builds the pr
 | [examples/c64/demo-asm](examples/c64/demo-asm/demo.asm) | sprites, raster bars, scroller, music; with tests |
 | [examples/c64/demo-bas](examples/c64/demo-bas/demo.bas) | BASIC V2: sprites, music, joystick |
 | [examples/c128/demo-asm](examples/c128/demo-asm/demo.asm) | two pictures at once: raster bars and sprites by the VIC-II, plasma and scroller by the VDC; RAM bank 1, 2 MHz in the border |
+| [examples/c128/demo-z80](examples/c128/demo-z80/demo.asm) | the other CPU of the C128: colour bars, fine scroller and a tune by the Z80; the space bar goes back to BASIC; with tests |
 | [examples/vic20/demo-asm](examples/vic20/demo-asm/demo.asm) | unexpanded VIC-20: raster bars exact to the cycle, scroller with single pixels, four voices; with tests |
 | [examples/vic20/demo-bas](examples/vic20/demo-bas/demo.bas) | a ball that paints, steered by joystick |
 | [examples/plus4/demo-asm](examples/plus4/demo-asm/demo.asm) | plasma in all 121 colours, fine scroller, music; also runs on the C16; with tests |

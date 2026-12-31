@@ -3,7 +3,7 @@
 import { t } from '../l10n';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
 import type { MemoryAccess, Registers } from '../core/EmulatorCore';
-import { sized } from './cpu';
+import { sized, Z80 } from './cpu';
 import { evaluateExpression, type Expr } from './expression';
 import { Script, type ScriptFailure, type ScriptStep } from '../test/script';
 import { basicPlaces, digits, isReady, located, markOf, NOWHERE, numberIn, statementAt, unlocated } from './interpreter';
@@ -623,7 +623,7 @@ export class DebugController {
     const line = this.failedLine ?? this.script?.line;
     const registers = core.readRegisters();
     return {
-      registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips, basic: this.basic && !isReady(core, this.basic.interpreter, registers.sp) ? basicPlaces(core, this.basic, this.basicSp) : undefined,
+      registers, cycles: core.cycles(), calls: core.cpu.calls(core, registers), chips: core.chips, basic: this.basic && core.cpu !== Z80 && !isReady(core, this.basic.interpreter, registers.sp) ? basicPlaces(core, this.basic, this.basicSp) : undefined,
       ...(line !== undefined && { test: { line, before: this.failedLine !== undefined || this.script!.isParked, callSp: this.script?.callSp, callDepth: this.script?.callDepth } }),
     };
   }

@@ -313,7 +313,8 @@ export const M68000: Cpu = {
   },
 };
 
-export const cpuOf = (machine: MachineKind): Cpu => (machine === 'amiga' ? M68000 : machine === 'spectrum' ? Z80 : MOS6502);
+/** registers: of the CPU that runs, because the C128 has two. */
+export const cpuOf = (machine: MachineKind, registers?: Registers): Cpu => (machine === 'amiga' ? M68000 : machine === 'spectrum' || (registers && 'af' in registers) ? Z80 : MOS6502);
 
 /** The number that these bytes stand for. */
 export function numberFrom(cpu: Cpu, bytes: ArrayLike<number>): number {

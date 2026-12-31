@@ -3,6 +3,8 @@
 ## 0.0.5
 
 - ZX Spectrum: F5 on an assembler source builds and debugs it, with breakpoints, steps and values in the source. The assembler (sjasmplus) comes with the extension. With an example and tests.
+- C128: programs for its Z80, too. F5 builds them with the same assembler, and the debugger follows the CPU that runs, 8502 or Z80. With an example and tests.
+- Fixed: a C128 program that stayed in the Z80 froze the emulator.
 
 ## 0.0.4
 
