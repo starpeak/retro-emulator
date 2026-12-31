@@ -3,6 +3,7 @@ name: Tests
 on:
   push:
   workflow_dispatch:
+  workflow_call: # by the release
 
 permissions:
   contents: read

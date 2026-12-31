@@ -1,0 +1,81 @@
+# Publishes a version: tests, then the packs and the extension on the Marketplace, then the release on GitHub.
+# Only by hand, on main: gh workflow run release.yml -f version=x.y.z. Can be repeated after a failure, what is published already is skipped.
+# There is no token: the Marketplace trusts this file in the environment "marketplace" (Trusted Publishing, set up there for the publisher).
+name: Release
+run-name: Release ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, as in package.json
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          test "$(jq -r .version package.json)" = "$VERSION"
+          awk -v heading="## $VERSION" '/^## /{ found = $0 == heading; next } found' CHANGELOG.md > notes.md
+          grep -q '^- ' notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  tests:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/tests.yml
+
+  marketplace:
+    name: Marketplace
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: marketplace
+    permissions:
+      id-token: write # only here, and no code of the repository runs in this job
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: packages
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The packs first, so that the extension finds them
+        run: |
+          for file in packages/retro-emulator-[a-z]*-"$VERSION".vsix packages/retro-emulator-"$VERSION".vsix; do
+            npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath "$file"
+          done
+
+  github:
+    name: Release on GitHub
+    needs: marketplace
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+      - run: gh release view "v$VERSION" || gh release create "v$VERSION" packages/*.vsix --target "$GITHUB_SHA" --title "Retro Emulator $VERSION" --notes-file notes.md
