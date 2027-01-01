@@ -14,11 +14,11 @@
     "keywords": ["amiga", "68000"]
   },
   "atari": {
-    "what": "Atari 400, 800, XL and XE",
-    "emulator": "Atari800",
-    "roms": "They start with the free AltirraOS and Altirra BASIC, or with the original ROMs.",
-    "license": "GPL-2.0-or-later",
-    "keywords": ["atari", "6502"]
+    "what": "Atari 400, 800, XL and XE and the consoles 2600, 5200 and 7800",
+    "emulator": "Atari800, Stella and ProSystem",
+    "roms": "The computers start with the free AltirraOS and Altirra BASIC, or with the original ROMs. The consoles need none, only a cartridge.",
+    "license": "GPL-2.0-only",
+    "keywords": ["atari", "6502", "atari 2600", "atari 7800"]
   },
   "sinclair": {
     "what": "ZX Spectrum 16K, 48K, 128K, +2, +2A and +3",

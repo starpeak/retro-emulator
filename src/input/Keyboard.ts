@@ -23,6 +23,8 @@ interface Layout {
   chars: Map<string, Target>;
   /** host keys that mean another key than the one in their place; null: there is no such key */
   keys: Record<string, number | Target | null>;
+  /** there are no others */
+  only?: true;
 }
 
 function layout(keys: Layout['keys'], ...groups: [chars: string, codes: number[], shift: boolean | null][]): Layout {
@@ -86,6 +88,16 @@ const ATARI = layout({ Escape: ESC, Tab: TAB, Delete: 127, ControlLeft: CTRL_LEF
   ['+-*=<>[]\\_;,./', [43, 45, 42, 61, 60, 62, 91, 93, 92, 95, 59, 44, 46, 47], false],
   [':?|^', [59, 47, 92, 42], true]);
 
+/** Atari 5200, the keys of its controllers: digits, * and #, F4 START, P, F2 or Pause PAUSE, R or F5 RESET. */
+const ATARI_5200: Layout = {
+  ...layout({ F4: 285, F2: 112, Pause: 112, F5: 114 }, ['0123456789*#', [...DIGITS, 42, 35], false], ['pPrR', [112, 112, 114, 114], false]),
+  only: true,
+};
+ATARI_5200.chars.delete(' ');
+
+/** Atari 2600 and 7800, the switches: F2 or Pause PAUSE (7800), F3 SELECT, F4 or F5 RESET, F6 colour or black and white (2600), F7 and F8 difficulty. */
+const SWITCHED: Layout = { chars: new Map(), keys: { F2: 283, Pause: 283, F3: 284, F4: 286, F5: 286, F6: 287, F7: 288, F8: 289 }, only: true };
+
 /** ZX Spectrum: Ctrl is Symbol Shift, Esc and End are BREAK, Tab the extended mode. */
 const SPECTRUM: Layout = layout({
   ControlLeft: CTRL_RIGHT, ControlRight: CTRL_RIGHT, Tab: TAB, Escape: { k: 32, shift: true }, End: { k: 32, shift: true },
@@ -101,6 +113,8 @@ function layoutOf(computer: Computer): Layout {
   switch (computer.machine) {
     case 'amiga': return AMIGA;
     case 'atari': return ATARI;
+    case 'atari5200': return ATARI_5200;
+    case 'atari2600': case 'atari7800': return SWITCHED;
     case 'spectrum': return SPECTRUM;
     case 'c16': case 'c116': case 'plus4': return TED;
     case 'pet': return /^8|B$/.test(modelOf(computer)!) ? PET_BUSINESS : PET_GRAPHICS;
@@ -115,9 +129,10 @@ export interface KeyInput {
   altKey?: boolean;
 }
 
-function translate(e: KeyInput, { chars, keys }: Layout): Target | null {
+function translate(e: KeyInput, { chars, keys, only }: Layout): Target | null {
   const char = chars.get(e.key);
   if (char) return char;
+  if (only) { const k = keys[e.code]; return typeof k === 'number' ? { k, shift: false } : k ?? null; }
   if (/^[a-z]$/i.test(e.key)) return { k: e.key.toLowerCase().charCodeAt(0), shift: null };
   // On German keyboards ^ is a dead key and reports no character.
   if (e.key === 'Dead') return /^(Backquote|IntlBackslash)$/.test(e.code) && !e.altKey ? chars.get('^')! : null;

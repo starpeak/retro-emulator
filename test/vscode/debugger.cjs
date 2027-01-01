@@ -365,7 +365,7 @@ exports.run = async () => {
       }
     });
 
-    await test('VIC-20, Plus/4, PET and Atari through retro.json, then BASIC of a chosen computer', async () => {
+    await test('VIC-20, Plus/4, PET, Atari and its consoles through retro.json, then BASIC of a chosen computer', async () => {
       const { EmulatorPanel } = built('panel/EmulatorPanel');
       /** The display list of the running demo: a document that follows the debugger, with a breakpoint in it. */
       const displayList = async () => {
@@ -395,7 +395,7 @@ exports.run = async () => {
         // Not the active editor: that can be the emulator.
         await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((x) => x.input?.uri?.toString() === list.uri.toString()));
       };
-      for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC'], ['atari', 'ANTIC/GTIA']]) {
+      for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC'], ['atari', 'ANTIC/GTIA'], ['atari2600', 'TIA'], ['atari5200', 'ANTIC/GTIA'], ['atari7800', 'MARIA']]) {
         events.length = 0;
         const folder = path.join(examples, machine, 'demo-asm');
         assert.ok(await vscode.debug.startDebugging(undefined, { type: 'c64', request: 'launch', name: machine, program: path.join(folder, 'retro.json'), stopOnEntry: true }));

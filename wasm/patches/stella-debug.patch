@@ -1,0 +1,207 @@
+diff --git a/libretro.cxx b/libretro.cxx
+index c1eebc5..fbb4f0e 100644
+--- a/libretro.cxx
++++ b/libretro.cxx
+@@ -1564,6 +1564,11 @@ bool retro_load_game(const struct retro_game_info *info)
+    Properties props;
+    osystem.propSet().getMD5(cartMD5, props);
+ 
++   /* The adapter of Retro Emulator can choose the television standard instead of what the program looks like. */
++   struct retro_variable video = { "frontend_video", NULL };
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value)
++      props.set(Display_Format, video.value);
++
+    // Load the cart
+    string cartType = props.get(Cartridge_Type);
+    string cartId;//, romType("AUTO-DETECT");
+@@ -1754,6 +1759,9 @@ void retro_reset(void)
+    console->system().reset();
+ }
+ 
++extern "C" int frontend_debug_halted;
++Console *frontend_console(void) { return console; }
++
+ void retro_run(void)
+ {
+    static int16_t sampleBuffer[2048];
+@@ -1781,6 +1789,8 @@ void retro_run(void)
+    //EMULATE
+    TIA& tia = console->tia();
+    tia.update();
++   if (frontend_debug_halted)
++      return;
+ 
+    //VIDEO
+    //Get the frame info from stella
+diff --git a/stella/src/emucore/M6502.cxx b/stella/src/emucore/M6502.cxx
+index 22c35e3..275f39b 100644
+--- a/stella/src/emucore/M6502.cxx
++++ b/stella/src/emucore/M6502.cxx
+@@ -18,16 +18,26 @@
+ //============================================================================
+ 
+   // Flags for disassembly types
+-  #define DISASM_CODE  0
++  #define DISASM_CODE  1 /* the instruction itself: not for data breakpoints */
+   #define DISASM_GFX   0
+   #define DISASM_PGFX  0
+   #define DISASM_DATA  0
+   #define DISASM_ROW   0
+-  #define DISASM_NONE  0
++  #define DISASM_NONE  2 /* a read whose value is not used */
+ #include "Settings.hxx"
+ 
+ #include "M6502.hxx"
+ 
++extern "C" {
++  extern int frontend_debug_active, frontend_debug_watching;
++  int frontend_debug_hook(uint16_t pc);
++  int frontend_debug_watches(uint16_t addr, int kind);
++  void frontend_debug_access(uint16_t addr, int kind, uint8_t value, uint8_t old);
++  void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t* out);
++}
++/* Instructions that were left of a picture when the debugger halted in it. */
++static uint32_t frontend_left = 0;
++
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ M6502::M6502(uint32_t systemCyclesPerProcessorCycle, const Settings& settings)
+   : myExecutionStatus(0),
+@@ -116,6 +126,8 @@ inline uint8_t M6502::peek(uint16_t address, uint8_t flags)
+   mySystem->incrementCycles(mySystemCyclesPerProcessorCycle);
+ 
+   uint8_t result = mySystem->peek(address, flags);
++  if(frontend_debug_watching && flags == DISASM_DATA && frontend_debug_watches(address, 0))
++    frontend_debug_access(address, 0, result, result);
+   myLastAccessWasRead = true;
+   myLastPeekAddress = address;
+   return result;
+@@ -134,6 +146,12 @@ inline void M6502::poke(uint16_t address, uint8_t value)
+   ////////////////////////////////////////////////
+   mySystem->incrementCycles(mySystemCyclesPerProcessorCycle);
+ 
++  if(frontend_debug_watching && frontend_debug_watches(address, 1))
++  {
++    uint8_t old;
++    frontend_debug_peek(0, address, 1, &old);
++    frontend_debug_access(address, 1, value, old);
++  }
+   mySystem->poke(address, value);
+   myLastAccessWasRead = false;
+   myLastPokeAddress = address;
+@@ -144,12 +162,20 @@ bool M6502::execute(uint32_t number)
+ {
+   // Clear all of the execution status bits except for the fatal error bit
+   myExecutionStatus &= FatalErrorBit;
++  if(frontend_left)
++    number = frontend_left;
++  frontend_left = 0;
+ 
+   // Loop until execution is stopped or a fatal error occurs
+   for(;;)
+   {
+     for(; !myExecutionStatus && (number != 0); --number)
+     {
++      if(frontend_debug_active && frontend_debug_hook(PC))
++      {
++        frontend_left = number;
++        return true;
++      }
+       uint16_t operandAddress = 0, intermediateAddress = 0;
+       uint8_t operand = 0;
+ 
+@@ -281,6 +307,7 @@ bool M6502::load(Serializer& in)
+     if(in.getString() != CPU)
+       return false;
+ 
++    frontend_left = 0;
+     A = in.getByte();    // Accumulator
+     X = in.getByte();    // X index register
+     Y = in.getByte();    // Y index register
+diff --git a/stella/src/emucore/M6502.hxx b/stella/src/emucore/M6502.hxx
+index 61ba713..dfb0a93 100644
+--- a/stella/src/emucore/M6502.hxx
++++ b/stella/src/emucore/M6502.hxx
+@@ -194,6 +194,8 @@ class M6502 : public Serializable
+     string name() const { return "M6502"; }
+ 
+   private:
++    friend struct FrontendDebug;
++
+     /**
+       Get the byte at the specified address and update the cycle count.
+       Addresses marked as code are hints to the debugger/disassembler to
+diff --git a/stella/src/emucore/M6532.hxx b/stella/src/emucore/M6532.hxx
+index d60b1e2..4833c48 100644
+--- a/stella/src/emucore/M6532.hxx
++++ b/stella/src/emucore/M6532.hxx
+@@ -46,6 +46,7 @@ class M6532 : public Device
+       The RIOT debugger class is a friend who needs special access
+     */
+     friend class RiotDebug;
++    friend struct FrontendDebug;
+ 
+   public:
+     /**
+diff --git a/stella/src/emucore/System.cxx b/stella/src/emucore/System.cxx
+index c994c75..16b7ead 100644
+--- a/stella/src/emucore/System.cxx
++++ b/stella/src/emucore/System.cxx
+@@ -138,8 +138,11 @@ void System::attach(TIA* tia)
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++extern "C" double frontend_debug_cycles;
++
+ void System::resetCycles()
+ {
++  frontend_debug_cycles += myCycles;
+   // First we let all of the device attached to me know about the reset
+   for(uint32_t i = 0; i < myNumberOfDevices; ++i)
+   {
+diff --git a/stella/src/emucore/System.hxx b/stella/src/emucore/System.hxx
+index bed326d..76d942c 100644
+--- a/stella/src/emucore/System.hxx
++++ b/stella/src/emucore/System.hxx
+@@ -408,6 +408,8 @@ class System : public Serializable
+     string name() const { return "System"; }
+ 
+   private:
++    friend struct FrontendDebug;
++
+     // Mask to apply to an address before accessing memory
+     const uint16_t myAddressMask;
+ 
+diff --git a/stella/src/emucore/TIA.cxx b/stella/src/emucore/TIA.cxx
+index 0900d0e..64cef11 100644
+--- a/stella/src/emucore/TIA.cxx
++++ b/stella/src/emucore/TIA.cxx
+@@ -465,6 +465,8 @@ bool TIA::load(Serializer& in)
+ }
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++extern "C" int frontend_debug_halted;
++
+ void TIA::update()
+ {
+   // if we've finished a frame, start a new one
+@@ -478,6 +480,8 @@ void TIA::update()
+ 
+   // Execute instructions until frame is finished, or a breakpoint/trap hits
+   mySystem->m6502().execute(25000);
++  if(frontend_debug_halted)
++    return; // the next call goes on in this picture
+ 
+   // TODO: have code here that handles errors....
+ 
+diff --git a/stella/src/emucore/TIA.hxx b/stella/src/emucore/TIA.hxx
+index 0116b81..4a0266b 100644
+--- a/stella/src/emucore/TIA.hxx
++++ b/stella/src/emucore/TIA.hxx
+@@ -48,6 +48,7 @@ class TIA : public Device
+   public:
+     friend class TIADebug;
+     friend class RiotDebug;
++    friend struct FrontendDebug;
+ 
+     /**
+       Create a new TIA for the specified console

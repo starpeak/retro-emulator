@@ -2,9 +2,12 @@
 
 ## 0.0.5
 
+- The consoles Atari 2600, 5200 and 7800, in the extension Retro Emulator: Atari: cartridges, joysticks with both buttons, switches and keypad, debugger with source, "Hardware" for TIA and MARIA, display list of the 5200, tests and MCP server. With an example for each.
 - ZX Spectrum: F5 on an assembler source builds and debugs it, with breakpoints, steps and values in the source. The assembler (sjasmplus) comes with the extension. With an example and tests.
 - C128: programs for its Z80, too. F5 builds them with the same assembler, and the debugger follows the CPU that runs, 8502 or Z80. With an example and tests.
 - Your own ROMs without a program, too: "Own ROMs …" in the settings of the tab then counts for the computer, for example a C64 that always starts with JiffyDOS. For the MCP server there is `RETRO_EMULATOR_OWN_ROMS`.
+- Atari: disks in the drives `D2:` to `D8:`, with `disks` in the `retro.json`.
+- Atari 400 and 800: more memory, as the cards Axlon RAMdisk (up to 4 MB) and Mosaic RAM Select; the 400 also with 48 KB.
 - Fixed: a C128 program that stayed in the Z80 froze the emulator.
 - Fixed: the tab could stay empty after the extension for a computer was installed.
 

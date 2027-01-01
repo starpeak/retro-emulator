@@ -2,10 +2,10 @@
 import { isExecutable } from './amigaDisk';
 import type { CoreFactory } from './LibretroCore';
 
-export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga' | 'atari' | 'spectrum';
+export type MachineKind = 'c64' | 'scpu64' | 'c128' | 'vic20' | 'c16' | 'c116' | 'plus4' | 'pet' | 'amiga' | 'atari' | 'atari2600' | 'atari5200' | 'atari7800' | 'spectrum';
 
-/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga, antic for ANTIC, GTIA and POKEY, ula for that of the Spectrum and its AY. */
-export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'antic' | 'ula';
+/** Video chips that the debugger can describe: vdc is the second one of the C128, custom stands for those of the Amiga, antic for ANTIC, GTIA and POKEY, tia for that of the Atari 2600 with its RIOT, maria for MARIA and the TIA of the 7800, ula for that of the Spectrum and its AY. */
+export type VideoChip = 'vicii' | 'vdc' | 'vic' | 'ted' | 'crtc' | 'custom' | 'antic' | 'tia' | 'maria' | 'ula';
 
 interface MachineInfo {
   name: string;
@@ -22,6 +22,10 @@ interface MachineInfo {
   /** only one television standard */
   fixedVideo?: boolean;
   mouse?: boolean;
+  /** a console: it only runs cartridges, and each of them is for this one */
+  console?: boolean;
+  /** of a controller; 1 without this */
+  fireButtons?: 2;
   /** the core has no debugger access (yet) */
   noDebugger?: boolean;
 }
@@ -39,10 +43,13 @@ export const MACHINES: Record<MachineKind, MachineInfo> = {
   pet: { name: 'PET', core: 'vice_xpet', chips: ['crtc'], ports: [], models: ['8032', '2001', '3008', '3016', '3032', '3032B', '4016', '4032', '4032B', '8096', '8296'], fixedVideo: true },
   amiga: { name: 'Amiga', core: 'puae', chips: ['custom'], ports: [2, 1], models: ['A500', 'A500+', 'A600', 'A1200', 'A2000', 'A4000'], ram: [1024, 2048, 4096, 8192], mouse: true },
   atari: { name: 'Atari', core: 'atari800', chips: ['antic'], ports: [1, 2], models: ['800XL', '400', '800', '130XE'], ram: [256, 512, 1024] },
+  atari2600: { name: 'Atari 2600', core: 'stella2014', chips: ['tia'], ports: [1, 2], console: true },
+  atari5200: { name: 'Atari 5200', core: 'atari800', chips: ['antic'], ports: [1, 2], fixedVideo: true, console: true, fireButtons: 2 },
+  atari7800: { name: 'Atari 7800', core: 'prosystem', chips: ['maria'], ports: [1, 2], console: true, fireButtons: 2 },
   spectrum: { name: 'ZX Spectrum', core: 'fuse', chips: ['ula'], ports: [1, 2], models: ['48K', '16K', '128K', '+2', '+2A', '+3'], fixedVideo: true },
 };
 
-/** Models with room for more memory. */
+/** The Atari XL and XE take their memory in the computer; the 400 and 800 have slots for cards instead, see atariOptions.ts. */
 export const ATARI_XL = /X[LE]$/;
 
 /** What a retro.json next to the program can define (schemas/retro.schema.json). */
@@ -52,7 +59,7 @@ export interface Emulation {
   model?: string;
   video?: 'pal' | 'ntsc';
   sid?: '6581' | '8580';
-  /** C64, C128: REU in KB; SuperCPU, Amiga: fast memory in KB; VIC-20, Atari XL and XE: expansion in KB */
+  /** C64, C128: REU in KB; SuperCPU, Amiga: fast memory in KB; VIC-20, Atari: expansion in KB */
   ramExpansion?: number;
   /** Amiga: replaces the CPU of the model, and what comes with it */
   cpu?: '68000' | '68010' | '68020' | '68030' | '68040' | '68060';
@@ -64,6 +71,8 @@ export interface Emulation {
   slowRam?: number;
   zorro3Ram?: number;
   columns?: 40 | 80 | 'both';
+  /** Atari: disks in the drives from 2 on: files, absolute once read */
+  disks?: string[];
   /** ROMs of the user by their role (romRoles.ts): files, absolute once read */
   roms?: Record<string, string>;
   /** 0: the cursor keys stay cursor keys */
@@ -72,6 +81,9 @@ export interface Emulation {
 
 /** Entries that only the Amiga has. */
 export const AMIGA_ENTRIES = ['cpu', 'fpu', 'cpuClock', 'chipRam', 'slowRam', 'zorro3Ram'] as const;
+
+/** Drives besides the first one. */
+export const MORE_DRIVES = 7;
 
 /** The computer that runs, with what is special about it. */
 export type Computer = Emulation & { machine: MachineKind };
@@ -93,7 +105,7 @@ export function machineName(computer: Computer): string {
   }
 }
 
-/** Computers to choose from without a program. */
+/** Computers to choose from without a program; a console does nothing without a cartridge. */
 export const COMPUTERS: Computer[] = [
   { machine: 'c64' }, { machine: 'c64', model: 'C64C' }, { machine: 'scpu64' }, { machine: 'c128' },
   { machine: 'amiga', model: 'A500' }, { machine: 'amiga', model: 'A600' }, { machine: 'amiga', model: 'A1200' }, { machine: 'amiga', model: 'A4000' },
@@ -107,12 +119,17 @@ export const COMPUTERS: Computer[] = [
 export const VICE_FILES = ['prg', 'd64', 't64', 'tap', 'crt', 'p00'];
 export const AMIGA_FILES = ['adf', 'adz', 'dms', 'ipf', 'fdi', 'hdf', 'hdz'];
 export const ATARI_FILES = ['xex', 'atr', 'atx', 'xfd', 'dcm', 'cas', 'car', 'sav'];
+/** Cartridges of consoles. */
+export const CONSOLE_FILES: Partial<Record<string, MachineKind>> = { a26: 'atari2600', a52: 'atari5200', a78: 'atari7800' };
 /** Besides these .tap, which the computers of Commodore have, too. */
 export const SPECTRUM_FILES = ['tzx', 'z80', 'sna', 'szx', 'dsk', 'trd', 'scl'];
 
-/** Computers that can exchange programs. */
+/** Computers whose cores come together, see packs.ts. */
 export const familyOf = (machine: MachineKind): 'amiga' | 'atari' | 'commodore' | 'sinclair' =>
-  (machine === 'amiga' || machine === 'atari' ? machine : machine === 'spectrum' ? 'sinclair' : 'commodore');
+  (machine === 'amiga' ? machine : machine.startsWith('atari') ? 'atari' : machine === 'spectrum' ? 'sinclair' : 'commodore');
+
+/** Whether one could run the programs of the other. */
+export const exchange = (a: MachineKind, b: MachineKind): boolean => a === b || (familyOf(a) === familyOf(b) && !MACHINES[a].console && !MACHINES[b].console);
 
 export type Cores = (machine: MachineKind) => CoreFactory | Promise<CoreFactory>;
 
@@ -152,12 +169,18 @@ export const SNA_48K = 49179;
 /** Tapes of the Commodore computers begin with their name. */
 const isCommodoreTape = (data: Uint8Array): boolean => /^C(64|16)-TAPE-RAW/.test(String.fromCharCode(...data.subarray(0, 12)));
 
+/** Files with the ending .car begin with the kind of cartridge; these are the ones for the console. */
+const CARTRIDGES_5200 = [4, 6, 7, 16, 19, 20, 71, 72, 73, 74, 159];
+const isFor5200 = (data: Uint8Array): boolean => String.fromCharCode(...data.subarray(0, 4)) === 'CART' && !data[4] && !data[5] && !data[6] && CARTRIDGES_5200.includes(data[7]);
+
 function machineOf(name?: string, data?: Uint8Array): MachineKind {
   const ending = name?.split('.').at(-1)!.toLowerCase() ?? '';
+  if (CONSOLE_FILES[ending]) return CONSOLE_FILES[ending];
+  if (ending === 'car' && data && isFor5200(data)) return 'atari5200';
   if (ATARI_FILES.includes(ending)) return 'atari';
   if (SPECTRUM_FILES.includes(ending) || (ending === 'tap' && data && !isCommodoreTape(data))) return 'spectrum';
   if (AMIGA_FILES.includes(ending) || isExecutable(data)) return 'amiga';
-  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet|atari|spectrum)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
+  const named = /(?:_|\()(c64|scpu64|c128|vic20|vc20|c16|c116|plus4|pet|atari|atari2600|atari5200|atari7800|spectrum)\)?\.[^.]*$/i.exec(name ?? '')?.[1].toLowerCase();
   if (named) return named === 'vc20' ? 'vic20' : (named as MachineKind);
   const start = loadAddress(name, data);
   if (start === VIC20_OR_TED) return start + data!.length - 2 > VIC20_BASIC_END ? 'plus4' : 'vic20';

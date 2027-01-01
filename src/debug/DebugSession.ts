@@ -81,7 +81,13 @@ function snaEntry(sna: Uint8Array): number | undefined {
 }
 
 /** Where a program begins, by its file. */
-export const programEntry = (name: string, data: Uint8Array): number | undefined => (/\.prg$/i.test(name) ? entryPoint(data) : /\.xex$/i.test(name) ? xexEntry(data) : /\.sna$/i.test(name) ? snaEntry(data) : undefined);
+export const programEntry = (name: string, data: Uint8Array): number | undefined => (/\.prg$/i.test(name) ? entryPoint(data) : /\.xex$/i.test(name) ? xexEntry(data) : /\.sna$/i.test(name) ? snaEntry(data) : CARTRIDGES.test(name) ? cartridgeEntry(name, data) : undefined);
+const CARTRIDGES = /\.a(26|52|78)$/i;
+/** The last bytes of a cartridge have the address of its start: of the 2600 and 7800 as the vector of the CPU for the reset, of the 5200 for its BIOS. */
+function cartridgeEntry(name: string, data: Uint8Array): number | undefined {
+  const at = data.length - (/52$/.test(name) ? 2 : 4);
+  return at >= 0 ? data[at] | (data[at + 1] << 8) : undefined;
+}
 
 export class DebugSession {
   private seq = 1;

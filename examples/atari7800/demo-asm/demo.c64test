@@ -1,0 +1,34 @@
+// Tests for the demo on the Atari 7800 (retro.json).
+program demo.a78
+
+test "every zone has two balls, opposite to each other"
+  run 2 frames
+  set [angle] = 0
+  call helix
+  expect [lists + 3] + [lists + 7] == 144
+  expect [lists + 9] == 0
+  expect [lists + 12 * 16 + 3] + [lists + 12 * 16 + 7] == 144
+
+test "the strand in front is the last one in the list"
+  set [angle] = 0
+  call helix
+  expect [lists + 1] == $3c         // palette 1
+  expect [lists + 5] == $1c         // palette 0
+  expect [lists + 7] == [across]
+
+test "the joystick changes the speed once for each press"
+  run 2 frames
+  expect [speed] == 2
+  joystick right for 10 frames
+  expect [speed] == 3
+  joystick left for 10 frames
+  joystick left for 10 frames
+  expect [speed] == 1
+
+test "button 1 holds the helix, button 2 changes its colours"
+  run 2 frames
+  joystick fire for 5 frames
+  expect [speed] == 2
+  expect [colours] == 0
+  joystick fire2 for 5 frames
+  expect [colours] == 3

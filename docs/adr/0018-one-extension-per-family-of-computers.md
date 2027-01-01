@@ -25,7 +25,7 @@ Tests and MCP server run in Node, outside of VS Code, and need the cores too.
 
 Option 4. The base stays `retro-emulator`; `retro-emulator-commodore`, `-amiga`, `-atari` and `-sinclair` are the first packs, in `packs/`.
 
-- A pack has no code: `cores/` and a `package.json` with `"retroEmulator": { "interface": 1, "cores": […] }`. The number goes up when cores and
+- A pack has no code: `cores/` and a `package.json` with `"retroEmulator": { "interface": 2, "cores": […] }`. The number goes up when cores and
   base no longer fit together; the base ignores packs with another one.
 - The base finds packs in the folder in which VS Code has installed it (`src/packs.ts`). So MCP server and tests find them without VS Code.
   `RETRO_EMULATOR_PACKS` names another folder. Cores in `media/cores/`, built from this repository, go first.

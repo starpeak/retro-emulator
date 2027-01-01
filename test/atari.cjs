@@ -34,7 +34,7 @@ const pc = (m) => m.state().registers.pc;
     assert.deepEqual(choicesFor({ machine: 'atari' }, true)[0].values, ['atari']);
     assert.ok(!choicesFor({ machine: 'c64' }, true)[0].values.includes('atari'));
     const has = (model) => choicesFor({ machine: 'atari', model }, false).some((c) => c.key === 'ramExpansion');
-    assert.deepEqual(['400', '800', '800XL', '130XE'].map(has), [false, false, true, true]);
+    assert.deepEqual(['400', '800', '800XL', '130XE'].map(has), [true, true, true, true]);
     const file = (...s) => Uint8Array.from([0xff, 0xff, ...s.flat()]);
     assert.equal(xexEntry(file(segment(0x2000, 1, 2), segment(0x2e0, 0x34, 0x12))), 0x1234);
     assert.equal(xexEntry(file(segment(0x2e2, 0, 0x30), [0xff, 0xff], segment(0x2000, 1))), 0x2000); // an init address is no start
@@ -99,6 +99,55 @@ const pc = (m) => m.state().registers.pc;
       return get(0x4000);
     };
     assert.deepEqual([await banks(undefined), await banks(256)], [2, 1]);
+  });
+
+  await test('Cards with memory for the 400 and 800: every bank keeps its own value', async () => {
+    const TOP = 7;
+    // select(x) and the address of the window: first a value into every bank, then back from there to $0600.
+    const program = (name, select, page) => xex(name, segment(0x2000, 0xa2, TOP, ...select, 0x8a, 0x8d, 0, page, 0xca, 0x10, 0xf6, 0xa2, TOP, ...select, 0xad, 0, page, 0x9d, 0, 6, 0xca, 0x10, 0xf4, 0x4c, 0x1a, 0x20), segment(0x2e0, 0, 0x20));
+    const axlon = program('axlon.xex', [0x8e, 0xff, 0xcf], 0x40); // stx $cfff
+    const mosaic = program('mosaic.xex', [0x9d, 0xc0, 0xff], 0xc0); // sta $ffc0,x
+    const values = async (file, model, ramExpansion) => {
+      const { machine: m } = await Machine.start(nodeCores, { program: file, emulation: { machine: 'atari', model, ramExpansion } });
+      m.run(10);
+      return [...m.core.readMemory(0x600, TOP + 1)];
+    };
+    const each = [0, 1, 2, 3, 4, 5, 6, 7];
+    for (const [file, model, size] of [[axlon, '800', 128], [axlon, '800', 4096], [axlon, '400', 512], [mosaic, '800', 80], [mosaic, '400', 144]]) assert.deepEqual(await values(file, model, size), each, `${model} ${size}`);
+    assert.deepEqual(await values(axlon, '800', undefined), Array(8).fill(0), 'without a card always the same memory');
+    const m = await boot({ model: '400', ramExpansion: 32 });
+    m.type('? fre(0)\n');
+    m.run(5);
+    assert.match(text(m), /^  37902$/m);
+  });
+
+  await test('Disks in other drives: read, written only in the emulator, mistakes', async () => {
+    const atr = (value) => { const d = Buffer.alloc(16 + 720 * 128, value); d.fill(0, 0, 16); d.set([0x96, 2, 0x80, 0x16, 0x80]); return d; };
+    const folder = path.join(dir, 'disks');
+    fs.mkdirSync(folder);
+    for (const [name, value] of [['two.atr', 0x22], ['three.ATR', 0x33]]) fs.writeFileSync(path.join(folder, name), atr(value));
+    /** Calls SIO for sector 1 at $3000; its answer comes to $0600. */
+    const sio = (drive, command, status) => segment(0x2000, 0xa2, 11, 0xbd, 0x30, 0x20, 0x9d, 0, 3, 0xca, 0x10, 0xf7, 0x20, 0x59, 0xe4, 0xad, 3, 3, 0x8d, 0, 6, 0x4c, 0x14, 0x20)
+      .concat(segment(0x2030, 0x31, drive, command, status, 0, 0x30, 7, 0, 128, 0, 1, 0), segment(0x2e0, 0, 0x20));
+    const start = async (drive, manifest = {}, command = 0x52, status = 0x40) => {
+      fs.copyFileSync(xex('sio.xex', sio(drive, command, status)), path.join(folder, 'sio.xex'));
+      fs.writeFileSync(path.join(folder, 'retro.json'), JSON.stringify({ machine: 'atari', program: 'sio.xex', disks: ['two.atr', 'three.ATR'], ...manifest }));
+      const { machine: m } = await Machine.start(nodeCores, { program: path.join(folder, 'retro.json') });
+      m.run(300);
+      return [m.core.readMemory(0x600, 1)[0], m.core.readMemory(0x3000, 1)[0]];
+    };
+    assert.deepEqual(await start(2), [1, 0x22]);
+    assert.deepEqual(await start(3), [1, 0x33]);
+    assert.deepEqual(await start(2, { model: '800', ramExpansion: 128 }), [1, 0x22]);
+    assert.notEqual((await start(4))[0], 1, 'an empty drive');
+    assert.equal((await start(2, {}, 0x57, 0x80))[0], 1);
+    assert.deepEqual(fs.readFileSync(path.join(folder, 'two.atr')), atr(0x22));
+    await assert.rejects(start(2, { disks: ['none.atr'] }), /none\.atr cannot be read/);
+    fs.writeFileSync(path.join(folder, 'text.atr'), 'no disk');
+    await assert.rejects(start(2, { disks: ['text.atr'] }), /drive 2 is not a disk/);
+    await assert.rejects(start(2, { disks: 'two.atr' }), /"disks" has to be a list/);
+    await assert.rejects(start(2, { disks: Array(8).fill('two.atr') }), /up to 7/);
+    await assert.rejects(start(2, { machine: 'c64' }), /"disks" does not exist for the C64/);
   });
 
   // inc $80, forever

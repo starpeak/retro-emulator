@@ -1,14 +1,14 @@
-// ROMs of the user for a single program: the entry "roms" of its retro.json.
+// Files of the user that a computer starts with: ROMs, and the disks in its other drives.
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { machineName, type Computer } from './core/libretro/machines';
+import { familyOf, machineName, type Computer } from './core/libretro/machines';
 import { romRoles } from './core/libretro/romRoles';
 import { t } from './l10n';
 import { ATARI_ROMS, ROMS, systemPath } from './roms';
 
 /** Names by which the cores take a file that they do not know. */
-const UNKNOWN = ['atariosb.rom', 'atarixl.rom', 'ataribas.rom', 'kickstart.rom'];
+const UNKNOWN = ['atariosb.rom', 'atarixl.rom', 'ataribas.rom', 'atari5200.rom', '7800 BIOS (U).rom', '7800 BIOS (E).rom', 'kickstart.rom'];
 
 /** For LibretroOptions.system, to be added to the installed ones: the same names with other content. */
 export function customRoms(computer: Computer): Record<string, Uint8Array> {
@@ -19,10 +19,24 @@ export function customRoms(computer: Computer): Record<string, Uint8Array> {
     if (!role) throw new Error(t('"{0}" does not exist for the {1}.', `roms: ${name}`, machineName(computer)));
     const data = readRom(file, role.sizes);
     // All variants, because the core chooses one by model and television standard.
-    const names = computer.machine === 'amiga' || computer.machine === 'atari' ? [...Object.keys(ATARI_ROMS), ...UNKNOWN] : Object.keys(ROMS);
+    const names = familyOf(computer.machine) !== 'commodore' ? [...Object.keys(ATARI_ROMS), ...UNKNOWN] : Object.keys(ROMS);
     for (const n of names) if (role.files.test(n)) system[systemPath(computer.machine, n)] = data;
   }
   return system;
+}
+
+/** Where the core finds the disks of the other drives, among the files of LibretroOptions.system: disks/2.atr */
+export const DISKS = 'disks/';
+
+/** All files that the entries of a computer name, for LibretroOptions.system. */
+export function ownFiles(computer: Computer): Record<string, Uint8Array> {
+  const files = customRoms(computer);
+  (computer.disks ?? []).forEach((file, i) => {
+    try {
+      files[`${DISKS}${i + 2}${path.extname(file).toLowerCase()}`] = new Uint8Array(fs.readFileSync(file));
+    } catch (e) { throw new Error(t('The disk {0} cannot be read: {1}', path.basename(file), (e as Error).message)); }
+  });
+  return files;
 }
 
 export const withHome = (file: string): string => file.trim().replace(/^~(?=[/\\]|$)/, os.homedir());

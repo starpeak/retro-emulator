@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import { hasSprites } from '../debug/sprites';
 import { computerFor, machineName, MACHINES, type Computer, type Emulation } from '../core/libretro/machines';
-import { customRoms } from '../customRoms';
+import { ownFiles } from '../customRoms';
 import { chooseForComputer, chooseForProgram, withRomsOfSetting } from './ownRoms';
 import { missingMessage, romFolder, romsFor } from '../roms';
 import { coreFolders, coresFor, missingPack } from '../packs';
@@ -18,7 +18,7 @@ import type { HostMessage, WebviewMessage, WebviewState } from './messages';
 /** ROMs for the core. undefined: it cannot start without them; the Amiga always can. */
 function systemFor(computer: Computer): Record<string, Uint8Array> | undefined {
   const installed = computer.machine !== 'amiga' ? romsFor(computer.machine) : computer.roms?.kickstart ? {} : kickstartFor(computer) ?? {};
-  return installed && { ...installed, ...customRoms(computer) };
+  return installed && { ...installed, ...ownFiles(computer) };
 }
 const kickstartInfo = (computer: Computer, system: Record<string, Uint8Array>) => computer.roms?.kickstart ? { ...describeKickstart(undefined), name: path.basename(computer.roms.kickstart) } : describeKickstart(computer.machine === 'amiga' && Object.keys(system).length ? system : undefined);
 
@@ -291,7 +291,7 @@ export class EmulatorPanel {
   /** For the buttons that only some computers have. */
   private tellMachine({ machine }: Computer): void {
     void vscode.commands.executeCommand('setContext', 'retroEmulator.amiga', machine === 'amiga');
-    void vscode.commands.executeCommand('setContext', 'retroEmulator.atari', machine === 'atari');
+    void vscode.commands.executeCommand('setContext', 'retroEmulator.atari', MACHINES[machine].chips.includes('antic'));
     void vscode.commands.executeCommand('setContext', 'retroEmulator.hasSprites', hasSprites(MACHINES[machine].chips));
   }
 

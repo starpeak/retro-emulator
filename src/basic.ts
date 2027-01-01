@@ -50,7 +50,7 @@ const HIGHEST_ATARI = 32767;
 /** Which BASIC the computer has and where its programs begin. */
 export function dialectOf({ machine, model, ramExpansion }: Computer): Dialect | undefined {
   switch (machine) {
-    case 'amiga': return undefined;
+    case 'amiga': case 'atari2600': case 'atari5200': case 'atari7800': return undefined;
     case 'atari': return { version: 'atari', address: ATARI_LOMEM };
     case 'c128': return { version: '7', address: 0x1c01 };
     case 'c16': case 'c116': case 'plus4': return { version: '3.5', address: 0x1001 };

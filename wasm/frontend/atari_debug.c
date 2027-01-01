@@ -18,6 +18,7 @@
 #include "colours.h"
 #include "pia.h"
 #include "pokey.h"
+#include "sio.h"
 
 enum { STOP_NONE = 0, STOP_STEP, STOP_BREAKPOINT, STOP_PAUSE, STOP_WATCH, STOP_LIST = 6 }; /* 5: parts of a program, only on the Amiga */
 
@@ -212,7 +213,9 @@ double frontend_debug_clock(void) { return (double)ANTIC_CPU_CLOCK; }
 UWORD frontend_display_list = 0;
 
 /* What was last written to the chips; most of it the CPU cannot read. In the order of the registers: from 0 GTIA ($d000), from
-   32 POKEY ($d200), from 48 PIA ($d300), from 64 ANTIC ($d400); then the address in the display list that is shown. */
+   32 POKEY ($d200), from 48 PIA ($d300), from 64 ANTIC ($d400); then the address in the display list that is shown, and the
+   kind of machine: 1 for the 5200, which has the chips at other addresses, 2 for NTSC. */
+#define CHIP_REGISTERS 83
 static void chip_registers(uint8_t *r)
 {
    const uint8_t gtia[] = {
@@ -221,7 +224,7 @@ static void chip_registers(uint8_t *r)
       GTIA_GRAFM, GTIA_COLPM0, GTIA_COLPM1, GTIA_COLPM2, GTIA_COLPM3, GTIA_COLPF0, GTIA_COLPF1, GTIA_COLPF2, GTIA_COLPF3,
       GTIA_COLBK, GTIA_PRIOR, GTIA_VDELAY, GTIA_GRACTL };
    int i;
-   memset(r, 0, 82);
+   memset(r, 0, CHIP_REGISTERS);
    memcpy(r, gtia, sizeof(gtia));
    for (i = 0; i < 4; i++) {
       r[32 + 2 * i] = POKEY_AUDF[i];
@@ -243,6 +246,7 @@ static void chip_registers(uint8_t *r)
    r[78] = ANTIC_NMIEN;
    r[80] = list_at & 0xff;
    r[81] = list_at >> 8;
+   r[82] = (Atari800_machine_type == Atari800_MACHINE_5200 ? 1 : 0) | (Atari800_tv_mode == Atari800_TV_NTSC ? 2 : 0);
 }
 
 /* The RAM below BASIC and the operating system of the XL and XE. */
@@ -263,7 +267,7 @@ static uint8_t ram_byte(uint16_t addr)
 void frontend_debug_peek(int bank, unsigned int addr, unsigned int len, uint8_t *out)
 {
    unsigned int i;
-   uint8_t regs[82];
+   uint8_t regs[CHIP_REGISTERS];
    if (bank == 6)
       chip_registers(regs);
    for (i = 0; i < len; i++) {
@@ -352,4 +356,10 @@ int frontend_debug_sprites(int32_t *out, int max)
          memcpy(out + SPRITE_FIELDS * found++, s, sizeof(sprites[0]));
    }
    return found;
+}
+
+/* Drives from 2 on; the first one belongs to the content of libretro. What a program writes stays in the memory of the core. */
+int frontend_mount(int drive, const char *path)
+{
+    return drive >= 2 && drive <= SIO_MAX_DRIVES && SIO_Mount(drive, path, FALSE);
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the libretro cores with Emscripten and links them to loadable modules in media/cores/.
-# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari] [spectrum] [sjasmplus]
+# Usage: wasm/build.sh [vice] [vice128] [pet] [vic20] [plus4] [superc64] [puae] [atari] [atari2600] [atari7800] [spectrum] [sjasmplus]
 set -eu
 cd "$(dirname "$0")"
 OUT=../media/cores
@@ -94,9 +94,9 @@ puae() {
   EXTRA="$PUAE_EXPORTS" link puae "$BUILD/puae_debug.o" "$BUILD/puae.a" "$BUILD/puae-common.a"
 }
 
-ATARI_EXPORTS='"_frontend_debug_sprites","_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_autostart_busy"'
+ATARI_EXPORTS='"_frontend_mount","_frontend_debug_sprites","_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke","_frontend_debug_copper_breakpoint","_frontend_debug_copper_reached","_frontend_autostart_busy"'
 
-atari() { # Atari 400, 800, XL and XE
+atari() { # Atari 400, 800, XL and XE, and the console 5200
   patch_core atari libretro-atari800
   A=libretro-atari800
   (cd $A && emmake make platform=emscripten -j"$JOBS")
@@ -118,6 +118,29 @@ spectrum() { # ZX Spectrum
   emcc -O3 -DHAVE_CONFIG_H -I$F/deps/libretro-common/include -I$F -I$F/src -I$F/src/compat -I$F/fuse -I$F/fuse/compat -I$F/libspectrum \
     -c frontend/fuse_debug.c -o "$BUILD/fuse_debug.o"
   EXTRA="$FUSE_EXPORTS" link fuse "$BUILD/fuse_debug.o" "$BUILD/fuse.a" "$BUILD/fuse-common.a"
+}
+
+CONSOLE_EXPORTS='"_frontend_debug_state","_frontend_debug_halt","_frontend_debug_resume","_frontend_debug_step","_frontend_debug_breakpoint","_frontend_debug_watch","_frontend_debug_take_accesses","_frontend_debug_registers","_frontend_debug_set_register","_frontend_debug_clock","_frontend_debug_peek","_frontend_debug_poke"'
+
+atari2600() {
+  patch_core stella stella2014-libretro
+  S=stella2014-libretro
+  (cd $S && emmake make platform=emscripten -j"$JOBS")
+  cp $S/stella2014_libretro_emscripten.bc "$BUILD/stella2014.a"
+  common stella2014 $S/libretro-common
+  em++ -O3 -D__LIBRETRO__ -DHAVE_INTTYPES -I$S -I$S/stella -I$S/stella/src -I$S/stella/stubs -I$S/stella/src/emucore -I$S/stella/src/common \
+    -I$S/stella/src/gui -I$S/libretro-common/include -c frontend/stella_debug.cxx -o "$BUILD/stella_debug.o"
+  EXTRA="$CONSOLE_EXPORTS" link stella2014 "$BUILD/stella_debug.o" "$BUILD/stella2014.a" "$BUILD/stella2014-common.a"
+}
+
+atari7800() {
+  patch_core prosystem prosystem-libretro
+  P=prosystem-libretro
+  (cd $P && emmake make platform=emscripten -j"$JOBS")
+  cp $P/prosystem_libretro_emscripten.bc "$BUILD/prosystem.a"
+  common prosystem $P/libretro-common
+  emcc -O3 -D__LIBRETRO__ -I$P/core -I$P/libretro-common/include -c frontend/prosystem_debug.c -o "$BUILD/prosystem_debug.o"
+  EXTRA="$CONSOLE_EXPORTS" link prosystem "$BUILD/prosystem_debug.o" "$BUILD/prosystem.a" "$BUILD/prosystem-common.a"
 }
 
 sjasmplus() { # assembler for the Z80, a program for Node that works on the files of the user

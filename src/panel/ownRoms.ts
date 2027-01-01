@@ -23,6 +23,7 @@ function describe(role: string): string {
     case 'functionHi': return t('Built-in software, second half');
     case 'supercpu': return t('ROM of the SuperCPU');
     case 'os': return t('Operating system');
+    case 'bios': return 'BIOS';
     case 'kickstart': return 'Kickstart';
     default: return role.startsWith('drive') ? t('Drive {0}', role.slice(5)) : 'BASIC';
   }

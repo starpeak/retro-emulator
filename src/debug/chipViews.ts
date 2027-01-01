@@ -1,5 +1,6 @@
 // What copper and blitter of the Amiga and ANTIC of the Atari do, as documents beside the emulator tab. Up to date after every stop.
 import * as vscode from 'vscode';
+import { MACHINES } from '../core/libretro/machines';
 import { t } from '../l10n';
 import { EmulatorPanel } from '../panel/EmulatorPanel';
 import { blitLines } from './blitter';
@@ -31,7 +32,7 @@ async function blits(panel: EmulatorPanel): Promise<ShownLine[]> {
   return blitLines((await panel.debug({ op: 'blits' })) as Blits, new SymbolTable([], [], { cpu: M68000 }));
 }
 
-function register(scheme: string, command: string, title: string, machine: 'amiga' | 'atari', read: (panel: EmulatorPanel) => Promise<ShownLine[]>): vscode.Disposable[] {
+function register(scheme: string, command: string, title: string, chip: 'custom' | 'antic', read: (panel: EmulatorPanel) => Promise<ShownLine[]>): vscode.Disposable[] {
   const uri = vscode.Uri.from({ scheme, path: `/${title}` });
   const changed = new vscode.EventEmitter<vscode.Uri>();
   const here = vscode.window.createTextEditorDecorationType({ isWholeLine: true, backgroundColor: new vscode.ThemeColor('editor.stackFrameHighlightBackground') });
@@ -58,7 +59,8 @@ function register(scheme: string, command: string, title: string, machine: 'amig
         shown.delete(scheme);
         const panel = EmulatorPanel.active;
         try {
-          if ((await panel?.info())?.computer?.machine !== machine) return machine === 'amiga' ? t('No Amiga is running in the emulator tab.') : t('No Atari is running in the emulator tab.');
+          const { computer } = (await panel?.info()) ?? {};
+          if (!computer || !MACHINES[computer.machine].chips.includes(chip)) return chip === 'custom' ? t('No Amiga is running in the emulator tab.') : t('No Atari is running in the emulator tab.');
           shown.set(scheme, await read(panel!));
           return lines().map((l) => l.text).join('\n');
         } catch (e) { return (e as Error).message; }
@@ -78,9 +80,9 @@ function register(scheme: string, command: string, title: string, machine: 'amig
 
 export function registerChipViews(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    ...register(COPPER_SCHEME, 'retroEmulator.copperList', t('Copper list'), 'amiga', copper),
-    ...register(BLITTER_SCHEME, 'retroEmulator.blits', t('Blits'), 'amiga', blits),
-    ...register(DISPLAY_SCHEME, 'retroEmulator.displayList', t('Display list'), 'atari', display),
+    ...register(COPPER_SCHEME, 'retroEmulator.copperList', t('Copper list'), 'custom', copper),
+    ...register(BLITTER_SCHEME, 'retroEmulator.blits', t('Blits'), 'custom', blits),
+    ...register(DISPLAY_SCHEME, 'retroEmulator.displayList', t('Display list'), 'antic', display),
     // Colours as in CSS files.
     vscode.languages.registerColorProvider({ scheme: COPPER_SCHEME }, {
       provideDocumentColors: () => (shown.get(COPPER_SCHEME) ?? []).flatMap(({ text, colour }, i) => {

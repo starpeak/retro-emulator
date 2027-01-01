@@ -25,7 +25,8 @@ To halt within a picture, the patch makes the loop of ANTIC resumable: the CPU i
 `CPU_GO()` and everything above it return at once. The next call jumps to the place with the last number; the few local variables are static.
 Asyncify of Emscripten would do the same without a patch, but slows down the loop of the CPU, which is where the time goes.
 
-The machine is one kind, `atari`, with the computers as models. The console 5200 is left out: other memory map, no keyboard.
+The machine is one kind, `atari`, with the computers as models. The console 5200 has a kind of its own, see
+[ADR-EMU-0021](0021-use-prosystem-for-the-atari-7800-and-atari800-for-the-5200.md).
 
 ## Consequences
 

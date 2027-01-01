@@ -1,0 +1,36 @@
+// Tests for the demo on the Atari 5200 (retro.json).
+program demo.a52
+
+test "title and keys are on the screen"
+  run to main within 600 frames
+  run 5 frames
+  expect screen contains "RETRO 5200"
+  type "7"
+  expect screen contains "KEY: 7"
+  type "#"
+  expect screen contains "KEY: #"
+  type "{START}"
+  expect screen contains "KEY: S"
+
+test "the ship is where the stick is"
+  run to main within 600 frames
+  run 5 frames
+  expect [shipX] == 124
+  expect [shipY] == 80
+  set [$11] = 6                     // PADDL0: left
+  call controls
+  expect [shipX] == 70
+  set [$12] = 220                   // PADDL1: down
+  call drawShip
+  expect [shipY] == 107
+  expect [ship + 107] == [shape]
+
+test "the beams begin above the ship"
+  run to main within 600 frames
+  run 5 frames
+  set [fired] = 3
+  call drawBeams
+  expect [beams + 43] == 0
+  expect [beams + 44] == %00001010
+  expect [beams + 79] == %00001010
+  expect [beams + 80] == 0

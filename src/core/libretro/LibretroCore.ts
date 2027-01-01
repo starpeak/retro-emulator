@@ -53,6 +53,8 @@ export interface CoreModule {
   _frontend_debug_peek?(bank: number, addr: number, len: number, out: number): void;
   _frontend_debug_poke?(bank: number, addr: number, len: number, data: number): void;
   _frontend_autostart_busy?(): number;
+  /** Puts a disk into a drive from 2 on. Returns 0 if that is none. */
+  _frontend_mount?(drive: number, path: number): number;
   _frontend_columns?(columns: number): number;
   _frontend_debug_z80?(): number;
   _frontend_picture?(columns: number, out: number): void;
@@ -80,11 +82,17 @@ export interface LibretroOptions {
   devices?: number[];
   /** The button of a joypad that is fire, if it is not B; see {@link JOY}. */
   fire?: number;
+  /** Keys (RETROK_*) that are buttons of the first joypad for the core, and switches with two positions. */
+  buttons?: Record<number, number>;
+  toggles?: Record<number, Toggle>;
   /** LEDs of the core, see {@link LED}. */
   onLed?: (led: number, state: number) => void;
   log?: (line: string) => void;
   locateFile?: (path: string, prefix: string) => string;
 }
+
+/** Bits of the joypad for both positions; at: the first one. Without it the core decides until the first press, which is on. */
+export interface Toggle { on: number; off: number; at?: boolean }
 
 export interface AvInfo {
   width: number;
@@ -146,6 +154,9 @@ export type Columns = 40 | 80;
 /** The picture of the PET and the 80-column one of the C128 have pixels twice as tall as wide: every line twice. */
 const rowScale = (f: Frame): 1 | 2 => (f.w > 2 * f.h ? 2 : 1);
 
+/** The Atari 2600 has pixels twice as wide as tall. */
+const columnScale = (f: Frame): 1 | 2 => (f.w < 200 ? 2 : 1);
+
 interface Frame { ptr: number; w: number; h: number; pitch: number }
 export interface Picture { width: number; height: number; /** RGBA, valid until the next call */ data: Uint8Array }
 
@@ -174,6 +185,9 @@ export class LibretroCore implements EmulatorCore {
   private buttons = 0;
   private readonly joystickPorts: [1 | 2, 1 | 2];
   private readonly fire: number;
+  private readonly buttonKeys: Record<number, number>;
+  private readonly toggles: Map<number, Toggle>;
+  private switches = 0; // of a console, as buttons of the first joypad
   readonly av: AvInfo;
   readonly computer: Computer;
   /** Watched addresses of VICE: 1 read, 2 write. */
@@ -191,6 +205,9 @@ export class LibretroCore implements EmulatorCore {
     this.computer = opts.computer ?? { machine: 'c64' };
     this.joystickPorts = opts.joystickPorts ?? [1, 2];
     this.fire = opts.fire ?? JOY.B;
+    this.buttonKeys = opts.buttons ?? {};
+    this.toggles = new Map(Object.entries(opts.toggles ?? {}).map(([key, toggle]) => [Number(key), { ...toggle }]));
+    this.setSwitches();
     const led = M.addFunction((n: number, state: number) => opts.onLed?.(n, state), 'vii');
     for (const d of ['/system', '/save', '/content']) FS.mkdirTree(d);
     writeSystem(M, opts.system ?? {});
@@ -241,7 +258,9 @@ export class LibretroCore implements EmulatorCore {
           }
           return 1;
         case ENV.GET_VARIABLE: {
-          const v = this.optionValues.get(M.UTF8ToString(M.getValue(data, 'i32')));
+          const key = M.UTF8ToString(M.getValue(data, 'i32'));
+          if (!this.optionValues.has(key) && overrides[key]) this.optionValues.set(key, str(overrides[key])); // one of our patches
+          const v = this.optionValues.get(key);
           M.setValue(data + 4, v ?? 0, 'i32');
           return v ? 1 : 0;
         }
@@ -265,7 +284,7 @@ export class LibretroCore implements EmulatorCore {
     }, 'iii');
     const poll = M.addFunction(() => { this.mouseNow = this.moved.map(Math.trunc); this.moved.forEach((v, i) => { this.moved[i] = v - this.mouseNow[i]; }); }, 'v');
     const input = M.addFunction((port: number, device: number, _index: number, id: number) => {
-      if (device === DEVICE_JOYPAD) return (this.joy[port] >> id) & 1;
+      if (device === DEVICE_JOYPAD) return ((this.joy[port] | (port ? 0 : this.switches)) >> id) & 1;
       if (device === DEVICE_MOUSE && port === 0) return id < 2 ? this.mouseNow[id] : (this.buttons >> (id - 2)) & 1;
       if (device === DEVICE_KEYBOARD) return this.keys.has(id) ? 1 : 0;
       return 0;
@@ -303,6 +322,10 @@ export class LibretroCore implements EmulatorCore {
     if (content) M._free(content);
     if (!loaded) throw new Error(t('The core did not load the content (retro_load_game).'));
     if (info) M._free(info);
+    for (const name of Object.keys(opts.system ?? {})) {
+      const drive = /^disks\/(\d)/.exec(name)?.[1]; // customRoms.ts
+      if (drive && !M._frontend_mount?.(+drive, str(`/system/${name}`))) throw new Error(t('The file for drive {0} is not a disk.', drive));
+    }
     (opts.devices ?? [DEVICE_JOYPAD, DEVICE_JOYPAD]).forEach((device, port) => M._retro_set_controller_port_device(port, device));
 
     // struct retro_system_av_info: geometry (5 × 4 bytes), padding, double fps, double sample_rate
@@ -536,7 +559,7 @@ export class LibretroCore implements EmulatorCore {
       if (ptr) frame = w ? { ptr, w, h, pitch: w * (this.pixelFormat === PIXEL_XRGB8888 ? 4 : 2) } : null;
     }
     if (!frame) return undefined;
-    return { width: frame.w, height: frame.h * rowScale(frame), data: this.convert(frame, of) };
+    return { width: frame.w * columnScale(frame), height: frame.h * rowScale(frame), data: this.convert(frame, of) };
   }
 
   /** The video chips; the second one is that of the C128. */
@@ -578,7 +601,8 @@ export class LibretroCore implements EmulatorCore {
   }
 
   writeMemory(addr: number, data: Uint8Array, bank: MemoryBank = 'ram'): void {
-    if (bank !== 'ram' || !this.M._retro_get_memory_data(MEMORY_SYSTEM_RAM)) { // Fuse has its RAM in pages
+    // Fuse has its RAM in pages, and that of the 2600 begins at $80.
+    if (bank !== 'ram' || MACHINES[this.computer.machine].console || !this.M._retro_get_memory_data(MEMORY_SYSTEM_RAM)) {
       const poke = this.debug('_frontend_debug_poke');
       this.checkRange(addr, data.length);
       this.withBytes(data, (ptr) => poke(BANKS[bank], addr, data.length, ptr));
@@ -595,13 +619,14 @@ export class LibretroCore implements EmulatorCore {
   }
 
   private convert(f: Frame, buffer: Columns): Uint8Array {
-    const n = f.w * f.h * 4 * rowScale(f);
+    const wide = columnScale(f);
+    const n = f.w * wide * f.h * 4 * rowScale(f);
     if (this.rgba[buffer].length !== n) this.rgba[buffer] = new Uint8Array(n);
     const src = this.M.HEAPU8;
     const dst = this.rgba[buffer];
     for (let y = 0; y < f.h; y++) {
       let s = f.ptr + y * f.pitch;
-      let d = y * f.w * 4;
+      let d = y * f.w * wide * 4;
       for (let x = 0; x < f.w; x++, d += 4) {
         if (this.pixelFormat === PIXEL_XRGB8888) {
           dst[d] = src[s + 2]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s];
@@ -616,6 +641,7 @@ export class LibretroCore implements EmulatorCore {
           s += 2;
         }
         dst[d + 3] = 255;
+        if (wide === 2) { dst.copyWithin(d + 4, d, d + 4); d += 4; }
       }
     }
     if (rowScale(f) === 2) {
@@ -629,7 +655,7 @@ export class LibretroCore implements EmulatorCore {
   }
 
   frameSize(): { width: number; height: number } {
-    return { width: this.frame?.w ?? 0, height: this.frame ? this.frame.h * rowScale(this.frame) : 0 };
+    return { width: this.frame ? this.frame.w * columnScale(this.frame) : 0, height: this.frame ? this.frame.h * rowScale(this.frame) : 0 };
   }
 
   /** Stereo samples produced since the last call (16 bit, interleaved). */
@@ -646,8 +672,16 @@ export class LibretroCore implements EmulatorCore {
   key(code: number, down: boolean): void {
     if (down === this.keys.has(code)) return;
     if (down) this.keys.add(code); else this.keys.delete(code);
+    const toggle = this.toggles.get(code);
+    if (toggle && down) toggle.at = !toggle.at;
+    this.setSwitches();
     // Cores with a keyboard callback (VICE) get the event, all others poll keys.
     this.M._frontend_keyboard_event(this.keyboardCallback, down ? 1 : 0, code, 0, this.modifiers());
+  }
+
+  private setSwitches(): void {
+    const held = Object.entries(this.buttonKeys).map(([key, bits]) => (this.keys.has(Number(key)) ? bits : 0));
+    this.switches = [...held, ...[...this.toggles.values()].map(({ on, off, at }) => (at === undefined ? 0 : at ? on : off))].reduce((all, bits) => all | bits, 0);
   }
 
   /** RETROKMOD_* from the pressed state of Shift, Ctrl, Alt, Meta. */
@@ -658,7 +692,8 @@ export class LibretroCore implements EmulatorCore {
 
   /** state: bits from {@link JOY}. Ports 1 and 2 as labelled on the machine. */
   joystick(port: 1 | 2, state: number): void {
-    this.joy[this.joystickPorts.indexOf(port)] = (state & ~JOY.B) | (state & JOY.B ? this.fire : 0);
+    const known = MACHINES[this.computer.machine].fireButtons ? state : state & ~JOY.A;
+    this.joy[this.joystickPorts.indexOf(port)] = (known & ~JOY.B) | (state & JOY.B ? this.fire : 0);
   }
 
   /** The mouse of the Amiga: movement in pixels since the last call, buttons: 1 left, 2 right. */

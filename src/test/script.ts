@@ -1,6 +1,7 @@
 // Plays the steps of a test on the core, frame by frame. Runs next to the core (webview or headless) as
 // part of the DebugController, so that a test behaves the same in the test run and in the debugger.
 // No dependency on Node, VS Code or the DOM.
+import { checkButtons } from '../input/joystick';
 import { assign, basicPlaces, digits, gosub, markOf, numberIn, statementAt, textIn } from '../debug/interpreter';
 import type { BasicProgram } from '../debug/protocol';
 import type { LibretroCore } from '../core/libretro/LibretroCore';
@@ -228,6 +229,7 @@ export class Script {
         const { ports } = MACHINES[core.computer.machine];
         const port = s.port ?? ports[0];
         if (!ports.includes(port)) throw new Error(ports.length ? t('The {0} has only joystick port {1}.', machineName(core.computer), ports.join(', ')) : t('The {0} has no joystick port.', machineName(core.computer)));
+        checkButtons(core.computer, s.bits);
         core.joystick(port, s.bits);
         return {
           addrs: NONE,

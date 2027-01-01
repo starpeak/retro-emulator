@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { customRoms } = require('../out/customRoms');
 const { fitting } = require('../out/core/libretro/choices');
-const { MACHINES } = require('../out/core/libretro/machines');
+const { familyOf, MACHINES } = require('../out/core/libretro/machines');
 const { romRoles } = require('../out/core/libretro/romRoles');
 const { readManifest, saveRom } = require('../out/manifest');
 const { romFolder, romsFor } = require('../out/roms');
@@ -69,7 +69,7 @@ const start = async (dir) => (await Machine.start(nodeCores, { program: path.joi
     const file = path.join(root, 'any');
     const roles = new Set();
     for (const [machine, { models = [undefined] }] of Object.entries(MACHINES)) {
-      if (machine === 'amiga' || machine === 'atari') continue;
+      if (familyOf(machine) !== 'commodore') continue;
       for (const model of models) {
         const all = romsFor(machine);
         for (const [role, { sizes }] of Object.entries(romRoles({ machine, model }))) {
@@ -82,7 +82,7 @@ const start = async (dir) => (await Machine.start(nodeCores, { program: path.joi
       }
     }
     const known = Object.keys(require('../schemas/retro.schema.json').properties.roms.properties);
-    assert.deepEqual(known.sort(), [...roles, 'os', 'kickstart'].sort());
+    assert.deepEqual(known.sort(), [...roles, 'os', 'bios', 'kickstart'].sort());
   });
 
   await test('Kernal, BASIC and editor: the changed text is on the screen', async () => {

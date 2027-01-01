@@ -5,7 +5,7 @@ import { hex } from './disasm6502';
 import type { HardwareValue } from './vic';
 import type { VideoState } from './video';
 
-const GTIA = 0, POKEY = 32, PIA = 48, ANTIC = 64;
+const GTIA = 0, POKEY = 32, PIA = 48, ANTIC = 64, KIND = 82;
 /** Bytes per line with a normal playfield, and scan lines, by the mode of ANTIC. */
 const MODES: Record<number, { text: boolean; bytes: number; lines: number }> = {
   2: { text: true, bytes: 40, lines: 8 }, 3: { text: true, bytes: 40, lines: 10 }, 4: { text: true, bytes: 40, lines: 8 }, 5: { text: true, bytes: 40, lines: 16 },
@@ -81,7 +81,10 @@ export const LIST_REGISTERS = { width: ANTIC, start: ANTIC + 2, vscroll: ANTIC +
 const color = (v: number) => `$${hex(v, 2)}, ${t('hue')} ${v >> 4}, ${t('brightness')} ${v & 14}`;
 
 /** regs: the bank chipregs, mem: as the CPU sees it. */
-export function describeAntic(regs: Uint8Array, mem: Uint8Array, clock = 1773447): VideoState {
+export function describeAntic(regs: Uint8Array, mem: Uint8Array): VideoState {
+  const console = (regs[KIND] & 1) !== 0;
+  const clock = regs[KIND] & 2 ? 1789773 : 1773447;
+  const [gtia, pokey, font] = console ? [0xc000, 0xe800, 0xf800] : [0xd000, 0xd200, 0xe000];
   const g = (n: number) => regs[GTIA + n];
   const a = (n: number) => regs[ANTIC + n];
   const dmactl = a(0);
@@ -91,6 +94,7 @@ export function describeAntic(regs: Uint8Array, mem: Uint8Array, clock = 1773447
   const shown = on ? displayLines(mem, list, width, a(5) & 15) : [];
   const texts = shown.filter((l) => l.text);
   const chars = (a(9) & 0xfe) << 8;
+  const inRom = chars >= font && chars < font + 0x400;
   const at = (name: string, value: string, addr: number): HardwareValue => ({ name, value, addr });
   const modes = [...new Set(shown.map((l) => l.mode))].map((m) => `${m} (${MODES[m].text ? t('Text') : t('Bitmap')})`).join(', ');
   const gtiaMode = g(27) >> 6;
@@ -104,22 +108,22 @@ export function describeAntic(regs: Uint8Array, mem: Uint8Array, clock = 1773447
     const hz = joined ? (quick ? clock / (2 * (f * 256 + low + 7)) : base / (2 * (f * 256 + low + 1))) : base / (2 * (f + (fast ? 4 : 1)));
     const pure = (c & 0xa0) === 0xa0;
     const value = !(c & 15) ? t('off') : c & 0x10 ? `${t('Volume')} ${c & 15}` : `${pure ? t('on, {0} Hz', Math.round(hz)) : t('Noise')}, ${t('Volume')} ${c & 15}`;
-    return at(t('Voice {0}', n + 1), value, 0xd200 + 2 * n);
+    return at(t('Voice {0}', n + 1), value, pokey + 2 * n);
   };
   const sizes = [t('normal'), t('double'), t('normal'), t('four times')];
-  const player = (n: number) => at(t('Player {0}', n), `x ${g(n)}, ${sizes[g(8 + n) & 3]}, ${color(g(18 + n))}`, 0xd000 + n);
+  const player = (n: number) => at(t('Player {0}', n), `x ${g(n)}, ${sizes[g(8 + n) & 3]}, ${color(g(18 + n))}`, gtia + n);
   return {
     general: [
-      at(t('Background'), color(g(26)), 0xd01a),
-      ...[0, 1, 2, 3].map((n) => at(t('Playfield {0}', n), color(g(22 + n)), 0xd016 + n)),
+      at(t('Background'), color(g(26)), gtia + 0x1a),
+      ...[0, 1, 2, 3].map((n) => at(t('Playfield {0}', n), color(g(22 + n)), gtia + 0x16 + n)),
       at(t('Display list'), `$${hex(list, 4)}${on ? '' : ` (${t('display off')})`}`, 0xd402),
       at(t('Mode'), `${modes || t('display off')}${gtiaMode ? `, GTIA ${8 + gtiaMode}` : ''}`, 0xd400),
       at(t('Screen'), shown.length ? `$${hex(shown[0].screen, 4)}` : '–', 0xd402),
-      at(t('Character set'), `$${hex(chars, 4)}${chars >= 0xe000 && chars < 0xe400 ? ' (ROM)' : ''}`, 0xd409),
+      at(t('Character set'), `$${hex(chars, 4)}${inRom ? ' (ROM)' : ''}`, 0xd409),
       at(t('Fine scroll'), `x ${a(4) & 15}, y ${a(5) & 15}`, 0xd404),
       at(t('Player memory'), dmactl & 0x0c ? `$${hex((a(7) & (dmactl & 0x10 ? 0xf8 : 0xfc)) << 8, 4)}` : t('off'), 0xd407),
       ...[0, 1, 2, 3].map(voice),
-      at('PORTB', `$${hex(regs[PIA + 1], 2)}`, 0xd301),
+      ...(console ? [] : [at('PORTB', `$${hex(regs[PIA + 1], 2)}`, 0xd301)]),
     ],
     sprites: [0, 1, 2, 3].map(player),
     spritesOn: g(29) & 2 ? 4 : 0,
@@ -129,7 +133,7 @@ export function describeAntic(regs: Uint8Array, mem: Uint8Array, clock = 1773447
     rows: texts.length,
     lines: texts.map((l) => ({ addr: l.screen, columns: l.bytes, sixBit: l.mode > 5 })),
     lower: (chars & 0x200) !== 0,
-    ownChars: chars >= 0xe000 && chars < 0xe400 ? undefined : chars,
+    ownChars: inRom ? undefined : chars,
   };
 }
 

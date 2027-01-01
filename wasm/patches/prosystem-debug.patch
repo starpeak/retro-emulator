@@ -1,0 +1,412 @@
+diff --git a/core/ProSystem.c b/core/ProSystem.c
+index 2f6da1e..050c1b3 100644
+--- a/core/ProSystem.c
++++ b/core/ProSystem.c
+@@ -39,6 +39,9 @@
+ #define PRO_SYSTEM_STATE_HEADER "PRO-SYSTEM STATE"
+ 
+ static uint32_t prosystem_cycles = 0;
++/* Where the debugger halted within a picture; the next call goes on there. What it needs for that is static. */
++static int frontend_resume = 0;
++
+ uint16_t prosystem_frequency     = 60;
+ uint16_t prosystem_scanlines     = 262;
+ 
+@@ -47,6 +50,7 @@ void prosystem_Reset(void)
+    if(!cartridge_IsLoaded())
+       return;
+ 
++   frontend_resume = 0;
+    sally_Reset();
+    region_Reset();
+    tia_Clear();
+@@ -66,11 +70,26 @@ void prosystem_Reset(void)
+    prosystem_cycles = sally_ExecuteRES();
+ }
+ 
++extern int frontend_debug_active;
++extern double frontend_debug_lines;
++int frontend_debug_hook(uint16_t pc);
++
++uint32_t frontend_line_clocks(void) { return prosystem_cycles; }
++
+ void prosystem_ExecuteFrame(const uint8_t* input)
+ {
+-   uint32_t scanlinesPerBupchipTick;
+-   uint32_t bupchipTickScanlines = 0;
+-   uint32_t currentBupchipTick   = 0;
++   static uint32_t scanlinesPerBupchipTick;
++   static uint32_t bupchipTickScanlines;
++   static uint32_t currentBupchipTick;
++   const int resume = frontend_resume;
++
++   frontend_resume = 0;
++   if(resume == 1)
++      goto resume_1;
++   if(resume == 2)
++      goto resume_2;
++   bupchipTickScanlines = 0;
++   currentBupchipTick   = 0;
+ 
+    riot_SetInput(input);
+    scanlinesPerBupchipTick = (prosystem_scanlines - 1) / 4;
+@@ -84,8 +103,15 @@ void prosystem_ExecuteFrame(const uint8_t* input)
+          memory_ram[MSTAT] = 128;
+ 
+       prosystem_cycles %= 456;
++      frontend_debug_lines++;
+       while(prosystem_cycles < 28)
+       {
++   resume_1:
++         if(frontend_debug_active && frontend_debug_hook(sally_pc.w))
++         {
++            frontend_resume = 1;
++            return;
++         }
+          cycles = sally_ExecuteInstruction();
+          prosystem_cycles += (cycles << 2);
+ 
+@@ -106,6 +132,12 @@ void prosystem_ExecuteFrame(const uint8_t* input)
+ 
+       while(prosystem_cycles < 456)
+       {
++   resume_2:
++         if(frontend_debug_active && frontend_debug_hook(sally_pc.w))
++         {
++            frontend_resume = 2;
++            return;
++         }
+          cycles = sally_ExecuteInstruction();
+          prosystem_cycles += (cycles << 2);
+          if(riot_timing)
+@@ -283,6 +315,7 @@ bool prosystem_Load(const char *buffer, bool fast_saves)
+    if(strcmp(cartridge_digest, digest) != 0)
+       return false;
+ 
++   frontend_resume = 0;
+    sally_a      = buffer[offset++];
+    sally_x      = buffer[offset++];
+    sally_y      = buffer[offset++];
+diff --git a/core/Sally.c b/core/Sally.c
+index dede0ca..32d8a6a 100644
+--- a/core/Sally.c
++++ b/core/Sally.c
+@@ -81,16 +81,36 @@ static const uint8_t SALLY_CYCLES[256] = {
+ 	2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+ };
+ 
++extern int frontend_debug_watching;
++int frontend_debug_watches(uint16_t addr, int kind);
++void frontend_debug_access(uint16_t addr, int kind, uint8_t value, uint8_t old);
++
++/* Not for the instructions themselves: these are the accesses that data breakpoints see. */
++static uint8_t data_Read(uint16_t address)
++{
++   const uint8_t data = memory_Read(address);
++   if(frontend_debug_watching && frontend_debug_watches(address, 0))
++      frontend_debug_access(address, 0, data, data);
++   return data;
++}
++
++static void data_Write(uint16_t address, uint8_t data)
++{
++   if(frontend_debug_watching && frontend_debug_watches(address, 1))
++      frontend_debug_access(address, 1, data, memory_ram[address]);
++   memory_Write(address, data);
++}
++
+ static void sally_Push(uint8_t data)
+ {
+-   memory_Write(sally_s + 256, data);
++   data_Write(sally_s + 256, data);
+    sally_s--;
+ }
+ 
+ static uint8_t sally_Pop(void)
+ {
+    sally_s++;
+-   return memory_Read(sally_s + 256);
++   return data_Read(sally_s + 256);
+ }
+ 
+ static void sally_Flags(uint8_t data)
+@@ -159,22 +179,22 @@ static void sally_Indirect(void)
+    pair base;
+    base.b.l = memory_Read(sally_pc.w++);
+    base.b.h = memory_Read(sally_pc.w++);
+-   sally_address.b.l = memory_Read(base.w);
+-   sally_address.b.h = memory_Read(base.w + 1);
++   sally_address.b.l = data_Read(base.w);
++   sally_address.b.h = data_Read(base.w + 1);
+ }
+ 
+ static void sally_IndirectX(void)
+ {
+    sally_address.b.l = memory_Read(sally_pc.w++) + sally_x;
+-   sally_address.b.h = memory_Read(sally_address.b.l + 1);
+-   sally_address.b.l = memory_Read(sally_address.b.l);
++   sally_address.b.h = data_Read(sally_address.b.l + 1);
++   sally_address.b.l = data_Read(sally_address.b.l);
+ }
+ 
+ static void sally_IndirectY(void)
+ {
+    sally_address.b.l = memory_Read(sally_pc.w++);
+-   sally_address.b.h = memory_Read(sally_address.b.l + 1);
+-   sally_address.b.l = memory_Read(sally_address.b.l);
++   sally_address.b.h = data_Read(sally_address.b.l + 1);
++   sally_address.b.l = data_Read(sally_address.b.l);
+    sally_address.w += sally_y;
+ }
+ 
+@@ -202,7 +222,7 @@ static void sally_ZeroPageY(void)
+ 
+ static void sally_ADC(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(sally_p & SALLY_FLAG.D)
+    {
+@@ -262,7 +282,7 @@ static void sally_ADC(void)
+ 
+ static void sally_AND(void)
+ {
+-   sally_a &= memory_Read(sally_address.w);
++   sally_a &= data_Read(sally_address.w);
+    sally_Flags(sally_a);
+ }
+ 
+@@ -279,7 +299,7 @@ static void sally_ASLA(void)
+ 
+ static void sally_ASL(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(data & 128)
+       sally_p |= SALLY_FLAG.C;
+@@ -287,7 +307,7 @@ static void sally_ASL(void)
+       sally_p &= ~SALLY_FLAG.C;
+ 
+    data <<= 1;
+-   memory_Write(sally_address.w, data);
++   data_Write(sally_address.w, data);
+    sally_Flags(data);
+ }
+ 
+@@ -308,7 +328,7 @@ static void sally_BEQ(void)
+ 
+ static void sally_BIT(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(!(data & sally_a))
+    {
+@@ -380,7 +400,7 @@ static void sally_CLV(void) {
+ }
+ 
+ static void sally_CMP(void) {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(sally_a >= data) {
+       sally_p |= SALLY_FLAG.C;
+@@ -394,7 +414,7 @@ static void sally_CMP(void) {
+ 
+ static void sally_CPX(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(sally_x >= data)
+       sally_p |= SALLY_FLAG.C;  
+@@ -406,7 +426,7 @@ static void sally_CPX(void)
+ 
+ static void sally_CPY(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(sally_y >= data)
+       sally_p |= SALLY_FLAG.C;
+@@ -418,8 +438,8 @@ static void sally_CPY(void)
+ 
+ static void sally_DEC(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
+-   memory_Write(sally_address.w, --data);
++   uint8_t data = data_Read(sally_address.w);
++   data_Write(sally_address.w, --data);
+    sally_Flags(data);
+ }
+ 
+@@ -435,14 +455,14 @@ static void sally_DEY(void)
+ 
+ static void sally_EOR(void)
+ {
+-   sally_a ^= memory_Read(sally_address.w);
++   sally_a ^= data_Read(sally_address.w);
+    sally_Flags(sally_a);
+ }
+ 
+ static void sally_INC(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
+-   memory_Write(sally_address.w, ++data);
++   uint8_t data = data_Read(sally_address.w);
++   data_Write(sally_address.w, ++data);
+    sally_Flags(data);
+ }
+ 
+@@ -472,19 +492,19 @@ static void sally_JSR(void)
+ 
+ static void sally_LDA(void)
+ {
+-   sally_a = memory_Read(sally_address.w);
++   sally_a = data_Read(sally_address.w);
+    sally_Flags(sally_a);
+ }
+ 
+ static void sally_LDX(void)
+ {
+-   sally_x = memory_Read(sally_address.w);
++   sally_x = data_Read(sally_address.w);
+    sally_Flags(sally_x);
+ }
+ 
+ static void sally_LDY(void)
+ {
+-   sally_y = memory_Read(sally_address.w);
++   sally_y = data_Read(sally_address.w);
+    sally_Flags(sally_y);
+ }
+ 
+@@ -499,13 +519,13 @@ static void sally_LSRA(void)
+ 
+ static void sally_LSR(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    sally_p &= ~SALLY_FLAG.C;
+    sally_p |= data & 1;
+ 
+    data >>= 1;
+-   memory_Write(sally_address.w, data);
++   data_Write(sally_address.w, data);
+    sally_Flags(data);
+ }
+ 
+@@ -515,7 +535,7 @@ static void sally_NOP(void)
+ 
+ static void sally_ORA(void)
+ {
+-   sally_a |= memory_Read(sally_address.w);
++   sally_a |= data_Read(sally_address.w);
+    sally_Flags(sally_a);
+ }
+ 
+@@ -556,7 +576,7 @@ static void sally_ROLA(void)
+ 
+ static void sally_ROL(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+    uint8_t temp = sally_p;
+ 
+    if(data & 128)
+@@ -566,7 +586,7 @@ static void sally_ROL(void)
+ 
+    data <<= 1;
+    data |= temp & 1;
+-   memory_Write(sally_address.w, data);
++   data_Write(sally_address.w, data);
+    sally_Flags(data);
+ }
+ 
+@@ -586,7 +606,7 @@ static void sally_RORA(void)
+ 
+ static void sally_ROR(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+    uint8_t temp = sally_p;
+ 
+    sally_p &= ~SALLY_FLAG.C;
+@@ -597,7 +617,7 @@ static void sally_ROR(void)
+       data |= 128;
+    }
+ 
+-   memory_Write(sally_address.w, data);
++   data_Write(sally_address.w, data);
+    sally_Flags(data);
+ }
+ 
+@@ -617,7 +637,7 @@ static void sally_RTS(void)
+ 
+ static void sally_SBC(void)
+ {
+-   uint8_t data = memory_Read(sally_address.w);
++   uint8_t data = data_Read(sally_address.w);
+ 
+    if(sally_p & SALLY_FLAG.D)
+    {
+@@ -694,17 +714,17 @@ static void sally_SEI(void)
+ 
+ static void sally_STA(void)
+ {
+-   memory_Write(sally_address.w, sally_a);
++   data_Write(sally_address.w, sally_a);
+ }
+ 
+ static void sally_stx(void)
+ {
+-   memory_Write(sally_address.w, sally_x);
++   data_Write(sally_address.w, sally_x);
+ }
+ 
+ static void sally_STY(void)
+ {
+-   memory_Write(sally_address.w, sally_y);
++   data_Write(sally_address.w, sally_y);
+ }
+ 
+ static void sally_TAX(void)
+diff --git a/core/libretro.c b/core/libretro.c
+index c6fd112..6442050 100644
+--- a/core/libretro.c
++++ b/core/libretro.c
+@@ -576,6 +576,13 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+    database_Load(cartridge_digest);
+ 
++   /* The adapter of Retro Emulator can choose the television standard instead of the one in the header. */
++   {
++      struct retro_variable video = { "frontend_video", NULL };
++      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &video) && video.value)
++         cartridge_region = strcmp(video.value, "PAL") == 0 ? REGION_PAL : REGION_NTSC;
++   }
++
+    environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_directory_c);
+ 
+    /* BIOS is optional */
+@@ -700,6 +707,8 @@ static INLINE uint32_t Rect_GetHeight(struct Rects *rect)
+    return (rect->bottom - rect->top) + 1;
+ }
+ 
++extern int frontend_debug_halted;
++
+ void retro_run(void)
+ {
+    const uint8_t *buffer = NULL;
+@@ -713,6 +722,8 @@ void retro_run(void)
+    update_input();
+ 
+    prosystem_ExecuteFrame(keyboard_data); /* wants input */
++   if (frontend_debug_halted)
++      return;
+ 
+    videoWidth  = Rect_GetLength(&maria_visibleArea);
+    videoHeight = Rect_GetHeight(&maria_visibleArea);

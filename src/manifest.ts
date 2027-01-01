@@ -2,8 +2,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { programOf } from './basic';
-import { canExpand, canZorro3, CHOICE_KEYS } from './core/libretro/choices';
-import { AMIGA_ENTRIES, MACHINES, type Emulation, type MachineKind } from './core/libretro/machines';
+import { canZorro3, CHOICE_KEYS, expansionsOf } from './core/libretro/choices';
+import { AMIGA_ENTRIES, MACHINES, MORE_DRIVES, type Emulation, type MachineKind } from './core/libretro/machines';
 import { romRoles } from './core/libretro/romRoles';
 import { isExecutableFile } from './debug/symbols';
 import { t } from './l10n';
@@ -60,6 +60,7 @@ function parseManifest(file: string, text: string, configuration?: string): Mani
   delete (emulation as { $schema?: string }).$schema;
   const near = (f?: string) => f && path.resolve(folder, f);
   if (emulation.roms) emulation.roms = Object.fromEntries(Object.entries(emulation.roms).map(([role, f]) => [role, near(f)!]));
+  if (emulation.disks) emulation.disks = emulation.disks.map((f) => near(f)!);
   return { ...emulation, program: near(program), symbols: near(symbols), configuration: chosen, configurations: names };
 }
 
@@ -146,6 +147,9 @@ function checkEntries(data: unknown, fail: (why: string) => Error, allowed: stri
     if (name !== 'model' && p.enum && !p.enum.includes(value as string)) throw fail(t('"{0}" can be: {1}', name, p.enum.join(', ')));
     if ((p.type === 'string' || name === 'model') && typeof value !== 'string') throw fail(t('"{0}" has to be text.', name));
     if (p.type === 'object' && !isObject(value)) throw fail(t('An object is expected.'));
+    if (name === 'disks' && !(Array.isArray(value) && value.length <= MORE_DRIVES && value.every((d) => typeof d === 'string' && d))) {
+      throw fail(t('"{0}" has to be a list of up to {1} files.', name, MORE_DRIVES));
+    }
     if (name === 'roms') {
       const roles = Object.keys(p.properties!);
       for (const [role, rom] of Object.entries(value as object)) {
@@ -173,10 +177,11 @@ function checkMachine(entries: Emulation, fail: (why: string) => Error): void {
   if (video && info.fixedVideo) throw wrong('video');
   if (amiga && machine !== 'amiga') throw wrong(amiga);
   if (entries.zorro3Ram && !canZorro3({ ...entries, machine })) throw fail(t('"{0}" needs a CPU from 68020 on.', 'zorro3Ram'));
+  if (entries.disks && machine !== 'atari') throw wrong('disks');
   const strange = Object.keys(entries.roms ?? {}).find((role) => !(role in romRoles({ ...entries, machine })));
   if (strange) throw wrong(`roms: ${strange}`);
   if (joystick && !info.ports.includes(joystick)) throw wrong(`joystick: ${joystick}`);
-  if (ramExpansion && !(info.ram?.includes(ramExpansion) && canExpand({ ...entries, machine }))) throw wrong(`ramExpansion: ${ramExpansion}`);
+  if (ramExpansion && !expansionsOf({ ...entries, machine })?.includes(ramExpansion)) throw wrong(`ramExpansion: ${ramExpansion}`);
 }
 
 /** What to start: the program itself, or the one that a retro.json names; with the manifest next to it. */
@@ -192,13 +197,13 @@ export function resolveProgram(file: string, configuration?: string): { program:
 
 /** The built program for a source file: from the manifest, otherwise the one with the same name. */
 export function programFor(file: string, configuration?: string): string | undefined {
-  if (/\.(prg|d64|crt|adf|xex|atr|sav|sna|tap)$/i.test(file) || isExecutableFile(file)) return file;
+  if (/\.(prg|d64|crt|adf|xex|atr|a26|a52|a78|sav|sna|tap)$/i.test(file) || isExecutableFile(file)) return file;
   const manifest = readManifest(path.dirname(file), configuration);
   const { program, machine } = manifest ?? {};
   if (program || path.basename(file) === MANIFEST) return program;
   if (machine === 'atari' && /\.bas$/i.test(file)) return programOf(file, machine);
   const z80 = z80Program(file, manifest);
   if (z80) return z80; // we can build it
-  const built = ['.prg', '.xex', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
-  return built.find((f) => fs.existsSync(f) && (/\.(prg|xex|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
+  const built = ['.prg', '.xex', '.a26', '.a52', '.a78', '.adf', '.exe', ''].map((ending) => file.replace(/\.[^./\\]+$/, ending)).filter((f) => f !== file);
+  return built.find((f) => fs.existsSync(f) && (/\.(prg|xex|a26|a52|a78|adf)$/.test(f) || isExecutableFile(f))) ?? (/\.bas$/i.test(file) ? built[0] : undefined); // BASIC we can build
 }

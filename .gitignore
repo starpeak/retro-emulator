@@ -15,6 +15,9 @@ examples/**/*.sav
 examples/**/*.dbg
 examples/**/*.sna
 examples/**/*.sld
+examples/**/*.a26
+examples/**/*.a52
+examples/**/*.a78
 examples/amiga/demo-c/demo
 examples/amiga/demo-vasm/demo
 .vscode-test/

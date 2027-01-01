@@ -1,6 +1,6 @@
 // What can be set for a computer; for the settings in the emulator tab. The names are those of the retro.json.
 import { romRoles } from './romRoles';
-import { ATARI_XL, familyOf, MACHINES, modelOf, type Computer, type Emulation, type MachineKind } from './machines';
+import { ATARI_XL, exchange, MACHINES, modelOf, type Computer, type Emulation, type MachineKind } from './machines';
 
 export type ChoiceKey = 'machine' | 'model' | 'video' | 'sid' | 'cpu' | 'fpu' | 'cpuClock' | 'chipRam' | 'slowRam' | 'ramExpansion' | 'zorro3Ram';
 export const CHOICE_KEYS: readonly ChoiceKey[] = ['machine', 'model', 'video', 'sid', 'cpu', 'fpu', 'cpuClock', 'chipRam', 'slowRam', 'ramExpansion', 'zorro3Ram'];
@@ -14,14 +14,20 @@ const cpuOfAmiga = (computer: Computer): string => computer.cpu ?? { A1200: '680
 /** 32 bit memory needs a CPU with as many address lines. */
 export const canZorro3 = (computer: Computer): boolean => !/^680[01]0$/.test(cpuOfAmiga(computer));
 
-/** The Atari 400 and 800 have other slots than the XL and XE, which are not emulated. */
-export const canExpand = (computer: Computer): boolean => computer.machine !== 'atari' || ATARI_XL.test(modelOf(computer)!);
+const ATARI_CARDS = [16, 80, 128, 144, 256, 512, 1024, 2048, 4096];
 
-/** withProgram: only computers that could run it, so no Amiga for a PRG and nothing else for a disk of the Amiga or the Atari. */
+/** Sizes for ramExpansion. The Atari 400 and 800 have slots for cards, the XL and XE do not. */
+export function expansionsOf(computer: Computer): readonly number[] | undefined {
+  if (computer.machine !== 'atari' || ATARI_XL.test(modelOf(computer)!)) return MACHINES[computer.machine].ram;
+  return modelOf(computer) === '400' ? [32, ...ATARI_CARDS] : ATARI_CARDS;
+}
+
+/** withProgram: only computers that could run it, so no Amiga for a PRG and nothing else for a disk of the Amiga or the Atari. Without one no console. */
 export function choicesFor(computer: Computer, withProgram: boolean): Choice[] {
   const { machine } = computer;
   const info = MACHINES[machine];
-  const machines = (Object.keys(MACHINES) as MachineKind[]).filter((m) => !withProgram || familyOf(m) === familyOf(machine));
+  const ram = expansionsOf(computer);
+  const machines = (Object.keys(MACHINES) as MachineKind[]).filter((m) => (withProgram ? exchange(m, machine) : !MACHINES[m].console));
   const all: (Choice | false | undefined)[] = [
     { key: 'machine', values: machines, required: true },
     info.models && { key: 'model', values: info.models, required: true },
@@ -35,7 +41,7 @@ export function choicesFor(computer: Computer, withProgram: boolean): Choice[] {
       { key: 'chipRam', values: [512, 1024, 1536, 2048] },
       { key: 'slowRam', values: [0, 512, 1024, 1536, 1792] },
     ] as (Choice | false)[] : []),
-    info.ram && canExpand(computer) && { key: 'ramExpansion', values: info.ram },
+    ram && { key: 'ramExpansion', values: ram },
     machine === 'amiga' && canZorro3(computer) && { key: 'zorro3Ram', values: [16384, 32768, 65536, 131072] },
   ];
   return all.filter((c): c is Choice => Boolean(c));
@@ -50,6 +56,7 @@ export function fitting(computer: Computer, withProgram: boolean): Computer {
     if (choice?.required) (out as Record<string, unknown>)[key] ??= choice.values[0];
   }
   if (out.machine !== 'c128') delete out.columns;
+  if (out.machine !== 'atari') delete out.disks;
   if (out.joystick && !MACHINES[out.machine!].ports.includes(out.joystick)) delete out.joystick;
   if (out.roms) {
     const roles = romRoles(out as Computer);

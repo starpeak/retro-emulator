@@ -542,14 +542,14 @@ canvas.addEventListener('keydown', (e) => {
   // While debugging, continue, pause and step belong to VS Code even if the emulator has the focus.
   if (debug.attached && DEBUG_KEYS.has(e.code)) return;
   if (e.metaKey || (e.ctrlKey && e.shiftKey)) { releaseInputs(); return; }
-  const joy = joystickPort() ? joystickKey(e.code) : undefined;
+  const joy = joystickPort() ? joystickKey(e.code, core ? MACHINES[core.computer.machine].fireButtons : 1) : undefined;
   if (joy !== undefined) joyKeys |= joy;
   else if (!e.repeat && !keyboard.press(e)) return;
   e.preventDefault();
   e.stopPropagation();
 });
 canvas.addEventListener('keyup', (e) => {
-  const joy = joystickPort() ? joystickKey(e.code) : undefined;
+  const joy = joystickPort() ? joystickKey(e.code, core ? MACHINES[core.computer.machine].fireButtons : 1) : undefined;
   if (joy !== undefined) joyKeys &= ~joy;
   else keyboard.release(e.code);
   e.preventDefault();

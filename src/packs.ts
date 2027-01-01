@@ -6,7 +6,7 @@ import { familyOf, MACHINES, type MachineKind } from './core/libretro/machines';
 import { t } from './l10n';
 
 /** Of the exports of our cores. Goes up when an older pack no longer works with this version, or the other way round. */
-export const INTERFACE = 1;
+export const INTERFACE = 2;
 const ROOT = path.resolve(__dirname, '..');
 
 export type Pack = ReturnType<typeof familyOf>;

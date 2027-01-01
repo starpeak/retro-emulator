@@ -26,3 +26,4 @@ Process: [ADR-EMU-0001](0001-record-architecture-decisions.md) · Template: [000
 | [ADR-EMU-0018](0018-one-extension-per-family-of-computers.md) | One extension per family of computers, and a base for all | Proposed | 2026-12-31 |
 | [ADR-EMU-0019](0019-publish-from-github-actions-without-a-token.md) | Publish from GitHub Actions, without a token | Proposed | 2026-12-31 |
 | [ADR-EMU-0020](0020-ship-sjasmplus-as-the-assembler-for-the-z80.md) | Ship sjasmplus as the assembler for the Z80 | Proposed | 2026-12-31 |
+| [ADR-EMU-0021](0021-use-prosystem-for-the-atari-7800-and-atari800-for-the-5200.md) | Use ProSystem for the Atari 7800 and Atari800 for the 5200 | Proposed | 2027-01-01 |

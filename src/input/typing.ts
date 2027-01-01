@@ -5,7 +5,7 @@ import type { KeyInput } from './Keyboard';
 /** Special keys as browser key codes, see keymap.ts. */
 const KEYS: Record<string, string> = {
   RETURN: 'Enter', RUNSTOP: 'Escape', RESTORE: 'PageUp', HOME: 'Home', DEL: 'Backspace', SPACE: 'Space', CTRL: 'Tab', CBM: 'ControlLeft', ESC: 'End', HELP: 'Help',
-  OPTION: 'F2', SELECT: 'F3', START: 'F4', BREAK: 'End',
+  OPTION: 'F2', SELECT: 'F3', START: 'F4', PAUSE: 'F2', RESET: 'F5', BREAK: 'End',
   UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`F${n}`, `F${n}`])),
 };

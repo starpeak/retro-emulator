@@ -1,0 +1,5 @@
+{
+  "machine": "atari5200",
+  "program": "demo.a52",
+  "build": "java -jar \"$KICKASS\" demo.asm -binfile -o demo.a52 -debugdump"
+}

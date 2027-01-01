@@ -19,7 +19,7 @@ import type { Breakpoints } from '../debug/Inspector';
 import { Machine } from '../headless/Machine';
 import type { RunResult } from '../live/protocol';
 import { TabMachine } from '../live/TabMachine';
-import { DIRECTIONS } from '../input/joystick';
+import { checkButtons, DIRECTIONS } from '../input/joystick';
 import { KEY_NAMES } from '../input/typing';
 import { basicInMemory } from '../build';
 import { arrayName } from '../debug/basicVariables';
@@ -42,7 +42,7 @@ interface Tool {
 const MAX_FRAMES = 15000; // five minutes of emulated time
 const AT = 'Label, $address, expression (counter + 1) or source line (demo.asm:42)';
 const AT_BREAKPOINT = `${AT}. In a BASIC program the number of a line: 100`;
-const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga"|"atari", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "roms": {"kernal": "own.bin", "drive1541": …} (instead of the original ones), "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
+const MANIFEST_FORMAT = '{"machine": "c64"|"scpu64"|"c128"|"vic20"|"c16"|"c116"|"plus4"|"pet"|"amiga"|"atari"|"atari2600"|"atari5200"|"atari7800"|"spectrum", "model": "C64C"|"A1200"|"8032"|…, "program": "main.prg", "symbols", "video": "pal"|"ntsc", "sid": "6581"|"8580", "ramExpansion": KB (REU, or VIC-20: 3|8|16|24|35), "disks": ["data.atr", …] (Atari: D2: to D8:), "columns": 40|80|"both" (C128), "joystick": 0|1|2, "roms": {"kernal": "own.bin", "drive1541": …, "bios": … (5200, 7800)} (instead of the original ones), "configurations": {"PAL": {…}, "NTSC": {…}}}, all optional. Each configuration adds to the common entries or replaces them; the first one is the default.';
 const WITH_MODELS = Object.entries(MACHINES).filter(([, { models }]) => models);
 const MODELS = [...new Set(WITH_MODELS.flatMap(([, { models }]) => models!))];
 const pick = (a: Args, ...names: string[]) => Object.fromEntries(names.filter((n) => a[n] !== undefined).map((n) => [n, a[n]]));
@@ -85,7 +85,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
 
   const ACCESS: Record<string, DataAccess> = { write: 'write', read: 'read', access: 'readWrite' };
   /** Chips that work through a list, and in which computers they are. */
-  const LISTS: Record<string, { chip: VideoChip; missing: string }> = { copper: { chip: 'custom', missing: 'on: only the Amiga has a copper.' }, antic: { chip: 'antic', missing: 'on: only the Atari has ANTIC.' } };
+  const LISTS: Record<string, { chip: VideoChip; missing: string }> = { copper: { chip: 'custom', missing: 'on: only the Amiga has a copper.' }, antic: { chip: 'antic', missing: 'on: only the Atari 400 to XE and the 5200 have ANTIC.' } };
   /** The arguments of a breakpoint; length: of a data breakpoint. */
   const parse = (b: Args) => {
     if (typeof b?.at !== 'string') throw new Error('Every breakpoint needs at.');
@@ -273,9 +273,9 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     start: {
-      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET, Amiga, Atari 400/800/XL/XE or ZX Spectrum without a window, with a program or at the BASIC prompt, and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs. Without a program, RETRO_EMULATOR_OWN_ROMS can name ROMs of the user for it.',
+      description: 'Starts a C64 (also with SuperCPU), C128, VIC-20, C16, C116, Plus/4, PET, Amiga, Atari 400/800/XL/XE, Atari 2600, 5200 or 7800 or ZX Spectrum without a window, with a program or at the BASIC prompt (the consoles of Atari always need a cartridge), and replaces the previous one. Without machine the retro.json next to the program decides, then its name (*_vic20.prg, *.adf) or that it is an Amiga executable, then its load address: $0401 PET, $0801 C64, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128. Returns once the program is running or stopped. The computer is halted between calls; time only passes in run, type, joystick, mouse and step. The SuperCPU has no debugger yet: only run, screenshot, type, joystick, mouse and snapshot. The Amiga starts with the free Kickstart replacement AROS unless RETRO_EMULATOR_KICKSTARTS names a folder with ROMs. Without a program, RETRO_EMULATOR_OWN_ROMS can name ROMs of the user for it.',
       properties: {
-        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer; for Atari BASIC the retro.json next to it says "machine": "atari"), XEX, ATR, SAV (Atari BASIC, from SAVE), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, TAP, TZX, Z80, SNA, SZX, DSK, TRD or SCL of the Spectrum, or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
+        program: { type: 'string', description: 'Path to a PRG, BAS (BASIC as text; it is built in memory, as is the one next to a PRG if it is newer; for Atari BASIC the retro.json next to it says "machine": "atari"), XEX, ATR, SAV (Atari BASIC, from SAVE), D64, T64, TAP, CRT or P00, ADF or another Amiga disk, TAP, TZX, Z80, SNA, SZX, DSK, TRD or SCL of the Spectrum, A26, A52 or A78 of the consoles of Atari (a BIN needs "machine" in the retro.json), or to a retro.json. If omitted: BASIC. A retro.json in the folder of the program defines the emulation: ' + MANIFEST_FORMAT },
         symbols: { type: 'string', description: 'Symbol file (.dbg from KickAssembler, cc65 or scripts/asm68k.mjs for the Amiga, VICE labels). If omitted, it is looked up next to the program. A BASIC program without one is debugged by its lines if its .bas is next to it: breakpoints at line numbers, step per line, variables in evaluate.' },
         configuration: { type: 'string', description: 'Which of the configurations of the retro.json, default the first one' },
         machine: { type: 'string', enum: Object.keys(MACHINES) },
@@ -416,7 +416,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     joystick: {
       description: 'Presses the joystick while the computer runs, then releases it. The PET has none.',
       properties: {
-        press: { type: 'array', items: { type: 'string', enum: Object.keys(DIRECTIONS) }, description: 'directions and fire, at the same time' },
+        press: { type: 'array', items: { type: 'string', enum: Object.keys(DIRECTIONS) }, description: 'directions and fire, at the same time; fire2: the second button of the Atari 5200 and 7800' },
         port: { type: 'integer', minimum: 1, maximum: 2, description: 'default 2, on the VIC-20 1' },
         frames: { ...frames, description: 'frames to hold it, default 10' },
         hold: { type: 'boolean', description: 'do not release until the next call for this port' },
@@ -431,6 +431,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
           if (!Object.hasOwn(DIRECTIONS, d)) throw new Error(`Unknown: ${d}. Available: ${Object.keys(DIRECTIONS).join(', ')}`);
           bits |= DIRECTIONS[d];
         }
+        checkButtons(m().computer, bits);
         await m().joystick(port, bits);
         const r = await m().run(a.frames ?? 10);
         if (!a.hold) await m().joystick(port, 0);
@@ -453,7 +454,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
     },
     state: { description: 'Registers, raster position, call chain and source at the current position.', properties: {}, readOnly: true, run: state },
     video: {
-      description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. Amiga: the custom chips, with DMA, copper, blitter and audio. As of the current raster position.',
+      description: 'The video chip in readable form: colours, mode, addresses of screen and character set, sprites of the VIC-II, sound of VIC, TED and PET. C128: VIC-II and VDC. Amiga: the custom chips, with DMA, copper, blitter and audio. Consoles of Atari: TIA and MARIA with their objects, voices, switches, bank. As of the current raster position.',
       properties: {},
       readOnly: true,
       async run() {
@@ -480,7 +481,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
     },
     display_list: {
-      description: 'Atari: the display list of ANTIC in readable form, one line per instruction: address, bytes, first line of the picture, mode, address of the screen, height, interrupts (DLI), jumps; > what is shown now. The state right now; a program may change the list for every picture.',
+      description: 'Atari, also the 5200: the display list of ANTIC in readable form, one line per instruction: address, bytes, first line of the picture, mode, address of the screen, height, interrupts (DLI), jumps; > what is shown now. The state right now; a program may change the list for every picture.',
       properties: {
         at: { type: 'string', description: 'address or label of another list; default: the one of the current picture' },
         from: { type: 'integer', minimum: 0, description: 'skip so many lines, default 0' },
@@ -488,7 +489,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       },
       readOnly: true,
       async run(a) {
-        if (!atari()) throw new Error('Only the Atari has a display list.');
+        if (!atari()) throw new Error('Only the Atari 400 to XE and the 5200 have a display list of ANTIC.');
         return part(displayListLines(await readDisplayList(readBytes, a.at === undefined ? undefined : (await m().address(a.at))[0])), a, 'ANTIC');
       },
     },
@@ -509,6 +510,7 @@ export function createTools(cores: Cores): Record<string, Tool> {
       properties: { count: { type: 'integer', minimum: 1, maximum: 256, description: 'only the first ones from the top, default 48' } },
       readOnly: true,
       async run(a) {
+        if (m().chips.some((c) => c === 'tia' || c === 'maria')) throw new Error(`Not for the ${machineName(m().computer)}: the tool video describes its ${m().chips.includes('tia') ? 'players, missiles and ball' : 'objects'}.`);
         if (!hasSprites(m().chips)) throw new Error(`The ${machineName(m().computer)} has no sprites.`);
         const all = await readSprites(m().chips, async (r) => m().request(r));
         if (!all.length) return 'No sprite is on the screen.';

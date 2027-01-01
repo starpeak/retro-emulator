@@ -19,9 +19,12 @@
         "pet",
         "amiga",
         "atari",
+        "atari2600",
+        "atari5200",
+        "atari7800",
         "spectrum"
       ],
-      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf, *.xex, *.tzx …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
+      "description": "Computer to emulate; scpu64 is a C64 with SuperCPU. If omitted, the name of the program decides (*_vic20.prg, *_plus4.d64, *.adf, *.xex, *.a26, *.a52, *.a78, *.tzx …), then its load address: $0401 PET, $1001 VIC-20 or Plus/4, $1201 VIC-20 with expansion, $1C01 C128, otherwise C64."
     },
     "model": {
       "enum": [
@@ -93,8 +96,11 @@
         8,
         16,
         24,
+        32,
         35,
+        80,
         128,
+        144,
         256,
         512,
         1024,
@@ -103,7 +109,7 @@
         8192,
         16384
       ],
-      "description": "Memory expansion in KB. C64, C128: REU from 128 on. SuperCPU: its own memory from 1024 on. Amiga: fast memory (Zorro II), 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. VIC-20: 3 to 35; if omitted, the load address of the program decides."
+      "description": "Memory expansion in KB. C64, C128: REU from 128 on. SuperCPU: its own memory from 1024 on. Amiga: fast memory (Zorro II), 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. Atari 400 and 800, which then have 48 KB and a card: 128 to 4096 (Axlon), 16, 80 or 144 (Mosaic); 400 also 32 without a card. VIC-20: 3 to 35; if omitted, the load address of the program decides."
     },
     "cpu": {
       "enum": [
@@ -180,6 +186,16 @@
       ],
       "description": "Port that the cursor keys control at the start, 0: they stay cursor keys. Default 2, or 1 for files named *_j1.* and on the VIC-20, which has only one."
     },
+    "disks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 7,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Atari: disks in the drives D2: to D8:, relative to this file, for example [\"data.atr\"]. The program itself is in D1:. What is written to them is lost at the end."
+    },
     "roms": {
       "type": "object",
       "additionalProperties": false,
@@ -234,6 +250,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Plus/4: second half of the built-in software, 16 KB."
+        },
+        "bios": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Atari 5200: its BIOS, 2 KB. Atari 7800: its BIOS, 4 or 16 KB, which shows the Atari logo at the start."
         },
         "supercpu": {
           "type": "string",
@@ -332,6 +353,9 @@
           },
           "joystick": {
             "$ref": "#/properties/joystick"
+          },
+          "disks": {
+            "$ref": "#/properties/disks"
           },
           "roms": {
             "$ref": "#/properties/roms"

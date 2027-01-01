@@ -3,7 +3,7 @@
 [![Tests](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml/badge.svg)](https://github.com/starpeak/retro-emulator/actions/workflows/tests.yml)
 
 VS Code extension that emulates the computers of Commodore in an editor tab: C64 (also with SuperCPU), C128, VIC-20, C16, C116,
-Plus/4, PET and Amiga, the Atari 400, 800, XL and XE and the ZX Spectrum. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
+Plus/4, PET and Amiga, the Atari 400, 800, XL and XE, the consoles Atari 2600, 5200 and 7800 and the ZX Spectrum. With a debugger for assembler, C and BASIC in the source, tests for your programs and an MCP server.
 
 | C64 | Amiga | Atari |
 |---|---|---|
@@ -36,7 +36,8 @@ Apple chip and Linux x64). BASIC needs nothing else.
   Computer …" offers all computers.
 - "Retro Emulator: Run Program" (also in the context menu of the explorer) loads PRG, D64, T64, TAP,
   CRT or P00, for the Amiga ADF, ADZ, DMS, IPF, FDI, HDF, HDZ
-  or a plain executable, for the Atari XEX, ATR, ATX, XFD, DCM, CAS, CAR and SAV, a program from `SAVE` of Atari BASIC.
+  or a plain executable, for the Atari XEX, ATR, ATX, XFD, DCM, CAS, CAR and SAV, a program from `SAVE` of Atari BASIC,
+  for its consoles A26, A52, A78, CAR and BIN.
 - Which computer a program gets, see [below](#which-computer-a-program-gets). Debugger, tests and MCP server work with
   all of them, except that the SuperCPU has no debugger yet: F5 just runs its programs.
 - Sound starts with the first click or key in the picture, because browsers do not allow it earlier.
@@ -49,7 +50,7 @@ Apple chip and Linux x64). BASIC needs nothing else.
 - After reloading the window the tab continues where it was (state saved every 2 seconds). What a
   program writes to a disk image does not end up in the file.
 - The interface follows the display language of VS Code: English and German.
-- Amiga: see [below](#amiga). Atari: see [below](#atari).
+- Amiga: see [below](#amiga). Atari: see [below](#atari), also for its [consoles](#atari-consoles).
 - Tests for programs, see below.
 
 ## Which computer a program gets
@@ -66,6 +67,9 @@ Apple chip and Linux x64). BASIC needs nothing else.
 | PET, CBM | xpet | CRTC, or the fixed logic of the 2001 and 3000 | `pet` | `$0401` |
 | Amiga | PUAE | OCS, ECS or AGA | extension | – |
 | Atari 400, 800, XL, XE | Atari800 | ANTIC and GTIA | `atari`, extension | – |
+| Atari 2600 | Stella 2014 | TIA | `atari2600`, extension | – |
+| Atari 5200 | Atari800 | ANTIC and GTIA | `atari5200`, extension | – |
+| Atari 7800 | ProSystem | MARIA and TIA | `atari7800`, extension | – |
 | ZX Spectrum | Fuse | ULA and AY | `spectrum`, extension | – |
 
 The Amiga is an A500; hard disks and names with `AGA` or `A1200` get an A1200. The Atari is an 800XL. All other cores are
@@ -82,15 +86,16 @@ server. All entries are optional; VS Code suggests them and marks mistakes.
 
 | Entry | |
 |---|---|
-| `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"`, `"amiga"` or `"atari"`; if omitted, file name and load address decide |
+| `machine` | `"c64"`, `"scpu64"` (C64 with SuperCPU), `"c128"`, `"vic20"`, `"c16"`, `"c116"`, `"plus4"`, `"pet"`, `"amiga"`, `"atari"`, `"atari2600"`, `"atari5200"`, `"atari7800"` or `"spectrum"`; if omitted, file name and load address decide |
 | `model` | variant with its chips, see the next table |
 | `program`, `symbols` | relative to the folder; F5 in any source file there starts this program |
 | `build` | command that builds the program, see below |
-| `video` | `"pal"` (default) or `"ntsc"` |
+| `video` | `"pal"` (default) or `"ntsc"`; the Atari 2600 and 7800 follow the cartridge if omitted |
 | `sid` | C64, C128: `"6581"` or `"8580"` |
-| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024. VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
+| `ramExpansion` | in KB. C64, C128: REU, 128 to 16384. SuperCPU: its own memory, 1024 to 16384. Amiga: fast memory, 1024 to 8192. Atari 800XL and 130XE: 256 (320 KB in all), 512 or 1024; 400 and 800: see [Atari](#atari). VIC-20: 3, 8, 16, 24 or 35; if omitted, the load address decides |
 | `columns` | C128: picture at the start, 40 (VIC-II), 80 (VDC) or `"both"` at the same time; `expect screen` and the MCP server then use both, too |
 | `roms` | your own ROMs instead of the original ones, see [below](#your-own-roms) |
+| `disks` | Atari: disks in the drives `D2:` to `D8:`, for example `["data.atr"]` |
 | `joystick` | port for the cursor keys at the start, 0: they stay cursor keys |
 | `cpu`, `fpu`, `cpuClock`, `chipRam`, `slowRam`, `zorro3Ram` | [Amiga](#amiga) only |
 | `configurations` | several variants, see below |
@@ -133,6 +138,7 @@ The MCP server does not see the settings of VS Code; for its own computers the e
 | Drives of all others | `drive1541` (D64), `drive1571` (D71, on the C128 also D64), `drive1581` (D81) |
 | Amiga | `kickstart` |
 | Atari | `os`, `basic` (is then switched on for programs, too) |
+| Atari 5200, 7800 | `bios` |
 
 The size has to be that of the original; a load address in front is left out. The drives check the sum of their ROM when they are switched
 on and do nothing if it is wrong. The BASIC debugger needs the original BASIC.
@@ -361,6 +367,10 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   MCP server they are `{OPTION}`, `{SELECT}`, `{START}`, `{F5}`, `{HELP}` and `{BREAK}`.
 - **Programs:** a XEX starts at its run address, disks and cassettes boot by themselves. BASIC is off then, as with OPTION held while
   switching on; without a program there is the BASIC prompt.
+- **More drives:** `"disks": ["data.atr", "save.atr"]` in the `retro.json` puts disks into `D2:` and `D3:`, up to `D8:`. What a program writes stays in
+  the emulator and is gone with the next start; your files do not change.
+- **More memory for the 400 and 800:** `"ramExpansion"` from 128 to 4096 is an Axlon RAMdisk (16 KB at $4000, chosen by $CFFF), 16, 80 or 144 a Mosaic
+  RAM Select (4 KB at $C000, chosen by a write to $FFC0 and up). The computer has 48 KB besides; for the 400 there is also 32, just that.
 - **Atari BASIC:** with `"machine": "atari"` in the `retro.json`, F5 on `demo.bas` builds `demo.sav`, starts and debugs it as in [BASIC](#basic), with
   the original BASIC and Altirra. The text is as `LIST` shows it. Lower case is allowed, `;` in front leaves a line out, and characters without a key are
   written as `{clear}`, `{up}`, `{3 down}`, `{esc}`, `{ctrl-a}`, `{heart}` or `{$7d}`; `{inv}` and `{norm}` go around inverse ones. What the ROM would
@@ -374,7 +384,25 @@ Avery Lee are included, so nothing has to be installed; a few old programs that 
   computer halts when ANTIC begins with that instruction, once per picture; conditions, hit counts and log messages work, too. The MCP server
   has the tool `display_list`, and breakpoints with `on: "antic"`.
 - **Example:** [demo.asm](examples/atari/demo-asm/demo.asm) shows how to write a XEX with KickAssembler.
-- **Not there:** the console 5200, more memory for 400 and 800, a second to fourth drive.
+
+## Atari consoles
+
+[Stella 2014](https://github.com/libretro/stella2014-libretro) emulates the 2600, [Atari800](https://github.com/libretro/libretro-atari800) the 5200 and
+[ProSystem](https://github.com/libretro/prosystem-libretro) the 7800. They come in the extension "Retro Emulator: Atari" and need no ROMs, only a cartridge.
+
+- **Cartridges:** A26, A52, A78, and CAR for the 5200. A `.bin` needs a name such as `game (atari7800).bin`, or `"machine"` in the `retro.json`. The cores recognize
+  the kind of bank switching themselves.
+- **Joystick:** the cursor keys or a gamepad. The second button of the 5200 and 7800 is Shift, in tests and for the MCP server `fire2`. The stick of the 5200 is
+  analog in the original; here it is in the middle or all the way to one side.
+- **Keypad of the 5200:** 0 to 9, `*` and `#`; F4 is START, P or F2 PAUSE, F5 RESET.
+- **Switches of the 2600 and 7800:** F3 SELECT, F4 or F5 RESET, F7 and F8 the difficulty of the left and right player (A or B). On the 2600 F6 changes between
+  colour and black and white, on the 7800 F2 is PAUSE. In tests and for the MCP server `{F3}` and so on.
+- **Debugger:** as for the other computers with a 6502, with source for programs by KickAssembler and cc65. "Hardware" shows what was last written to the chips:
+  players, missiles and playfield of the TIA, the lists of MARIA with all their objects, voices, switches and the bank. The 5200 has the display list and
+  "Show Sprites" like the computers, see [above](#atari).
+- **BIOS:** the 5200 starts with the free one by Avery Lee, the 7800 goes straight to the cartridge. Your own is `bios` in [`roms`](#your-own-roms).
+- **Not there:** the keypad and driving controllers, light guns, and paddles as a knob: games for paddles are steered with the cursor keys. "Show Sprites" for the 2600
+  and 7800. A breakpoint does not tell banks at the same address apart.
 
 ## ZX Spectrum
 
@@ -425,6 +453,9 @@ To try one, open its source file and press F5; the first time that builds the pr
 | [examples/pet/demo-bas](examples/pet/demo-bas/demo.bas) | PET 4032: kaleidoscope of graphics characters |
 | [examples/atari/demo-asm](examples/atari/demo-asm/demo.asm) | plasma in the 16 hues of the GTIA, four players, a title with a colour per line, fine scroller, three voices; runs on a 400 with 16 KB, too; with tests |
 | [examples/atari/demo-bas](examples/atari/demo-bas/demo.bas) | Atari BASIC: a fan whose colours wander, two players, melody and bass, joystick; with tests |
+| [examples/atari2600/demo-asm](examples/atari2600/demo-asm/demo.asm) | Atari 2600: a saucer, a star and mountains below an evening sky, drawn line by line in 4 KB; with tests |
+| [examples/atari5200/demo-asm](examples/atari5200/demo-asm/demo.asm) | Atari 5200: a ship that follows the stick, both buttons and the keypad; with tests |
+| [examples/atari7800/demo-asm](examples/atari7800/demo-asm/demo.asm) | Atari 7800: a double helix of 26 balls by MARIA, a colour for every line, two voices; with tests |
 | [examples/spectrum/demo-asm](examples/spectrum/demo-asm/demo.asm) | ZX Spectrum 48K and 128K: colours that run through a title, fine scroller, stripes in the border, a tune by the beeper; with tests |
 | [examples/amiga/demo-asm](examples/amiga/demo-asm/demo.asm) | OCS and AGA in one: glass cube by the blitter, plasma in 32 or 256 colours, 192 stars, scroller with reflection, four voices; the mouse turns the cube |
 | [examples/amiga/demo-vasm](examples/amiga/demo-vasm/demo.asm) | program for the shell, by vasm: 14 balls by the blitter, sky and moving reflection by the copper, three voices |

@@ -77,7 +77,7 @@ function parseStep(text: string): StepBody {
   if ((m = /^set\s+([a-z][a-z0-9]*[$%]?(?:\s*\(.+?\))?)\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setVariable', name: m[1], value: m[2] };
   if ((m = /^set\s+([wl]?)\[(.+?)\]\s*=(?!=)\s*(.+)$/i.exec(text))) return { do: 'setMemory', at: m[2], size: ({ '': 1, w: 2, l: 4 } as const)[m[1].toLowerCase() as '' | 'w' | 'l'], value: m[3] };
   if ((m = /^type\s+(.+)$/.exec(text))) return { do: 'type', text: quoted(m[1]) };
-  if ((m = /^joystick(?:\s+([12]))?((?:\s+(?:up|down|left|right|fire))+)(?:\s+for\s+(\d+)(?:\s+frames?)?)?$/.exec(text))) {
+  if ((m = /^joystick(?:\s+([12]))?((?:\s+(?:up|down|left|right|fire2?))+)(?:\s+for\s+(\d+)(?:\s+frames?)?)?$/.exec(text))) {
     return { do: 'joystick', port: m[1] ? (Number(m[1]) as 1 | 2) : undefined, directions: m[2].trim().split(/\s+/), frames: Number(m[3] ?? 10) };
   }
   if ((m = /^expect\s+screen\s+(contains|lacks)\s+(.+)$/.exec(text))) return { do: 'expectScreen', text: quoted(m[2]), present: m[1] === 'contains' };

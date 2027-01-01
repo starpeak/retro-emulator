@@ -32,6 +32,9 @@ const ROLES: Record<Exclude<MachineKind, 'pet' | 'atari'>, Record<string, RomRol
   plus4: { ...TED, functionLo: role(/^PLUS4\/3plus1-317053/, 16), functionHi: role(/^PLUS4\/3plus1-317054/, 16) },
   c16: TED,
   c116: TED,
+  atari2600: {}, // it has none
+  atari7800: { bios: role(/^7800 BIOS/, 4, 16) },
+  atari5200: { bios: role(/^atari5200\.rom$/, 2) },
   spectrum: {}, // those in the core
   amiga: { kickstart: role(/^kickstart\.rom$/, 256, 512) },
 };

@@ -189,7 +189,7 @@ const test = async (name, fn) => { const t = Date.now(); await fn(); console.log
     await fails('blitter', {}, /Only the Amiga/);
     await fails('display_list', {}, /Only the Atari/);
     await fails('sprites', {}, /The VIC-20 has no sprites/);
-    await fails('breakpoints', { list: [{ at: '$1000', on: 'antic' }] }, /only the Atari has ANTIC/);
+    await fails('breakpoints', { list: [{ at: '$1000', on: 'antic' }] }, /only the Atari 400 to XE and the 5200 have ANTIC/);
     await fails('breakpoints', { list: [{ at: '$1000', on: 'copper' }] }, /only the Amiga has a copper/);
     assert.match(await call('video', {}), /^VIC\n[^]*Size: 22 columns, 23 rows/);
     await call('joystick', { press: ['fire'] });

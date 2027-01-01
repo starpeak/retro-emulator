@@ -17,3 +17,11 @@
 [submodule "wasm/sjasmplus"]
 	path = wasm/sjasmplus
 	url = https://github.com/z00m128/sjasmplus.git
+[submodule "wasm/stella2014-libretro"]
+	path = wasm/stella2014-libretro
+	url = https://github.com/libretro/stella2014-libretro.git
+	ignore = dirty
+[submodule "wasm/prosystem-libretro"]
+	path = wasm/prosystem-libretro
+	url = https://github.com/libretro/prosystem-libretro.git
+	ignore = dirty

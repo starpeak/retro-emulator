@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
 const { crc32, deflateRawSync } = require('zlib');
-const { MACHINES } = require('../out/core/libretro/machines');
+const { familyOf, MACHINES } = require('../out/core/libretro/machines');
 const { nodeCores } = require('../out/headless/nodeCores');
 const { ATARI_ROMS, atariRoms, copyAtariRoms, copyRoms, downloadAtariRoms, downloadRoms, removeAtariRoms, romFolder, romsFor, ROMS } = require('../out/roms');
 
@@ -18,13 +18,13 @@ const names = Object.keys(ROMS);
 const test = async (name, fn) => { await fn(); console.log(`ok  ${name}`); };
 
 (async () => {
-  await test('Every computer gets its ROMs, Amiga, Atari and Spectrum need none', async () => {
+  await test('Every computer of Commodore gets its ROMs, the others need none', async () => {
     process.env.RETRO_EMULATOR_ROMS = installed;
     for (const machine of Object.keys(MACHINES)) {
       const roms = romsFor(machine);
       assert.ok(roms, `${machine}: npm run install:roms`);
-      assert.equal(Object.keys(roms).length > 14, !['amiga', 'atari', 'spectrum'].includes(machine), machine);
-      assert.equal(romsFor(machine, at('none')) === undefined, !['amiga', 'atari', 'spectrum'].includes(machine), machine);
+      assert.equal(Object.keys(roms).length > 14, familyOf(machine) === 'commodore', machine);
+      assert.equal(romsFor(machine, at('none')) === undefined, familyOf(machine) === 'commodore', machine);
     }
   });
 

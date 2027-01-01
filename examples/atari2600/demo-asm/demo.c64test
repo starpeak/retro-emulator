@@ -1,0 +1,33 @@
+// Tests for the demo on the Atari 2600 (retro.json).
+program demo.a26
+
+test "the joystick moves the saucer"
+  run 5 frames
+  expect [saucerX] == 76
+  joystick right for 10 frames
+  expect [saucerX] == 86
+  joystick left up for 20 frames
+  expect [saucerX] == 66
+  expect [saucerY] == 130
+
+test "the saucer stays in the picture"
+  run 2 frames
+  joystick left down for 200 frames
+  expect [saucerX] == 8
+  expect [saucerY] == 60
+
+test "a caught star counts, sounds and is somewhere else"
+  run 2 frames
+  set [starX] = 76
+  set [starY] = 110
+  run 2 frames
+  expect [score] == 1
+  expect [tone] > 0
+  expect [starX] != 76
+
+test "random numbers are never 0 and change"
+  call shuffle
+  expect a != 0
+  set [random] = 1
+  call shuffle
+  expect a == $b4

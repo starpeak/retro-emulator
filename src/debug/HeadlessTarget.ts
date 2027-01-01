@@ -5,7 +5,7 @@ import { LibretroCore } from '../core/libretro/LibretroCore';
 import { computerFor, type Cores } from '../core/libretro/machines';
 import { coreOptions } from '../core/libretro/coreOptions';
 import { DebugController } from './DebugController';
-import { customRoms } from '../customRoms';
+import { ownFiles } from '../customRoms';
 import { resolveProgram } from '../manifest';
 import type { DebugEvent, DebugRequest, DebugTarget } from './protocol';
 
@@ -24,7 +24,7 @@ export class HeadlessTarget implements DebugTarget {
     const first = !this.core;
     const data = await fs.readFile(program);
     const computer = computerFor(name, data, emulation);
-    this.core = await LibretroCore.create(await this.cores(computer.machine), coreOptions(computer, { name, data }, customRoms(computer)));
+    this.core = await LibretroCore.create(await this.cores(computer.machine), coreOptions(computer, { name, data }, ownFiles(computer)));
     if (computer.columns) this.core.show(computer.columns);
     this.controller.setCore(this.core);
     if (first) this.loop();
