@@ -180,6 +180,34 @@ const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) retu
     await until(() => sent.at(-1).kickstart.folder === undefined);
   });
 
+  await test('A page that begins again confirms its start; one that is lost or loaded twice gets it again', async () => {
+    const { EmulatorPanel } = require('../out/panel/EmulatorPanel');
+    const tab = EmulatorPanel.active;
+    const before = EmulatorPanel.patience;
+    EmulatorPanel.patience = 30;
+    const boots = () => sent.filter((m) => m.type === 'boot').length;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      panel.webview.options = { localResourceRoots: [] }; // as if the extension with the core was installed only now
+      let n = boots();
+      tab.boot({ machine: 'c64' });
+      assert.equal(boots(), n, 'waits for the page');
+      receive({ type: 'ready' });
+      receive({ type: 'ready' }); // twice
+      assert.equal(boots(), n + 2);
+      panel.webview.html = '';
+      await until(() => panel.webview.html); // nothing came back: a new page
+      receive({ type: 'ready' });
+      assert.equal(boots(), n + 3);
+      receive({ type: 'received' });
+      panel.webview.html = '';
+      await wait(80);
+      assert.equal(panel.webview.html, '');
+      receive({ type: 'ready' });
+      assert.equal(boots(), n + 3, 'nothing left to start');
+    } finally { EmulatorPanel.patience = before; panel.webview.html = tab.html(new Uri('/ext')); }
+  });
+
   await test('Atari ROMs: removing them starts the computer again, closing the dialog does not', async () => {
     const { EmulatorPanel } = require('../out/panel/EmulatorPanel');
     const before = process.env.RETRO_EMULATOR_ROMS;
@@ -229,5 +257,31 @@ const until = async (what) => { for (let i = 0; i < 200; i++) { if (what()) retu
     m = await choose('kernal', 'Use the original again');
     assert.equal(manifest().roms, undefined);
     assert.notEqual(m.system['vice/C64/kernal-901227-03.bin'][0], 7);
+
+    // Without a program: for this model, in the setting; a program does without them.
+    const tab = EmulatorPanel.active;
+    const kernal = () => sent.at(-1).system['vice/C64/kernal-901227-03.bin'][0];
+    tab.boot({ machine: 'c64' });
+    m = await choose('kernal');
+    assert.deepEqual(settings.ownRoms, { C64: { kernal: at('own', 'jiffy.bin') } });
+    assert.deepEqual([m.type, m.computer.roms, kernal()], ['boot', { kernal: at('own', 'jiffy.bin') }, 7]);
+    await choose('basic');
+    assert.deepEqual(Object.keys(settings.ownRoms.C64), ['kernal', 'basic']);
+    receive({ type: 'emulate', emulation: { ...sent.at(-1).computer, model: 'C64C' } }); // from the settings: another model, with what the tab knows
+    assert.deepEqual([sent.at(-1).computer, kernal() === 7], [{ machine: 'c64', model: 'C64C' }, false]);
+    await tab.load(Uri.file(at('own', 'game.prg')));
+    assert.notEqual(kernal(), 7);
+    tab.boot({ machine: 'c64' });
+    assert.equal(kernal(), 7);
+
+    // A file that is gone: a warning, and the originals.
+    said.warnings.length = 0;
+    fs.renameSync(at('own', 'jiffy.bin'), at('own', 'gone.bin'));
+    tab.boot({ machine: 'c64' });
+    assert.match(said.warnings[0], /jiffy\.bin cannot be read.*original/);
+    assert.deepEqual([sent.at(-1).type, sent.at(-1).computer, kernal() === 7], ['boot', { machine: 'c64' }, false]);
+    await choose('kernal', 'Use the original again');
+    await choose('basic', 'Use the original again');
+    assert.equal(settings.ownRoms, undefined);
   });
 })().then(() => 0, (e) => { console.error(e); return 1; }).then((code) => { fs.rmSync(root, { recursive: true }); process.exit(code); });

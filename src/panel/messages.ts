@@ -24,6 +24,8 @@ export type HostMessage =
 
 export type WebviewMessage =
   | { type: 'ready' }
+  /** A load or boot has arrived. */
+  | { type: 'received' }
   | { type: 'error'; message: string }
   | { type: 'toggleFullscreen' }
   /** The user wants another variant of the retro.json. */
@@ -34,7 +36,7 @@ export type WebviewMessage =
   | { type: 'installPack' }
   | { type: 'installAtariRoms' }
   | { type: 'installCommodoreRoms' }
-  /** The user wants to use a ROM of their own for this program. */
+  /** The user wants to use a ROM of their own, for this program or for the computer without one. */
   | { type: 'ownRoms' }
   | { type: 'kickstarts'; use: 'folder' | 'aros' }
   | { type: 'open'; what: 'settings' | 'manifest' }

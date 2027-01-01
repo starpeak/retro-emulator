@@ -1,5 +1,6 @@
 // Settings in the emulator tab: the hardware of the computer and its ROMs. The host writes files and starts again.
 import { choicesFor, fitting, type ChoiceKey } from '../core/libretro/choices';
+import { romRoles } from '../core/libretro/romRoles';
 import { ATARI_XL, familyOf, MACHINES, modelOf, type Computer, type MachineKind } from '../core/libretro/machines';
 import { t } from '../l10n';
 import type { KickstartInfo, WebviewMessage } from '../panel/messages';
@@ -55,7 +56,7 @@ export class Settings {
   }
 
   /** Another computer runs. */
-  update(computer: Computer, { program, manifest, unsaved = false, kickstart, system = {} }: { program: boolean; manifest: boolean; unsaved?: boolean; kickstart?: KickstartInfo; system?: Record<string, Uint8Array> }): void {
+  update(computer: Computer, { program, remote, manifest, unsaved = false, kickstart, system = {} }: { program: boolean; /** a program without a folder for its retro.json */ remote: boolean; manifest: boolean; unsaved?: boolean; kickstart?: KickstartInfo; system?: Record<string, Uint8Array> }): void {
     this.running = this.draft = computer;
     this.withProgram = program;
     for (const id of ['save', 'saveAs']) byId(id).hidden = !program;
@@ -66,7 +67,7 @@ export class Settings {
     byId('rom').textContent = kickstart?.name ? t('Kickstart {0}', kickstart.name) : kickstart?.folder ? t('AROS, because the folder has no ROM for this model') : t('AROS, the free replacement for the Kickstart');
     byId('rom').title = kickstart?.folder ?? '';
     byId('commodoreRoms').hidden = familyOf(computer.machine) !== 'commodore';
-    byId('ownRoms').hidden = !program;
+    byId('ownRoms').hidden = remote || !Object.keys(romRoles(computer)).length;
     const own = Object.entries(computer.roms ?? {}).map(([role, file]) => `${role}: ${file.split(/[\\/]/).at(-1)}`);
     byId('ownRomNames').textContent = own.join(', ') || t('No ROMs of your own');
     byId('atariRoms').hidden = computer.machine !== 'atari';

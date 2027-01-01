@@ -107,6 +107,19 @@ const MORE = 'other: ld hl,(table)\n ret\n';
     assert.equal(fs.statSync(own('own.prg')).size, 4);
   });
 
+  await test('Windows: a project in a folder of the network, with a file from a drive', async () => {
+    const drive = project({ 'retro.json': { ...SPECTRUM, program: 'game.sna' }, 'game.asm': CODE, 'more.inc': MORE });
+    const share = (file) => `\\\\localhost\\${file[0]}$${file.slice(2)}`;
+    if (process.platform !== 'win32' || !fs.existsSync(share(drive('game.asm')))) { console.log('  skipped: only on Windows with access to its own drives'); return; }
+    const at = (name) => share(drive(name));
+    assert.deepEqual(await build(planFor(at('retro.json'))), { code: 0, output: '' });
+    assert.equal(loadSymbols(findSymbolFile(at('game.sna'))).lineAt(0x900a).file, at('more.inc'));
+    fs.writeFileSync(at('game.asm'), ` include "${drive('more.inc').replace(/\\/g, '/')}"\n lad a,3\n`);
+    const { code, output } = await build(planFor(at('retro.json')));
+    assert.notEqual(code, 0);
+    assert.deepEqual(problemsIn(output, at('')).map((p) => [p.file, p.line])[0], [at('game.asm'), 2]);
+  });
+
   await test('Only sources for a Z80 are ours, and a build of the user goes first', () => {
     const at = project({ 'c64.asm': '* = $1000\n rts\n', 'c64.sna': '' });
     assert.equal(programFor(at('c64.asm')), undefined);

@@ -136,7 +136,7 @@ async function start(content?: Content, saved?: WebviewState, prompt: Computer =
     configurationSelect.replaceChildren(...configurations.map((c) => new Option(c, c, false, c === content?.configuration)));
     currentConfiguration = content?.configuration;
     trial = content?.unsaved ? content.emulation : undefined;
-    settings.update(computer, { program: content?.file?.startsWith('file:') ?? false, manifest: content?.manifest ?? false, unsaved: content?.unsaved, kickstart, system });
+    settings.update(computer, { program: content?.file?.startsWith('file:') ?? false, remote: content !== undefined && !content.file?.startsWith('file:'), manifest: content?.manifest ?? false, unsaved: content?.unsaved, kickstart, system });
     lastSnapshot = saved?.snapshot;
     // Programs mostly need the joystick, the BASIC prompt needs the cursor keys.
     const { ports } = MACHINES[machine];
@@ -595,10 +595,12 @@ window.addEventListener('message', (e: MessageEvent<HostMessage>) => {
   const msg = e.data;
   switch (msg.type) {
     case 'load':
+      vscode.postMessage({ type: 'received' });
       coresBase = msg.cores;
       void start({ name: msg.name, file: msg.file, data: new Uint8Array(msg.data), emulation: msg.emulation, configuration: msg.configuration, configurations: msg.configurations, system: msg.system, unsaved: msg.unsaved, manifest: msg.manifest, kickstart: msg.kickstart }, msg.restore ? restored : undefined);
       break;
     case 'boot':
+      vscode.postMessage({ type: 'received' });
       coresBase = msg.cores;
       void start(undefined, msg.restore ? restored : undefined, msg.computer, msg.system, msg.kickstart);
       break;

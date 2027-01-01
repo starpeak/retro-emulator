@@ -1,11 +1,11 @@
 // The setting with the folder of the Kickstart ROMs.
-import * as os from 'os';
 import * as vscode from 'vscode';
 import type { Computer } from '../core/libretro/machines';
+import { withHome } from '../customRoms';
 import { findKickstart, kickstartName, kickstartsIn } from '../kickstart';
 import { t } from '../l10n';
 
-const folder = (): string | undefined => vscode.workspace.getConfiguration('retroEmulator').get<string>('kickstartFolder')?.trim().replace(/^~(?=[/\\]|$)/, os.homedir()) || undefined;
+const folder = (): string | undefined => withHome(vscode.workspace.getConfiguration('retroEmulator').get<string>('kickstartFolder') ?? '') || undefined;
 
 /** A wrong folder is worth a warning, but AROS can still start. */
 export function kickstartFor(computer: Computer): Record<string, Uint8Array> | undefined {
@@ -47,7 +47,7 @@ export async function chooseAutodocs(): Promise<void> {
   if (picked) await setSetting('autodocFolder', picked[0].fsPath);
 }
 
-async function setSetting(name: string, value: string | undefined): Promise<void> {
+export async function setSetting(name: string, value: string | object | undefined): Promise<void> {
   const settings = vscode.workspace.getConfiguration('retroEmulator');
   // A setting of the workspace would win over that of the user.
   const target = settings.inspect(name)?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;

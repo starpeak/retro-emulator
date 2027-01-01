@@ -118,6 +118,10 @@ are there.
 Or choose the file with "Own ROMs …" behind the gear. It counts for this program in the tab, the debugger, the tests and the MCP server; a
 configuration with `roms` replaces the whole list, so one variant can run with the original and another one with yours.
 
+Without a program, "Own ROMs …" is about the computer in the tab: the file goes into the setting `retroEmulator.ownRoms`, for each model on its own, and
+this computer starts with it from then on. Programs keep to their `retro.json`, so that they run the same everywhere.
+The MCP server does not see the settings of VS Code; for its own computers the environment variable `RETRO_EMULATOR_OWN_ROMS` takes the same JSON.
+
 | Computer | Entries in `roms` |
 |---|---|
 | C64 | `kernal`, `basic`, `chargen` |

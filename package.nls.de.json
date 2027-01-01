@@ -20,6 +20,7 @@
   "debug.snippet.launch": "Retro Emulator: Programm starten",
   "debug.snippet.attach": "Retro Emulator: An laufenden Tab anhängen",
   "setting.kickstartFolder": "Ordner mit Kickstart-ROMs für den Amiga. Die Dateien werden am Inhalt erkannt, egal wie sie heißen. Ohne Angabe startet der freie Ersatz AROS, mit dem viele Spiele nicht laufen.\n\n[Ordner wählen …](command:retroEmulator.chooseKickstartFolder)\n\nGilt ab dem nächsten Start.",
+  "setting.ownRoms": "Eigene ROMs für Computer, die ohne Programm starten, zum Beispiel `{ \"C64\": { \"kernal\": \"~/roms/jiffydos.bin\" } }`. „Eigene ROMs …“ hinter dem Zahnrad im Tab trägt sie ein. Für ein Programm gelten stattdessen die in seiner `retro.json`.\n\nGilt ab dem nächsten Start.",
   "setting.autodocFolder": "Ordner mit den Autodocs des Amiga-Systems (exec.doc, graphics.doc …), zum Beispiel `Autodocs` aus dem NDK 3.2. Beim Zeigen auf eine Systemfunktion erscheint dann ihre Beschreibung. Prototyp und Register erscheinen immer, sobald die Amiga-Werkzeuge installiert sind.\n\n[Ordner wählen …](command:retroEmulator.chooseAutodocFolder) · [Amiga-Werkzeuge mit Autodocs installieren …](command:retroEmulator.installAmigaTools)",
   "debug.configuration": "Welche der `configurations` aus der retro.json. Ohne Angabe: die im Tab gewählte, sonst die erste.",
   "command.chooseKickstartFolder": "Ordner mit Kickstart-ROMs wählen …",

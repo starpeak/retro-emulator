@@ -87,8 +87,8 @@ function prgForC128(hex: string, start: number): Uint8Array | string {
 
 // --- Assembler
 
-/** On Windows the assembler sees C:\x as /C:/x (wasm/frontend/sjasmplus-windows.js), also in messages and debug data. */
-const native = (text: string): string => (process.platform === 'win32' ? text.replace(/(^|\|)\/(?=[A-Za-z]:\/)/gm, '$1') : text);
+/** On Windows the assembler sees C:\x as /C:/x and \\server as /UNC:/server (wasm/frontend/sjasmplus-windows.js), also in messages and debug data. */
+const native = (text: string): string => (process.platform === 'win32' ? text.replace(/(^|\|)\/(?=[A-Za-z]:\/)/gm, '$1').replace(/(^|\|)\/UNC:\//gm, '$1//') : text);
 
 interface Result { code: number | undefined; output: string }
 

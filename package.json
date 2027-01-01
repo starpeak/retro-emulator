@@ -476,7 +476,7 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "order": 5,
+          "order": 6,
           "markdownDescription": "%setting.mcpAccess%"
         },
         "retroEmulator.kickstartFolder": {
@@ -486,12 +486,25 @@
           "markdownDescription": "%setting.kickstartFolder%",
           "order": 3
         },
+        "retroEmulator.ownRoms": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "scope": "machine-overridable",
+          "markdownDescription": "%setting.ownRoms%",
+          "order": 4
+        },
         "retroEmulator.autodocFolder": {
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "%setting.autodocFolder%",
-          "order": 4
+          "order": 5
         }
       }
     }

@@ -1,5 +1,6 @@
 // ROMs of the user for a single program: the entry "roms" of its retro.json.
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { machineName, type Computer } from './core/libretro/machines';
 import { romRoles } from './core/libretro/romRoles';
@@ -22,6 +23,28 @@ export function customRoms(computer: Computer): Record<string, Uint8Array> {
     for (const n of names) if (role.files.test(n)) system[systemPath(computer.machine, n)] = data;
   }
   return system;
+}
+
+export const withHome = (file: string): string => file.trim().replace(/^~(?=[/\\]|$)/, os.homedir());
+
+/** ROMs for computers without a program, by the name of the computer: the models have different ones. */
+export type OwnRoms = Record<string, Record<string, string>>;
+
+/** The computer with its own ones instead of those that it may have from a program. */
+export function withOwnRoms(computer: Computer, all: OwnRoms): Computer {
+  const { roms: _, ...plain } = computer;
+  const own = Object.entries(all[machineName(computer)] ?? {});
+  return own.length ? { ...plain, roms: Object.fromEntries(own.map(([role, file]) => [role, withHome(String(file))])) } : plain;
+}
+
+/** For processes without the settings of VS Code: RETRO_EMULATOR_OWN_ROMS has the same text as retroEmulator.ownRoms. */
+export function ownRomsFromEnvironment(): OwnRoms {
+  const text = process.env.RETRO_EMULATOR_OWN_ROMS;
+  if (!text) return {};
+  let all: unknown;
+  try { all = JSON.parse(text); } catch { /* the same message */ }
+  if (typeof all !== 'object' || all === null) throw new Error('RETRO_EMULATOR_OWN_ROMS has to be JSON such as {"C64": {"kernal": "/roms/jiffydos.bin"}}.');
+  return all as OwnRoms;
 }
 
 /** Whether a file can be one: fails if not. */

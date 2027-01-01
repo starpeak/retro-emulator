@@ -170,6 +170,20 @@ const start = async (dir) => (await Machine.start(nodeCores, { program: path.joi
     assert.deepEqual(fitting({ machine: 'plus4', roms: { chargen: 'a', kernal: 'b' } }, false).roms, { kernal: 'b' });
   });
 
+  await test('Without a program: those of RETRO_EMULATOR_OWN_ROMS, for this model only, and not for a program', async () => {
+    const file = path.join(root, 'own-kernal.bin');
+    fs.writeFileSync(file, changed('C64/kernal-901227-03.bin', 'COMMODORE', 'OWNKERNAL'));
+    const boot = async (opts) => text((await Machine.start(nodeCores, opts)).machine);
+    process.env.RETRO_EMULATOR_OWN_ROMS = JSON.stringify({ C64: { kernal: file } });
+    try {
+      assert.match(await boot({ emulation: { machine: 'c64' } }), /OWNKERNAL/);
+      assert.match(await boot({ emulation: { machine: 'c64', model: 'C64C' } }), /COMMODORE/);
+      assert.match(await boot({ program: path.join(folder({ machine: 'c64', program: 'a.prg' }, { 'a.prg': prg(0x0801) }), 'a.prg') }), /COMMODORE/);
+      process.env.RETRO_EMULATOR_OWN_ROMS = 'C64';
+      await assert.rejects(boot({ emulation: { machine: 'c64' } }), /has to be JSON/);
+    } finally { delete process.env.RETRO_EMULATOR_OWN_ROMS; }
+  });
+
   await test('Writing: new file, variants, back to the original', () => {
     const dir = folder({});
     const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'retro.json'), 'utf8'));

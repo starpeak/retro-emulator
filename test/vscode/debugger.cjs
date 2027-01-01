@@ -392,7 +392,8 @@ exports.run = async () => {
         } finally {
           vscode.debug.removeBreakpoints([inList]);
         }
-        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        // Not the active editor: that can be the emulator.
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((x) => x.input?.uri?.toString() === list.uri.toString()));
       };
       for (const [machine, chip] of [['vic20', 'VIC'], ['plus4', 'TED'], ['pet', 'CRTC'], ['atari', 'ANTIC/GTIA']]) {
         events.length = 0;
@@ -647,6 +648,31 @@ exports.run = async () => {
         assert.equal((await moves).passed.length, 1);
         await until('no session', () => !session());
       } finally { vscode.debug.removeBreakpoints([bp]); if (session()) await stop(); }
+    });
+
+    await test('Own ROM without a program: from the setting into the computer in the tab', async () => {
+      const { EmulatorPanel } = built('panel/EmulatorPanel');
+      const rom = fs.readFileSync(path.join(built('roms').romFolder(), 'C64/kernal-901227-03.bin'));
+      rom.set([1, 2, 3, 4], 0x1f00); // not used after the start
+      const file = path.join(path.dirname(examples), 'own-kernal.bin');
+      fs.writeFileSync(file, rom);
+      const settings = () => vscode.workspace.getConfiguration('retroEmulator');
+      const start = async (own) => {
+        const tab = EmulatorPanel.show(vscode.Uri.file(extension));
+        const before = (await Promise.race([tab.info(), sleep(1000)]).catch(() => undefined))?.start ?? 0;
+        tab.boot({ machine: 'c64' });
+        const info = () => Promise.race([tab.info(), sleep(1000)]).catch(() => undefined);
+        let now;
+        for (let end = Date.now() + 20000; now = await info(), !(now?.start > before && now.computer?.machine === 'c64');) { assert.ok(Date.now() < end, 'does not start'); await sleep(100); }
+        assert.equal(now.computer.roms?.kernal, own);
+        await tab.live({ op: 'run', frames: 50 });
+        return [...await tab.debug({ op: 'read', addr: 0xff00, len: 4 })];
+      };
+      await settings().update('ownRoms', { C64: { kernal: file } }, vscode.ConfigurationTarget.Global);
+      try {
+        assert.deepEqual(await start(file), [1, 2, 3, 4]);
+      } finally { await settings().update('ownRoms', undefined, vscode.ConfigurationTarget.Global); }
+      assert.notDeepEqual(await start(undefined), [1, 2, 3, 4]);
     });
 
     await test('F5 with a configuration without a program: the open file decides, also from the emulator tab', async () => {

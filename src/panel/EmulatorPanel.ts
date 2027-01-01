@@ -6,7 +6,7 @@ import type { DebugEvent, DebugRequest } from '../debug/protocol';
 import { hasSprites } from '../debug/sprites';
 import { computerFor, machineName, MACHINES, type Computer, type Emulation } from '../core/libretro/machines';
 import { customRoms } from '../customRoms';
-import { chooseOwnRom } from './ownRoms';
+import { chooseForComputer, chooseForProgram, withRomsOfSetting } from './ownRoms';
 import { missingMessage, romFolder, romsFor } from '../roms';
 import { coreFolders, coresFor, missingPack } from '../packs';
 import { installPack } from '../packsCommand';
@@ -30,6 +30,11 @@ export class EmulatorPanel {
   private pending: HostMessage[] = [];
   private readonly calls = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
   private nextCall = 1;
+  /** What a page that began again has to start, until it says that it does. */
+  private unseen: { start: HostMessage; timer: NodeJS.Timeout } | undefined;
+  /** How long it may take for that. */
+  static patience = 5000;
+  private left = 3;
   private readonly debugEvents = new vscode.EventEmitter<DebugEvent>();
   readonly onDebugEvent = this.debugEvents.event;
   private readonly loaded = new vscode.EventEmitter<void>();
@@ -129,8 +134,12 @@ export class EmulatorPanel {
       switch (msg.type) {
         case 'ready':
           this.ready = true;
-          for (const m of this.pending.splice(0)) void panel.webview.postMessage(m);
+          this.flush();
           if (!this.file && !this.computer) this.startComputer({ machine: 'c64' }, false); // nobody has asked for anything yet
+          break;
+        case 'received':
+          this.left = 3;
+          this.seen();
           break;
         case 'error':
           void vscode.window.showErrorMessage(`Retro Emulator: ${msg.message}`);
@@ -185,6 +194,7 @@ export class EmulatorPanel {
       if (EmulatorPanel.current === this) EmulatorPanel.current = undefined;
       for (const c of this.calls.values()) c.reject(new Error(t('The emulator tab is closed.')));
       this.calls.clear();
+      this.seen();
       this.disposed.fire();
       for (const e of [this.debugEvents, this.loaded, this.disposed]) e.dispose();
     });
@@ -285,7 +295,8 @@ export class EmulatorPanel {
     void vscode.commands.executeCommand('setContext', 'retroEmulator.hasSprites', hasSprites(MACHINES[machine].chips));
   }
 
-  private startComputer(computer: Computer, restore: boolean): void {
+  /** Its ROMs always come from the setting, also after a reload of the window. */
+  private startComputer({ roms: _, ...computer }: Computer, restore: boolean): void {
     this.file = this.configuration = undefined;
     this.computer = computer;
     this.tellMachine(computer);
@@ -294,8 +305,15 @@ export class EmulatorPanel {
       return;
     }
     const cores = this.coresUri(computer);
-    const system = systemFor(computer);
-    this.post(system ? { type: 'boot', cores, computer, system, kickstart: kickstartInfo(computer, system), restore } : { type: 'missing', name: machineName(computer) });
+    let own = withRomsOfSetting(computer);
+    let system: Record<string, Uint8Array> | undefined;
+    try {
+      system = systemFor(own);
+    } catch (e) { // as with the folder of the Kickstart ROMs: worth a warning, but the computer can still start
+      void vscode.window.showWarningMessage(t('Retro Emulator: {0} The {1} starts with the original ROMs.', (e as Error).message, machineName(computer)));
+      system = systemFor(own = computer);
+    }
+    this.post(system ? { type: 'boot', cores, computer: own, system, kickstart: kickstartInfo(own, system), restore } : { type: 'missing', name: machineName(computer) });
   }
 
   /** Where the tab finds the core. An extension that was installed only now is new to it: the page begins again and reports ready. */
@@ -304,6 +322,7 @@ export class EmulatorPanel {
     const { webview } = this.panel;
     if (!webview.options.localResourceRoots?.some((r) => r.fsPath === folder.fsPath)) {
       this.ready = false;
+      this.left = 3;
       webview.options = EmulatorPanel.webviewOptions(this.extensionUri);
     }
     return `${webview.asWebviewUri(folder)}/`;
@@ -351,8 +370,9 @@ export class EmulatorPanel {
   }
 
   private async ownRoms(): Promise<void> {
-    const { file, running } = this;
-    if (file && running && await chooseOwnRom(file, running, EmulatorPanel.choiceFor(file) ?? configurationsOf(path.dirname(file))[0])) this.again(file);
+    const { file, running, computer } = this;
+    if (computer) { if (await chooseForComputer(computer)) this.restart(); return; }
+    if (file && running && await chooseForProgram(file, running, EmulatorPanel.choiceFor(file) ?? configurationsOf(path.dirname(file))[0])) this.again(file);
   }
 
   private restart(): void {
@@ -400,6 +420,32 @@ export class EmulatorPanel {
       this.calls.set(id, { resolve, reject });
       this.post(message(id));
     });
+  }
+
+  /**
+   * To a page that is there again. VS Code can lose one that begins again, with all its messages, or load it twice. So it has to confirm
+   * what it starts; otherwise it begins once more.
+   */
+  private flush(): void {
+    const messages = this.pending.splice(0);
+    const isStart = (m: HostMessage) => m.type === 'load' || m.type === 'boot';
+    const start = messages.filter(isStart).at(-1) ?? this.unseen?.start;
+    this.seen();
+    if (start && !messages.includes(start)) messages.unshift(start);
+    for (const m of messages) void this.panel.webview.postMessage(m);
+    if (!start) return;
+    const timer = setTimeout(() => {
+      if (this.left-- <= 0) { this.seen(); return; }
+      this.ready = false;
+      this.panel.webview.html = this.html(this.extensionUri);
+    }, EmulatorPanel.patience);
+    timer.unref();
+    this.unseen = { start, timer };
+  }
+
+  private seen(): void {
+    clearTimeout(this.unseen?.timer);
+    this.unseen = undefined;
   }
 
   post(msg: HostMessage): void {
@@ -515,7 +561,7 @@ export class EmulatorPanel {
   <div class="row" id="commodoreRoms" hidden><span>${text(t('Original ROMs by Commodore'))}</span>
     <button type="button" id="installCommodoreRoms" title="${text(romFolder())}">${text(t('Commodore ROMs …'))}</button></div>
   <div class="row" id="ownRoms" hidden><span id="ownRomNames"></span>
-    <button type="button" id="chooseOwnRom" title="${text(t('Another kernal, character set, drive ROM … for this program, written into the retro.json.'))}">${text(t('Own ROMs …'))}</button></div>
+    <button type="button" id="chooseOwnRom" title="${text(t('Another kernal, character set, drive ROM … With a program it is written into its retro.json, otherwise into the settings of the extension.'))}">${text(t('Own ROMs …'))}</button></div>
   <div class="row">
     <button type="submit" title="${text(t('Starts the computer again with these settings, without writing them down.'))}">${text(t('Start'))}</button>
     <button type="button" id="save">${text(t('Save in retro.json'))}</button>
