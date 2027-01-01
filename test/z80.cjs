@@ -117,7 +117,8 @@ const MORE = 'other: ld hl,(table)\n ret\n';
     fs.writeFileSync(at('game.asm'), ` include "${drive('more.inc').replace(/\\/g, '/')}"\n lad a,3\n`);
     const { code, output } = await build(planFor(at('retro.json')));
     assert.notEqual(code, 0);
-    assert.deepEqual(problemsIn(output, at('')).map((p) => [p.file, p.line])[0], [at('game.asm'), 2]);
+    // The file from the drive needs a label that is missing here.
+    assert.deepEqual(problemsIn(output, at('')).map((p) => [p.file, p.line]), [[drive('more.inc'), 1], [at('game.asm'), 2]]);
   });
 
   await test('Only sources for a Z80 are ours, and a build of the user goes first', () => {
